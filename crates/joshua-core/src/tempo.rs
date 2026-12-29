@@ -518,7 +518,7 @@ fn snare_tempo(audio: &StereoBuffer) -> Option<f64> {
         (0..n).map(|i| f64::from(env[i] * env[i + lag])).sum::<f64>() / n as f64
     };
     let best = (lo..=hi).max_by(|a, b| ac(*a).total_cmp(&ac(*b)))?;
-    (ac(best) > 0.0).then(|| 120.0 * fps / best as f64)
+    (ac(best) > 0.0).then_some(120.0 * fps / best as f64)
 }
 
 /// The envelope's period (frames) nearest `target` (±4 %), refined to a
@@ -554,7 +554,7 @@ fn fit_line(points: &[(f64, f64)]) -> Option<(f64, f64)> {
         num += (k - mk) * (t - mt);
         den += (k - mk) * (k - mk);
     }
-    (den > 0.0).then(|| (mt - num / den * mk, num / den))
+    (den > 0.0).then_some((mt - num / den * mk, num / den))
 }
 
 /// Builds a constant-tempo grid over the tracked span. Returns `(grid, period_secs)`.
@@ -1207,7 +1207,7 @@ fn refine_bpm(beats: &[f64]) -> Option<f64> {
         den += di * di;
     }
     let period = num / den;
-    (period > 0.0).then(|| 60.0 / period)
+    (period > 0.0).then_some(60.0 / period)
 }
 
 fn downbeat_phase(beats: &[usize], low: &[f32], beats_per_bar: usize) -> u8 {
