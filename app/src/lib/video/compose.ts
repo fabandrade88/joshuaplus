@@ -74,8 +74,10 @@ export interface ComposeSink {
 
 export interface ComposeJob {
   clip: Blob;
+  /** Camera time (seconds) the composed video starts at; earlier is cut. */
+  from: number;
   formats: readonly VideoFormat[];
-  /** The clip's sound, starting at video time 0. */
+  /** The clip's sound, starting at `from`. */
   audio: AudioBuffer;
   /** Draws the overlay on top of a finished frame. */
   overlay: (g: CanvasRenderingContext2D, f: VideoFormat) => void;
@@ -102,7 +104,8 @@ export async function composeOffline(job: ComposeJob): Promise<number> {
     if (!(await track.canDecode())) throw new Error(`cannot decode ${track.codec ?? "?"}`);
     const duration = await track.computeDuration();
     if (!(duration > 0)) throw new Error("empty clip");
-    const frames = Math.max(1, Math.round(duration * COMPOSE_FPS));
+    const from = Math.min(Math.max(0, Number.isFinite(job.from) ? job.from : 0), Math.max(0, duration - 1 / COMPOSE_FPS));
+    const frames = Math.max(1, Math.round((duration - from) * COMPOSE_FPS));
     const length = frames / COMPOSE_FPS;
 
     const delay = (await aacPrimingSamples()) / job.audio.sampleRate;
@@ -112,7 +115,7 @@ export async function composeOffline(job: ComposeJob): Promise<number> {
       for (const o of outputs) await o.output.start();
       const sink = new VideoSampleSink(track);
       // Before the camera's first frame there is nothing to show: hold it.
-      const first = await sink.getSample(await track.getFirstTimestamp());
+      const first = await sink.getSample(Math.max(await track.getFirstTimestamp(), from));
       if (first) {
         job.log?.(
           `camera frames ${first.displayWidth}x${first.displayHeight} (coded ${first.codedWidth}x${first.codedHeight}, rotation ${first.rotation})`,
@@ -122,7 +125,7 @@ export async function composeOffline(job: ComposeJob): Promise<number> {
       let audioUntil = 0;
       let i = 0;
       try {
-        for await (const found of sink.samplesAtTimestamps(timestamps(frames))) {
+        for await (const found of sink.samplesAtTimestamps(timestamps(frames, from))) {
           if (job.cancelled()) throw new ComposeCancelled();
           const sample = found ?? first;
           if (sample) {
@@ -259,8 +262,9 @@ async function measureAacPriming(): Promise<number> {
   return priming > 0 && priming < rate / 5 ? priming : 0;
 }
 
-function* timestamps(frames: number): Generator<number> {
-  for (let i = 0; i < frames; i++) yield i / COMPOSE_FPS;
+/** Camera times of the composed frames, from `from` on. */
+function* timestamps(frames: number, from: number): Generator<number> {
+  for (let i = 0; i < frames; i++) yield from + i / COMPOSE_FPS;
 }
 
 /** The camera frame, whole, on a canvas of its own. WebKit ignores the

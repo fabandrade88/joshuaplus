@@ -28,6 +28,8 @@ pub const SONGS_DIR: &str = "songs";
 pub const PRIVATE_DIR: &str = ".joshua";
 pub const EXPORTS_DIR: &str = "Exports";
 pub const TAKES_DIR: &str = "takes";
+/// A song's last camera recording from the video studio.
+pub const VIDEO_DIR: &str = "video";
 
 /// Lightweight listing entry.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -276,11 +278,23 @@ impl Workspace {
     /// # Errors
     /// Invalid song id, I/O errors, or a symlinked directory.
     pub fn takes_dir(&self, song_id: &str) -> Result<PathBuf> {
+        self.song_subdir(song_id, TAKES_DIR)
+    }
+
+    /// `<song>/video`, created on demand (refused if it is a symlink).
+    ///
+    /// # Errors
+    /// Invalid song id, I/O errors, or a symlinked directory.
+    pub fn video_dir(&self, song_id: &str) -> Result<PathBuf> {
+        self.song_subdir(song_id, VIDEO_DIR)
+    }
+
+    fn song_subdir(&self, song_id: &str, name: &str) -> Result<PathBuf> {
         let song = self.song_dir(song_id)?;
         if !real_dir(&song) {
             return Err(RejectReason::OutsideWorkspace.into());
         }
-        let dir = song.join(TAKES_DIR);
+        let dir = song.join(name);
         std::fs::create_dir_all(&dir)?;
         if !real_dir(&dir) {
             return Err(RejectReason::OutsideWorkspace.into());
@@ -596,6 +610,25 @@ mod tests {
         assert!(moved.exports_dir().unwrap().join("mix.wav").is_file());
         assert_eq!(moved.list_folders().unwrap().len(), 1);
         assert!(!base.path().join("old/songs").exists(), "originals removed");
+    }
+
+    #[test]
+    fn a_songs_video_lives_inside_the_song() {
+        let base = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(base.path(), Limits::default()).unwrap();
+        std::fs::create_dir_all(ws.songs_dir().join("my-song-0123abcd")).unwrap();
+        let dir = ws.video_dir("my-song-0123abcd").unwrap();
+        assert_eq!(dir, ws.songs_dir().join("my-song-0123abcd").join(VIDEO_DIR));
+        assert!(dir.is_dir());
+        assert!(ws.video_dir("../escape").is_err());
+        assert!(ws.video_dir("missing-song-0123abcd").is_err(), "never creates a song");
+        #[cfg(unix)]
+        {
+            let song = ws.songs_dir().join("other-song-0123abcd");
+            std::fs::create_dir_all(&song).unwrap();
+            std::os::unix::fs::symlink(base.path(), song.join(VIDEO_DIR)).unwrap();
+            assert!(ws.video_dir("other-song-0123abcd").is_err(), "symlinked folder refused");
+        }
     }
 
     #[test]

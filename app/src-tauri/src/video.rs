@@ -2,15 +2,23 @@
 //! composes the final clips (crop per format, overlay); the backend provides
 //! the audio — the real mix of the song and the takes, never the click — and
 //! saves the encoded files into `<workspace>/Exports`.
+//!
+//! The camera recording itself is written to the song's `video` folder while
+//! it is filmed, so closing the studio or the app never loses it: the studio
+//! reopens it for review. Filming again replaces it once the new one is
+//! complete.
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Cursor, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use joshua_core::mixer::METRONOME;
+use joshua_core::security::{atomic_write, create_exclusive, open_regular, random_suffix};
+use joshua_core::workspace::VIDEO_DIR;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 
@@ -25,6 +33,12 @@ const MAX_CLIP_SECS: f64 = 30.0 * 60.0;
 const MAX_VIDEO_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// Clips that can be saved at the same time (one per export format).
 const MAX_OPEN_SAVES: usize = 8;
+/// Timing of a song's saved camera recording, next to it.
+const CLIP_META: &str = "clip.json";
+/// Largest `clip.json` read back.
+const MAX_META_BYTES: u64 = 64 * 1024;
+/// Largest piece of a saved recording handed back to the studio at once.
+const MAX_CLIP_READ: u64 = 16 * 1024 * 1024;
 
 /// Video files being written.
 #[derive(Debug, Default)]
@@ -64,23 +78,30 @@ impl OpenSave {
 }
 
 /// Renders `duration_secs` of the open song's mix starting at song time
-/// `start_secs` (negative = silence first, e.g. the count-in), without the
-/// click, mastered like audio exports (streaming loudness, look-ahead
-/// limiter), as a 16-bit stereo WAV the webview can decode.
+/// `start_secs`, without the click, mastered like audio exports (streaming
+/// loudness, look-ahead limiter), as a 16-bit stereo WAV the webview can
+/// decode. Before `song_from` (where the music started after the count-in;
+/// the song's start if absent) the clip is silent: the musician heard only
+/// the click there.
 #[tauri::command]
-pub async fn render_clip_audio(app: AppHandle, start_secs: f64, duration_secs: f64) -> ApiResult<Response> {
+pub async fn render_clip_audio(
+    app: AppHandle,
+    start_secs: f64,
+    duration_secs: f64,
+    song_from: Option<f64>,
+) -> ApiResult<Response> {
     if !start_secs.is_finite() || !duration_secs.is_finite() || duration_secs <= 0.0 || duration_secs > MAX_CLIP_SECS {
+        return Err(ApiError::invalid("bad clip range"));
+    }
+    if song_from.is_some_and(|s| !s.is_finite()) {
         return Err(ApiError::invalid("bad clip range"));
     }
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (ws, project, rate) = flush_and_project(&state)?;
         let (session, _) = build_session(&ws, &project, rate)?;
-        let r = f64::from(rate);
-        let total = (duration_secs * r) as usize;
-        let lead = if start_secs < 0.0 { ((-start_secs * r) as usize).min(total) } else { 0 };
-        let from = (start_secs.max(0.0) * r) as i64;
-        let to = from + (total - lead) as i64;
+        let ClipWindow { total, lead, from, to } =
+            clip_window(start_secs, duration_secs, song_from.unwrap_or(0.0), rate);
 
         let spec = hound::WavSpec {
             channels: 2,
@@ -129,6 +150,218 @@ pub async fn render_clip_audio(app: AppHandle, start_secs: f64, duration_secs: f
     .map_err(|_| ApiError::new("internal", "audio render crashed"))?
 }
 
+/// Where a clip's sound comes from, in frames at the session rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClipWindow {
+    /// Frames in the clip.
+    total: usize,
+    /// Silent frames first (before the music started).
+    lead: usize,
+    /// Song range rendered after them.
+    from: i64,
+    to: i64,
+}
+
+/// The clip starts at song time `start` and lasts `duration` seconds; the
+/// music started at `song_from` (never before the song itself).
+fn clip_window(start: f64, duration: f64, song_from: f64, rate: u32) -> ClipWindow {
+    let r = f64::from(rate);
+    let floor = song_from.max(0.0);
+    let total = (duration * r) as usize;
+    let lead = if start < floor { (((floor - start) * r) as usize).min(total) } else { 0 };
+    let from = (start.max(floor) * r) as i64;
+    ClipWindow { total, lead, from, to: from + (total - lead) as i64 }
+}
+
+/// When the camera recording and the song meet, measured while filming.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipTiming {
+    pub duration_secs: f64,
+    /// Song time at video time 0.
+    pub song_at_start: f64,
+    /// Song time the music started from, after the count-in.
+    pub song_from: f64,
+}
+
+impl ClipTiming {
+    fn is_valid(&self) -> bool {
+        [self.duration_secs, self.song_at_start, self.song_from].iter().all(|v| v.is_finite())
+            && self.duration_secs > 0.0
+            && self.duration_secs <= MAX_CLIP_SECS
+    }
+}
+
+/// `clip.json`: which file holds the song's recording, and its timing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClipMeta {
+    file: String,
+    #[serde(flatten)]
+    timing: ClipTiming,
+    #[serde(default)]
+    exported: bool,
+}
+
+/// A song's saved camera recording, for the studio to reopen.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedClip {
+    #[serde(flatten)]
+    pub timing: ClipTiming,
+    /// `mp4` or `webm`.
+    pub ext: String,
+    pub size: u64,
+    /// Exported at least once since it was filmed.
+    pub exported: bool,
+}
+
+/// Recording file names: `clip-<random>.<mp4|webm>`. Returns the extension.
+fn clip_file_ext(name: &str) -> Option<&str> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    let id = stem.strip_prefix("clip-")?;
+    let ok = (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit()) && matches!(ext, "mp4" | "webm");
+    ok.then_some(ext)
+}
+
+fn io_err(e: std::io::Error) -> ApiError {
+    ApiError::new("io", e.kind().to_string())
+}
+
+fn add_save(state: &AppState, save: OpenSave) -> ApiResult<u32> {
+    let mut open = lock(&state.videos.open);
+    if open.len() >= MAX_OPEN_SAVES {
+        let _ = std::fs::remove_file(&save.part);
+        return Err(ApiError::invalid("too many files at once"));
+    }
+    let id = state.videos.next.fetch_add(1, Ordering::Relaxed);
+    open.insert(id, save);
+    Ok(id)
+}
+
+/// The song's `video` folder if it exists (never created, never a link).
+fn existing_video_dir(state: &AppState, song_id: &str) -> ApiResult<Option<PathBuf>> {
+    let dir = state.workspace()?.song_dir(song_id)?.join(VIDEO_DIR);
+    let real = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+    Ok(real.then_some(dir))
+}
+
+fn read_meta(dir: &Path) -> Option<ClipMeta> {
+    let file = open_regular(&dir.join(CLIP_META)).ok()?;
+    let mut text = String::new();
+    file.take(MAX_META_BYTES).read_to_string(&mut text).ok()?;
+    let meta: ClipMeta = serde_json::from_str(&text).ok()?;
+    (clip_file_ext(&meta.file).is_some() && meta.timing.is_valid()).then_some(meta)
+}
+
+fn write_meta(dir: &Path, meta: &ClipMeta) -> ApiResult<()> {
+    let json = serde_json::to_vec_pretty(meta).map_err(|e| ApiError::new("io", e.to_string()))?;
+    atomic_write(dir, CLIP_META, &json, false)?;
+    Ok(())
+}
+
+/// The saved recording in `dir`, if there is a complete one.
+fn saved_clip(dir: &Path) -> Option<(SavedClip, File)> {
+    let meta = read_meta(dir)?;
+    let file = open_regular(&dir.join(&meta.file)).ok()?;
+    let size = file.metadata().ok()?.len();
+    let ext = clip_file_ext(&meta.file)?.to_owned();
+    (size > 0).then_some((SavedClip { timing: meta.timing, ext, size, exported: meta.exported }, file))
+}
+
+/// Makes a finished recording the song's clip: renamed into place, its
+/// timing written, and only then the previous recording removed. A crash at
+/// any step leaves either the old clip or the new one, complete.
+fn finish_clip(save: OpenSave, timing: ClipTiming) -> ApiResult<()> {
+    if save.len == 0 || !timing.is_valid() {
+        let _ = std::fs::remove_file(&save.part);
+        return Err(ApiError::invalid("empty recording"));
+    }
+    let OpenSave { file, part, path, .. } = save;
+    let synced = file.sync_all();
+    drop(file);
+    if let Err(e) = synced.and_then(|()| std::fs::rename(&part, &path)) {
+        let _ = std::fs::remove_file(&part);
+        return Err(io_err(e));
+    }
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return Err(ApiError::invalid("bad clip path"));
+    };
+    if let Err(e) = write_meta(dir, &ClipMeta { file: name.to_owned(), timing, exported: false }) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let other = entry.file_name();
+            let other = other.to_string_lossy();
+            let old_clip = clip_file_ext(&other).is_some() && other != name;
+            let old_part = other.starts_with(".clip-") && other.ends_with(".part");
+            if old_clip || old_part {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Bytes `offset..offset+len` of `file` (fewer at its end).
+fn read_range(mut file: File, offset: u64, len: u64) -> ApiResult<Vec<u8>> {
+    file.seek(SeekFrom::Start(offset)).map_err(io_err)?;
+    let mut bytes = Vec::new();
+    file.take(len.min(MAX_CLIP_READ)).read_to_end(&mut bytes).map_err(io_err)?;
+    Ok(bytes)
+}
+
+/// Opens the file the camera is recorded into while filming, in the open
+/// song's `video` folder (`mp4` or `webm`). Chunks go to `video_save_chunk`;
+/// `clip_save_end` makes it the song's clip, `video_save_end` drops it.
+#[tauri::command]
+pub fn clip_save_begin(state: State<'_, AppState>, ext: String) -> ApiResult<u32> {
+    if !matches!(ext.as_str(), "mp4" | "webm") {
+        return Err(ApiError::invalid("unsupported container"));
+    }
+    let song_id = lock(&state.current).as_ref().map(|s| s.project.id.clone()).ok_or_else(ApiError::no_song)?;
+    let dir = state.workspace()?.video_dir(&song_id)?;
+    let name = format!("clip-{}.{ext}", random_suffix());
+    let part = dir.join(format!(".{name}.part"));
+    let file = create_exclusive(&part, false)?;
+    add_save(&state, OpenSave { file, part, path: dir.join(name), len: 0 })
+}
+
+/// The camera recording is complete: it becomes the song's clip, replacing
+/// the previous one.
+#[tauri::command]
+pub fn clip_save_end(state: State<'_, AppState>, handle: u32, timing: ClipTiming) -> ApiResult<()> {
+    let save = lock(&state.videos.open).remove(&handle).ok_or_else(|| ApiError::invalid("unknown handle"))?;
+    finish_clip(save, timing)
+}
+
+/// The song's saved camera recording, if any.
+#[tauri::command]
+pub fn clip_load(state: State<'_, AppState>, song_id: String) -> ApiResult<Option<SavedClip>> {
+    Ok(existing_video_dir(&state, &song_id)?.and_then(|dir| saved_clip(&dir)).map(|(clip, _)| clip))
+}
+
+/// A piece of the song's saved camera recording (at most 16 MB).
+#[tauri::command]
+pub fn clip_read(state: State<'_, AppState>, song_id: String, offset: u64, len: u64) -> ApiResult<Response> {
+    let dir = existing_video_dir(&state, &song_id)?.ok_or_else(|| ApiError::new("not_found", "no saved clip"))?;
+    let (_, file) = saved_clip(&dir).ok_or_else(|| ApiError::new("not_found", "no saved clip"))?;
+    Ok(Response::new(read_range(file, offset, len)?))
+}
+
+/// Notes that the song's saved recording was exported (filming again then
+/// replaces it without asking).
+#[tauri::command]
+pub fn clip_mark_exported(state: State<'_, AppState>, song_id: String) -> ApiResult<()> {
+    let Some(dir) = existing_video_dir(&state, &song_id)? else { return Ok(()) };
+    match read_meta(&dir) {
+        Some(meta) if !meta.exported => write_meta(&dir, &ClipMeta { exported: true, ..meta }),
+        _ => Ok(()),
+    }
+}
+
 /// Format tags become part of a file name: short, ASCII letters, digits and
 /// dashes only. Containers are limited to what the studio produces.
 fn check_clip_name(tag: &str, ext: &str) -> ApiResult<()> {
@@ -154,14 +387,8 @@ pub fn video_save_begin(state: State<'_, AppState>, tag: String, ext: String) ->
     let path = joshua_core::workspace::new_export_path_in(&state.export_dir()?, &title, &tag, &ext)?;
     let part = PathBuf::from(format!("{}.part", path.display()));
     let _ = std::fs::remove_file(&part);
-    let file = joshua_core::security::create_exclusive(&part, false)?;
-    let mut open = lock(&state.videos.open);
-    if open.len() >= MAX_OPEN_SAVES {
-        return Err(ApiError::invalid("too many exports at once"));
-    }
-    let id = state.videos.next.fetch_add(1, Ordering::Relaxed);
-    open.insert(id, OpenSave { file, part, path, len: 0 });
-    Ok(id)
+    let file = create_exclusive(&part, false)?;
+    add_save(&state, OpenSave { file, part, path, len: 0 })
 }
 
 /// Writes one encoded chunk (raw request body; handle in `x-handle`, and
@@ -254,6 +481,107 @@ mod tests {
         save.write_at(Some(16), b"?").unwrap(); // exactly at the end: appends
         assert_eq!(save.len, 17);
         assert_eq!(std::fs::read(&part).unwrap(), b"header1234media!?");
+    }
+
+    #[test]
+    fn a_clip_is_silent_until_the_music_started() {
+        // Filmed from the song's start: the count-in before it is silent.
+        let w = clip_window(-2.5, 10.0, 0.0, 1000);
+        assert_eq!(w, ClipWindow { total: 10_000, lead: 2_500, from: 0, to: 7_500 });
+        // Filmed from the middle: the song before that point was never heard.
+        let w = clip_window(39.5, 10.0, 40.0, 1000);
+        assert_eq!(w, ClipWindow { total: 10_000, lead: 500, from: 40_000, to: 49_500 });
+        // Past the start: plain song.
+        let w = clip_window(41.0, 2.0, 40.0, 1000);
+        assert_eq!(w, ClipWindow { total: 2_000, lead: 0, from: 41_000, to: 43_000 });
+        // Never more silence than the clip, never before the song itself.
+        assert_eq!(clip_window(-50.0, 1.0, -3.0, 1000).lead, 1_000);
+        assert_eq!(clip_window(-1.0, 3.0, -3.0, 1000).from, 0);
+    }
+
+    fn timing(duration_secs: f64) -> ClipTiming {
+        ClipTiming { duration_secs, song_at_start: -2.4, song_from: 0.0 }
+    }
+
+    fn recording(dir: &Path, ext: &str, bytes: &[u8]) -> OpenSave {
+        let name = format!("clip-{}.{ext}", random_suffix());
+        let part = dir.join(format!(".{name}.part"));
+        let mut file = create_exclusive(&part, false).unwrap();
+        file.write_all(bytes).unwrap();
+        OpenSave { file, part, path: dir.join(name), len: bytes.len() as u64 }
+    }
+
+    #[test]
+    fn a_new_recording_replaces_the_old_one_only_when_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        finish_clip(recording(dir.path(), "mp4", b"first take"), timing(10.0)).unwrap();
+        let (first, _) = saved_clip(dir.path()).unwrap();
+        assert_eq!((first.ext.as_str(), first.size, first.exported), ("mp4", 10, false));
+        assert_eq!(first.timing, timing(10.0));
+
+        // Filming again but it fails (nothing recorded): the first stays.
+        assert!(finish_clip(recording(dir.path(), "mp4", b""), timing(3.0)).is_err());
+        assert!(finish_clip(recording(dir.path(), "mp4", b"x"), timing(f64::NAN)).is_err());
+        let (still, file) = saved_clip(dir.path()).unwrap();
+        assert_eq!(still, first);
+        assert_eq!(read_range(file, 0, 100).unwrap(), b"first take");
+
+        // A complete one replaces it, in another container too; leftovers go.
+        std::fs::write(dir.path().join(".clip-dead.mp4.part"), b"crashed").unwrap();
+        finish_clip(recording(dir.path(), "webm", b"second"), timing(20.0)).unwrap();
+        let (second, file) = saved_clip(dir.path()).unwrap();
+        assert_eq!((second.ext.as_str(), second.size), ("webm", 6));
+        assert_eq!(read_range(file, 2, 3).unwrap(), b"con");
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), 2, "only the clip and its timing: {names:?}");
+        assert!(names.contains(&CLIP_META.to_owned()));
+    }
+
+    #[test]
+    fn being_exported_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        finish_clip(recording(dir.path(), "mp4", b"take"), timing(1.0)).unwrap();
+        let meta = read_meta(dir.path()).unwrap();
+        write_meta(dir.path(), &ClipMeta { exported: true, ..meta }).unwrap();
+        assert!(saved_clip(dir.path()).unwrap().0.exported);
+        // Filming again starts unexported.
+        finish_clip(recording(dir.path(), "mp4", b"take 2"), timing(1.0)).unwrap();
+        assert!(!saved_clip(dir.path()).unwrap().0.exported);
+    }
+
+    #[test]
+    fn a_saved_clip_never_points_outside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(saved_clip(dir.path()).is_none());
+        std::fs::write(dir.path().join("secret.mp4"), b"x").unwrap();
+        for file in ["../secret.mp4", "secret.mp4", "clip-.mp4", "clip-zz.mp4", "clip-ab.exe", "clip-ab/../x.mp4"] {
+            let meta = ClipMeta { file: file.to_owned(), timing: timing(1.0), exported: false };
+            write_meta(dir.path(), &meta).unwrap();
+            assert!(saved_clip(dir.path()).is_none(), "{file} accepted");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("secret.mp4"), dir.path().join("clip-ab.mp4")).unwrap();
+            write_meta(dir.path(), &ClipMeta { file: "clip-ab.mp4".into(), timing: timing(1.0), exported: false })
+                .unwrap();
+            assert!(saved_clip(dir.path()).is_none(), "symlinked recording refused");
+        }
+        std::fs::write(dir.path().join(CLIP_META), b"{ not json").unwrap();
+        assert!(saved_clip(dir.path()).is_none());
+    }
+
+    #[test]
+    fn reads_are_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        std::fs::write(&path, b"0123456789").unwrap();
+        assert_eq!(read_range(File::open(&path).unwrap(), 8, 100).unwrap(), b"89");
+        assert!(read_range(File::open(&path).unwrap(), 50, 10).unwrap().is_empty());
+        assert_eq!(clip_file_ext("clip-0a1b.webm"), Some("webm"));
+        assert_eq!(clip_file_ext("clip-0a1b.mov"), None);
     }
 
     #[test]

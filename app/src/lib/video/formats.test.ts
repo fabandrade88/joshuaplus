@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FORMATS, coverCrop, estimateSongAtVideoStart, pickContainer, videoBitrate, videoOnly } from "./formats";
+import { FORMATS, LEAD_IN_SECS, clipStart, coverCrop, estimateSongAtVideoStart, pickContainer, videoBitrate, videoOnly } from "./formats";
 
 describe("coverCrop", () => {
   it("crops the sides of a 16:9 camera for vertical video", () => {
@@ -42,6 +42,26 @@ describe("estimateSongAtVideoStart", () => {
     s.push({ video: 3, song: 10 + 3 - 0.4 }); // delivered late
     expect(estimateSongAtVideoStart(s)).toBeCloseTo(10, 5);
     expect(estimateSongAtVideoStart([])).toBeNull();
+  });
+});
+
+describe("clipStart", () => {
+  it("starts the video just before the music, skipping the silent count-in", () => {
+    // Filmed from the song's start; the music came 2.4 s into the video.
+    expect(clipStart(-2.4, 0, 0, 247)).toBeCloseTo(2.4 - LEAD_IN_SECS, 6);
+    // Filmed from 1:00: the music started 3 s into the video.
+    expect(clipStart(57, 60, 0, 30)).toBeCloseTo(3 - LEAD_IN_SECS, 6);
+  });
+
+  it("follows the picture/sound sync", () => {
+    // Sound 100 ms earlier: the music is heard 100 ms later in the picture.
+    expect(clipStart(-2.4, 0, -100, 247)).toBeCloseTo(2.5 - LEAD_IN_SECS, 6);
+  });
+
+  it("never cuts into the music, the whole clip, or past bad numbers", () => {
+    expect(clipStart(0.2, 0, 0, 100)).toBe(0);
+    expect(clipStart(-50, 0, 0, 10)).toBe(9);
+    expect(clipStart(Number.NaN, 0, 0, 10)).toBe(0);
   });
 });
 

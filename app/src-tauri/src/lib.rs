@@ -142,6 +142,11 @@ pub fn run() {
             video::video_save_begin,
             video::video_save_chunk,
             video::video_save_end,
+            video::clip_save_begin,
+            video::clip_save_end,
+            video::clip_load,
+            video::clip_read,
+            video::clip_mark_exported,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

@@ -100,7 +100,8 @@ fn write_raw(rx: &Mutex<RecordRx>, path: PathBuf, rate: u32, stop: &AtomicBool) 
 
 /// Arms capture on every armed input and starts playback (with count-in).
 /// A video recording may run without armed inputs (camera + song only).
-pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<()> {
+/// Returns where the music starts after the count-in (frames, session rate).
+pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     let ws = state.workspace()?;
     let shared = state.shared()?;
     let mut active = lock(&state.recording);
@@ -174,7 +175,8 @@ pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<()> {
     let start_pos = shared.position();
     *active = Some(ActiveRecording { song_id, start_pos, inputs: started });
     drop(active);
-    crate::commands::start_playback(state)
+    crate::commands::start_playback(state)?;
+    Ok(start_pos)
 }
 
 /// Whether a recording is running.

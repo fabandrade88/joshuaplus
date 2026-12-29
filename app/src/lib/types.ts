@@ -249,6 +249,23 @@ export interface BalanceResult {
   takes: BalancedTake[];
 }
 
+/** When a camera recording and the song meet (video studio). */
+export interface ClipTiming {
+  durationSecs: number;
+  /** Song time at video time 0. */
+  songAtStart: number;
+  /** Song time the music started from, after the count-in. */
+  songFrom: number;
+}
+
+/** A song's camera recording kept on disk until it is filmed again. */
+export interface SavedClip extends ClipTiming {
+  ext: "mp4" | "webm";
+  size: number;
+  /** Exported at least once since it was filmed. */
+  exported: boolean;
+}
+
 export interface RecordingResult {
   song: SongView;
   added: number;

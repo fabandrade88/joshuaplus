@@ -46,13 +46,17 @@
     // A clip of another song that was already exported: start fresh.
     if (studio.phase === "review" && studio.clipFromOtherSong && studio.saved.length > 0) studio.discardClip();
     // Reopened while an export runs or a clip waits: no camera needed yet
-    // (discarding the clip opens it).
-    if (studio.phase === "idle") void studio.openCamera();
+    // (discarding the clip opens it). Otherwise the song's saved recording,
+    // if there is one, else the camera.
+    if (studio.phase === "idle") void studio.reopen();
     return studio.watchCameras();
   });
   onDestroy(() => void studio.close());
 
   async function close(): Promise<void> {
+    // Normally the recording is in the song's folder; if it could not be
+    // written there, closing would lose it.
+    if (studio.clipOnlyInMemory && !window.confirm(i18n.t("video.closeUnsaved"))) return;
     await studio.close();
     app.videoOpen = false;
   }
@@ -66,7 +70,9 @@
         return { id: f.id, left: (c.sx / (frameW || 16)) * 100, width: (c.sw / (frameW || 16)) * 100, top: (c.sy / (frameH || 9)) * 100, height: (c.sh / (frameH || 9)) * 100 };
       }),
   );
-  const busy = $derived(studio.phase === "starting" || studio.phase === "saving" || studio.phase === "exporting");
+  const busy = $derived(
+    studio.phase === "loading" || studio.phase === "starting" || studio.phase === "saving" || studio.phase === "exporting",
+  );
   /** The window can close at any time except mid-take: an export keeps
    *  running in the background (its progress shows in the sidebar). */
   const canClose = $derived(studio.phase !== "recording" && studio.phase !== "starting" && studio.phase !== "saving");
@@ -139,6 +145,10 @@
             {:else}
               <VideoMix disabled={studio.phase === "exporting"} />
             {/if}
+          {:else if studio.phase === "loading"}
+            <div class="live">
+              <p class="loading" role="status">{i18n.t("video.loadingSaved", { p: Math.round(studio.progress * 100) })}</p>
+            </div>
           {:else}
             <div class="live">
               <!-- svelte-ignore a11y_media_has_caption -->
@@ -263,6 +273,7 @@
               <li><Icon name="music" size={14} />{i18n.t("video.factMusic")}</li>
               <li><Icon name="mic" size={14} />{app.armedCount > 0 ? i18n.t("video.factTakes", { n: app.armedCount }) : i18n.t("video.factNoTakes")}</li>
               <li><Icon name="click" size={14} />{i18n.t("video.factNoClick")}</li>
+              <li><Icon name="folder" size={14} />{i18n.t("video.factSaved")}</li>
             </ul>
             <button
               class="rec"
@@ -406,6 +417,15 @@
   .error {
     color: var(--accent);
     font-size: var(--fs-body);
+  }
+  .loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    color: var(--text-dim);
+    font-size: 13px;
   }
   .cam-error {
     position: absolute;

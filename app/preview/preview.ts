@@ -153,6 +153,16 @@ mockIPC(
         const { handle, keep } = args as { handle: number; keep: boolean };
         return keep ? `/Exports/clip-${handle}.${"mp4"} (${savedBytes[handle]} bytes)` : null;
       }
+      case "start_recording":
+        return 0;
+      case "clip_save_begin":
+        savedBytes[nextHandle] = 0;
+        return nextHandle++;
+      case "clip_save_end":
+      case "clip_mark_exported":
+        return null;
+      case "clip_load":
+        return null; // no saved recording: the studio opens the camera
       case "get_app_info":
         return {
           version: "0.5.8",

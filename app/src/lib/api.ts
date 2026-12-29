@@ -29,6 +29,8 @@ import type {
   TempoMode,
   BeatAnalysis,
   ChordChart,
+  ClipTiming,
+  SavedClip,
   Lyrics,
   TrackPatch,
   TransportTick,
@@ -83,7 +85,8 @@ export const api = {
   setMidiPort: (portId: string | null) => invoke<DrumState>("set_midi_port", { portId }),
   setDrumBrand: (brandId: string) => invoke<DrumState>("set_drum_brand", { brandId }),
   drumLearn: (pad: DrumPad | null) => invoke<DrumState>("drum_learn", { pad }),
-  startRecording: (video = false) => invoke<void>("start_recording", { video }),
+  /** Returns the song time the music starts from, after the count-in. */
+  startRecording: (video = false) => invoke<number>("start_recording", { video }),
   stopRecording: () => invoke<RecordingResult>("stop_recording"),
   updateTake: (id: string, patch: TrackPatch) => invoke<void>("update_take", { id, patch }),
   deleteTake: (id: string) => invoke<SongView>("delete_take", { id }),
@@ -108,8 +111,9 @@ export const api = {
   setUpdateCheck: (enabled: boolean) => invoke<void>("set_update_check", { enabled }),
   desktopEntryStatus: () => invoke<DesktopEntryStatus>("desktop_entry_status"),
   setDesktopEntry: (install: boolean) => invoke<DesktopEntryStatus>("set_desktop_entry", { install }),
-  renderClipAudio: (startSecs: number, durationSecs: number) =>
-    invoke<ArrayBuffer>("render_clip_audio", { startSecs, durationSecs }),
+  /** Silent before `songFrom` (where the music started after the count-in). */
+  renderClipAudio: (startSecs: number, durationSecs: number, songFrom?: number) =>
+    invoke<ArrayBuffer>("render_clip_audio", { startSecs, durationSecs, songFrom: songFrom ?? null }),
   videoSaveBegin: (tag: string, ext: string) => invoke<number>("video_save_begin", { tag, ext }),
   /** Appends `bytes`, or writes them at `position` (the muxer patches sizes). */
   videoSaveChunk: (handle: number, bytes: Uint8Array, position?: number) =>
@@ -119,6 +123,15 @@ export const api = {
   /** `markPriming`: the file comes from the frame-by-frame exporter. */
   videoSaveEnd: (handle: number, keep: boolean, markPriming = false) =>
     invoke<string | null>("video_save_end", { handle, keep, markPriming }),
+  /** The camera recording goes to the open song's folder while filming
+   *  (chunks through `videoSaveChunk`; `videoSaveEnd(handle, false)` drops it). */
+  clipSaveBegin: (ext: string) => invoke<number>("clip_save_begin", { ext }),
+  /** The recording is complete: it replaces the song's previous one. */
+  clipSaveEnd: (handle: number, timing: ClipTiming) => invoke<void>("clip_save_end", { handle, timing }),
+  clipLoad: (songId: string) => invoke<SavedClip | null>("clip_load", { songId }),
+  /** Up to 16 MB of the saved recording. */
+  clipRead: (songId: string, offset: number, len: number) => invoke<ArrayBuffer>("clip_read", { songId, offset, len }),
+  clipMarkExported: (songId: string) => invoke<void>("clip_mark_exported", { songId }),
 };
 
 export const events = {

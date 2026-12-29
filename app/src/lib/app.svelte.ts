@@ -702,10 +702,15 @@ class AppStore {
     // A take is one straight pass through the song.
     if (this.loopEnabled) await this.clearLoop();
     if (this.transport.playing || this.transport.countingIn) await this.guard(() => api.pause());
-    const ok = (await this.guard(() => api.startRecording(video))) !== undefined;
-    if (ok) this.transport.recording = true;
-    return ok;
+    const from = await this.guard(() => api.startRecording(video));
+    if (from === undefined) return false;
+    this.transport.recording = true;
+    this.recordedFrom = typeof from === "number" && Number.isFinite(from) ? from : 0;
+    return true;
   }
+
+  /** Song time the last recording's music started from (after the count-in). */
+  recordedFrom = 0;
 
   async stopRecording(): Promise<void> {
     if (!this.recording || this.savingTakes) return;

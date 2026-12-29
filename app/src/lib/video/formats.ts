@@ -79,6 +79,19 @@ export function estimateSongAtVideoStart(samples: readonly SyncSample[]): number
   return d.length % 2 ? d[mid]! : (d[mid - 1]! + d[mid]!) / 2;
 }
 
+/** Seconds of picture kept before the music at the head of an exported clip. */
+export const LEAD_IN_SECS = 0.5;
+
+/** Video time (seconds) an exported clip starts at: just before the music.
+ *  Filming starts with the count-in, and videos never carry the click, so
+ *  without this every video would open with seconds of silence. `syncMs`
+ *  moves the sound against the picture (negative = sound earlier). */
+export function clipStart(songAtStart: number, songFrom: number, syncMs: number, durationSecs: number): number {
+  const music = songFrom - songAtStart - syncMs / 1000;
+  const start = Math.max(0, music - LEAD_IN_SECS);
+  return Number.isFinite(start) ? Math.min(start, Math.max(0, durationSecs - 1)) : 0;
+}
+
 /** Default extra delay of the picture vs. the sound: webcam capture latency
  *  plus the audio output latency (the musician reacts to what they hear). */
 export const DEFAULT_SYNC_MS = -100;

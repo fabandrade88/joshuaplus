@@ -2,13 +2,19 @@
 // (armed inputs are recorded as takes at the same time), then composes one
 // clip per chosen format. The picture is the camera, cropped to the format;
 // the sound is the real Joshua+ mix — song and takes, never the click —
-// rendered by the backend and lined up with the picture.
+// rendered by the backend and lined up with the picture. The exported video
+// starts just before the music (the count-in before it would be silent).
+//
+// The camera recording is written to the song's folder while it is filmed:
+// closing the studio or the app never loses it, the studio reopens it, and
+// filming again replaces it once the new one is complete.
 import { api, events, isApiError } from "../api";
 import { app } from "../app.svelte";
 import { i18n } from "../i18n/index.svelte";
 import {
   DEFAULT_SYNC_MS,
   FORMATS,
+  clipStart,
   coverCrop,
   estimateSongAtVideoStart,
   pickContainer,
@@ -19,26 +25,35 @@ import {
   type SyncSample,
   type VideoFormat,
 } from "./formats";
+import type { ClipTiming, SavedClip } from "../types";
 
 /** Longest take the studio films (the backend renders audio up to 30 min). */
 const MAX_TAKE_SECS = 20 * 60;
 const FPS = 30;
+/** Bytes read back per call when a saved recording is reopened. */
+const READ_BYTES = 16 * 1024 * 1024;
 
-export type StudioPhase = "idle" | "starting" | "recording" | "saving" | "review" | "exporting";
+export type StudioPhase = "idle" | "loading" | "starting" | "recording" | "saving" | "review" | "exporting";
 
 export interface Camera {
   id: string;
   label: string;
 }
 
-interface Clip {
+interface Clip extends ClipTiming {
   blob: Blob;
-  durationSecs: number;
-  /** Song time at video time 0 (from transport samples). */
-  songAtStart: number;
   /** The song it was filmed on: its sound and overlay come from this song
    *  even if another one is open later. */
   song: ClipSong;
+  /** Kept in the song's folder (else only here, until exported). */
+  onDisk: boolean;
+}
+
+/** The camera recording being written to disk while filming. */
+interface DiskWrite {
+  handle: number;
+  queue: Promise<void>;
+  failed: boolean;
 }
 
 interface ClipSong {
@@ -120,6 +135,12 @@ class VideoStudio {
 
   private chunks: Blob[] = [];
   private filmedSong: ClipSong | null = null;
+  /** Song time the music started from when filming (after the count-in). */
+  private songFrom = 0;
+  private disk: DiskWrite | null = null;
+  /** The recording on disk for a song, as last seen: filming again replaces
+   *  it, so an unexported one is not replaced without asking. */
+  private savedClip: { songId: string; exported: boolean } | null = null;
   private t0 = 0;
   private samples: SyncSample[] = [];
   private unlisten: (() => void) | null = null;
@@ -238,18 +259,24 @@ class VideoStudio {
   // ── Filming ──────────────────────────────────────────────────────────────
   async start(): Promise<void> {
     if (!this.stream || !this.container || this.phase !== "idle") return;
+    const songId = app.song?.project.id ?? "";
+    const saved = this.savedClip;
+    if (saved && saved.songId === songId && !saved.exported && !window.confirm(i18n.t("video.replaceConfirm"))) return;
     this.discardClip();
     this.phase = "starting";
     this.filmedSong = currentClipSong();
     this.chunks = [];
     this.samples = [];
+    this.disk = await this.openDisk(this.container.ext);
     const recorder = new MediaRecorder(this.stream, {
       mimeType: videoOnly(this.container),
       // The source of every export: keep it well above the export bitrates.
       videoBitsPerSecond: 24_000_000,
     });
     recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) this.chunks.push(e.data);
+      if (e.data.size === 0) return;
+      this.chunks.push(e.data);
+      this.writeToDisk(e.data);
     };
     this.recorder = recorder;
     await new Promise<void>((resolve) => {
@@ -264,6 +291,7 @@ class VideoStudio {
       this.abortFilming();
       return;
     }
+    this.songFrom = app.recordedFrom;
     this.phase = "recording";
     this.timer = setInterval(() => {
       this.elapsed = (performance.now() - this.t0) / 1000;
@@ -291,16 +319,127 @@ class VideoStudio {
     this.chunks = [];
     this.recorder = null;
     if (songAtStart === null || blob.size === 0) {
+      await this.dropDisk();
       app.notify(i18n.t("video.nothing"));
       this.phase = "idle";
       return;
     }
-    this.clip = { blob, durationSecs, songAtStart, song: this.filmedSong ?? currentClipSong() };
+    const timing: ClipTiming = { durationSecs, songAtStart, songFrom: this.songFrom };
+    const song = this.filmedSong ?? currentClipSong();
+    const onDisk = await this.finishDisk(timing, song.id);
+    if (!onDisk) app.notify(i18n.t("video.notSaved"), 20000);
+    this.clip = { blob, ...timing, song, onDisk };
     this.clipUrl = URL.createObjectURL(blob);
     this.phase = "review";
   }
 
+  // ── The recording on disk ────────────────────────────────────────────────
+  /** Opens the song's file for the recording; null if it cannot be kept
+   *  (the clip then lives only here, and the user is told). */
+  private async openDisk(ext: string): Promise<DiskWrite | null> {
+    try {
+      const handle = await api.clipSaveBegin(ext);
+      return typeof handle === "number" ? { handle, queue: Promise.resolve(), failed: false } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Appends a piece of the recording, in order; a failed write stops the
+   *  rest (the recording carries on in memory). */
+  private writeToDisk(data: Blob): void {
+    const disk = this.disk;
+    if (!disk || disk.failed) return;
+    disk.queue = disk.queue
+      .then(async () => {
+        if (!disk.failed) await api.videoSaveChunk(disk.handle, new Uint8Array(await data.arrayBuffer()));
+      })
+      .catch(() => {
+        disk.failed = true;
+      });
+  }
+
+  /** The recording is complete: it becomes the song's saved clip. */
+  private async finishDisk(timing: ClipTiming, songId: string): Promise<boolean> {
+    const disk = this.disk;
+    this.disk = null;
+    if (!disk) return false;
+    await disk.queue;
+    if (!disk.failed) {
+      try {
+        await api.clipSaveEnd(disk.handle, timing);
+        this.savedClip = { songId, exported: false };
+        return true;
+      } catch {
+        return false; // the backend dropped the file
+      }
+    }
+    await api.videoSaveEnd(disk.handle, false).catch(() => undefined);
+    return false;
+  }
+
+  /** Filming gave nothing: the song keeps its previous recording. */
+  private async dropDisk(): Promise<void> {
+    const disk = this.disk;
+    this.disk = null;
+    if (!disk) return;
+    await disk.queue;
+    await api.videoSaveEnd(disk.handle, false).catch(() => undefined);
+  }
+
+  /** Opens the camera — or first the recording saved for the open song, if
+   *  the studio (or the app) was closed before it was exported. */
+  async reopen(): Promise<void> {
+    if (this.phase !== "idle" || this.clip) return;
+    const songId = app.song?.project.id;
+    if (songId && (await this.restore(songId))) return;
+    if (this.phase === "idle" && !this.stream && app.videoOpen) await this.openCamera();
+  }
+
+  private async restore(songId: string): Promise<boolean> {
+    let saved: SavedClip | null = null;
+    try {
+      saved = await api.clipLoad(songId);
+    } catch {
+      saved = null;
+    }
+    this.savedClip = saved ? { songId, exported: saved.exported } : null;
+    if (!saved || this.phase !== "idle" || this.clip) return false;
+    this.phase = "loading";
+    this.progress = 0;
+    try {
+      const parts: ArrayBuffer[] = [];
+      for (let at = 0; at < saved.size; ) {
+        const piece = await api.clipRead(songId, at, Math.min(READ_BYTES, saved.size - at));
+        if (piece.byteLength === 0) throw new Error("short read");
+        parts.push(piece);
+        at += piece.byteLength;
+        this.progress = at / saved.size;
+      }
+      // Closed, or another song opened, while it loaded.
+      if (this.phase !== "loading" || app.song?.project.id !== songId) return false;
+      const blob = new Blob(parts, { type: saved.ext === "mp4" ? "video/mp4" : "video/webm" });
+      const { durationSecs, songAtStart, songFrom } = saved;
+      this.clip = { blob, durationSecs, songAtStart, songFrom, song: currentClipSong(), onDisk: true };
+      this.clipUrl = URL.createObjectURL(blob);
+      this.phase = "review";
+      return true;
+    } catch {
+      app.notify(i18n.t("video.restoreFailed"));
+      return false;
+    } finally {
+      if (this.phase === "loading") this.phase = "idle";
+      this.progress = 0;
+    }
+  }
+
+  /** A clip that exists nowhere but here (closing the studio loses it). */
+  get clipOnlyInMemory(): boolean {
+    return !!this.clip && !this.clip.onDisk && this.saved.length === 0;
+  }
+
   private abortFilming(): void {
+    void this.dropDisk();
     clearInterval(this.timer);
     this.unlisten?.();
     this.unlisten = null;
@@ -336,10 +475,18 @@ class VideoStudio {
     return this.clipAudio(ctx);
   }
 
+  /** Video time the exported clip starts at: just before the music. */
+  get clipFrom(): number {
+    const c = this.clip;
+    return c ? clipStart(c.songAtStart, c.songFrom, this.syncMs, c.durationSecs) : 0;
+  }
+
+  /** The sound from `clipFrom` on. */
   private async clipAudio(ctx: AudioContext): Promise<AudioBuffer> {
     const clip = this.clip!;
-    const start = clip.songAtStart + this.syncMs / 1000;
-    const wav = await api.renderClipAudio(start, clip.durationSecs);
+    const from = this.clipFrom;
+    const start = clip.songAtStart + this.syncMs / 1000 + from;
+    const wav = await api.renderClipAudio(start, clip.durationSecs - from, clip.songFrom);
     return ctx.decodeAudioData(wav);
   }
 
@@ -448,12 +595,21 @@ class VideoStudio {
       }
       follow();
       src.connect(this.reviewGain);
-      src.start(ctx.currentTime, Math.min(video.currentTime, buffer.duration));
+      // The sound starts at `clipFrom`: before it (the count-in, not
+      // exported) the picture plays silent.
+      const at = video.currentTime - this.clipFrom;
+      src.start(ctx.currentTime + Math.max(0, -at), Math.min(Math.max(0, at), buffer.duration));
       this.reviewSrc = src;
     };
+    // Open the review where the export starts.
+    const toStart = () => {
+      if (video.currentTime < this.clipFrom) video.currentTime = this.clipFrom;
+    };
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) toStart();
     const onStop = () => {
       if (!starting) this.stopReviewSound();
     };
+    video.addEventListener("loadedmetadata", toStart);
     video.addEventListener("playing", onPlay);
     video.addEventListener("pause", onStop);
     video.addEventListener("seeking", onStop);
@@ -461,6 +617,7 @@ class VideoStudio {
     video.addEventListener("volumechange", follow);
     return () => {
       video.removeEventListener("volumechange", follow);
+      video.removeEventListener("loadedmetadata", toStart);
       video.removeEventListener("playing", onPlay);
       video.removeEventListener("pause", onStop);
       video.removeEventListener("seeking", onStop);
@@ -476,7 +633,7 @@ class VideoStudio {
     if (!this.clip) return;
     this.unlockAudio();
     video.pause();
-    video.currentTime = 0;
+    video.currentTime = this.clipFrom;
     await video.play();
   }
 
@@ -555,7 +712,10 @@ class VideoStudio {
       step(`saved ${this.saved.length} file(s)`);
       if (this.cancelExport) app.notify(i18n.t("video.exportCancelled"));
       else if (!keep) throw new Error("save");
-      else app.notify(i18n.t("video.exported", { n: this.saved.length }));
+      else {
+        app.notify(i18n.t("video.exported", { n: this.saved.length }));
+        if (clip.onDisk) this.markExported(clip.song.id);
+      }
       void app.refreshExports();
     } catch (e) {
       if (!(e instanceof Cancelled) && !(e instanceof compose.ComposeCancelled)) {
@@ -583,6 +743,13 @@ class VideoStudio {
       this.exportRunning = false;
       this.phase = "review";
     }
+  }
+
+  /** The song's saved recording now has its videos: filming again may
+   *  replace it without asking. */
+  private markExported(songId: string): void {
+    void api.clipMarkExported(songId).catch(() => undefined);
+    if (this.savedClip?.songId === songId) this.savedClip.exported = true;
   }
 
   /** The hidden player the real-time path encodes from (shown as the
@@ -613,6 +780,7 @@ class VideoStudio {
     step(`composing ${formats.length} format(s) frame by frame`);
     const length = await compose.composeOffline({
       clip: clip.blob,
+      from: this.clipFrom,
       formats,
       audio,
       overlay,
@@ -649,6 +817,8 @@ class VideoStudio {
   ): Promise<boolean> {
     await whenReady(video);
     step(`video ready ${video.videoWidth}x${video.videoHeight}`);
+    const from = this.clipFrom;
+    if (from > 0) await seekTo(video, from);
     const dest = ctx.createMediaStreamDestination();
     const src = ctx.createBufferSource();
     src.buffer = buffer;
@@ -692,7 +862,7 @@ class VideoStudio {
         o.g.drawImage(video, sx, sy, sw, sh, 0, 0, o.f.width, o.f.height);
         overlay(o.g, o.f);
       }
-      this.progress = Math.min(1, video.currentTime / Math.max(clip.durationSecs, 0.1));
+      this.progress = Math.min(1, (video.currentTime - from) / Math.max(clip.durationSecs - from, 0.1));
     };
     let frameLoop: number | undefined;
     const tick = () => {
@@ -726,7 +896,7 @@ class VideoStudio {
       }, 500);
       video.onplaying = () => {
         video.onplaying = null;
-        src.start(ctx.currentTime, video.currentTime);
+        src.start(ctx.currentTime, Math.max(0, video.currentTime - from));
         tick();
       };
       video.onended = () => {
@@ -753,7 +923,8 @@ class VideoStudio {
   }
 
   /** Closes the studio window. While exporting, the export keeps running in
-   *  the background (shown in the sidebar); otherwise the clip is dropped. */
+   *  the background (shown in the sidebar); otherwise the clip leaves memory
+   *  (its recording stays in the song's folder, reopened next time). */
   async close(): Promise<void> {
     if (this.phase === "recording") await this.stop();
     this.closeCamera();
@@ -776,6 +947,21 @@ class Cancelled extends Error {}
 
 /** No picture progress for this long means the export is stuck. */
 const STALL_MS = 8_000;
+
+/** Moves the player to `secs` (gives up waiting after a few seconds: the
+ *  stall watchdog catches a player that never gets there). */
+function seekTo(video: HTMLVideoElement, secs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      video.removeEventListener("seeked", done);
+      resolve();
+    };
+    const timer = setTimeout(done, 3_000);
+    video.addEventListener("seeked", done);
+    video.currentTime = secs;
+  });
+}
 
 /** Resolves once the video can show its first frame. Some engines only
  *  report `canplay`, or need a nudge (`play` then `pause`) to decode. */

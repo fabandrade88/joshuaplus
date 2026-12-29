@@ -719,9 +719,12 @@ pub struct RecordingResult {
 
 /// Starts recording every armed input and plays the song (with count-in).
 /// `video`: the video studio is filming, so no armed input is required.
+/// Returns the song time (seconds) the music starts from after the count-in.
 #[tauri::command]
-pub fn start_recording(state: State<'_, AppState>, video: Option<bool>) -> ApiResult<()> {
-    crate::recorder::start(&state, video.unwrap_or(false))
+pub fn start_recording(state: State<'_, AppState>, video: Option<bool>) -> ApiResult<f64> {
+    let start = crate::recorder::start(&state, video.unwrap_or(false))?;
+    let rate = lock(&state.current).as_ref().map_or(0, |s| s.session_rate);
+    Ok(if rate > 0 { start as f64 / f64::from(rate) } else { 0.0 })
 }
 
 /// Stops, aligns and saves the takes, then reloads the song with them and
