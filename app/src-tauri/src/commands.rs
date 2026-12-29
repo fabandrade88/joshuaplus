@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{ApiError, ApiResult};
-use crate::jobs::MAX_FILES_PER_REQUEST;
+use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
 use crate::player::{apply_mix, build_session};
 use crate::settings::{LOCALES, SeparatorChoice};
 use crate::state::{AppState, LoadedSong, lock};
@@ -58,6 +58,8 @@ pub struct AppInfo {
     /// Takes are balanced automatically after recording.
     pub auto_balance: bool,
     pub lyrics_auto: bool,
+    /// Running as the phone app.
+    pub phone: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,6 +159,7 @@ pub fn get_app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
         update_check: settings.update_check,
         auto_balance: settings.auto_balance,
         lyrics_auto: settings.lyrics_auto,
+        phone: state.phone,
     }
 }
 
@@ -281,7 +284,7 @@ pub fn import_files(
         .into_iter()
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .filter_map(|p| state.jobs.enqueue(&app, p, folder.clone(), false))
+        .filter_map(|p| state.jobs.enqueue(&app, p, folder.clone(), Origin::Chosen))
         .collect())
 }
 
@@ -419,6 +422,9 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     flush_dirty(&state);
     let ws = state.workspace()?;
     let project = ws.load_project(id)?;
+    if state.phone {
+        state.ensure_engine();
+    }
     let rate = lock(&state.engine).as_ref().map_or(project.sample_rate, |e| e.info().sample_rate);
     let (session, peaks) = build_session(&ws, &project, rate)?;
 

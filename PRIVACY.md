@@ -1,0 +1,34 @@
+# Privacy policy
+
+Applies to the Joshua+ desktop and phone apps. Last updated: 2026-12-30.
+
+**Joshua+ collects no data.** It has no accounts, no ads, no analytics and no tracking. Your songs, recordings and settings stay on your device, in the library folder and in the app's own settings.
+
+## When the app uses the internet
+
+| What | When | What is sent | To whom |
+|---|---|---|---|
+| Separation engine | Once. The phone app asks first; the desktop app downloads it with the first import or from Settings | A download request | Hugging Face (huggingface.co) |
+| New version check (desktop only) | At start and a few times a day; can be turned off in Settings | A request for the latest release | GitHub (github.com) |
+| Lyrics (desktop only) | When you turn lyrics on | The song's title, artist, album and duration | LRCLIB (lrclib.net) |
+| Cloud separation (desktop only) | Only if you add your own LALAL.AI key and choose it | The song you import, and your key | LALAL.AI (lalal.ai) |
+
+As with any internet request, the service you reach sees your IP address. What it does with it is described in its own privacy policy. Separating songs with the built-in engine happens entirely on your device.
+
+## Camera and microphone
+
+The desktop app uses the camera and your audio inputs only when you add an input, record or film. The recordings are saved in your library and are not sent anywhere. The phone app uses neither.
+
+## Backups
+
+If you back up your device, the system may include the Joshua+ library in that backup, under the terms of the backup service you use.
+
+## Deleting your data
+
+Delete a song in the app to delete its files. On a phone, deleting the app deletes its library; on a computer, delete the library folder you chose. Since nothing is stored anywhere else by us, there is nothing to request from us.
+
+## Contact
+
+Questions about privacy: [open an issue](https://github.com/fabandrade88/joshuaplus/issues). Joshua+ is made by Fabricio O. de Andrade.
+
+Changes to this policy are published in this file, whose history is public.

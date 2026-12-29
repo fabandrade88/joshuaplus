@@ -21,6 +21,7 @@ import type {
   InputView,
   Folder,
   FolderColor,
+  JobReport,
   JobUpdate,
   MetronomePatch,
   MixView,
@@ -77,6 +78,8 @@ class AppStore {
   songs = $state<SongSummary[]>([]);
   folders = $state<Folder[]>([]);
   jobs = $state<JobUpdate[]>([]);
+  /** Time and memory of the last import (phone app). */
+  lastReport = $state<{ songId: string; fileName: string; report: JobReport } | null>(null);
   view = $state<View>({ kind: "home" });
   /** Folder the user was browsing; new drops are filed there. */
   browsing = $state<FolderKey>("all");
@@ -131,6 +134,16 @@ class AppStore {
 
   get ready(): boolean {
     return this.info !== null;
+  }
+
+  /** Running as the phone app. */
+  get phone(): boolean {
+    return !!this.info?.phone;
+  }
+
+  /** Something is being imported. */
+  get importing(): boolean {
+    return this.jobs.some((j) => j.status === "queued" || j.status === "running");
   }
 
   get hasWorkspace(): boolean {
@@ -222,9 +235,10 @@ class AppStore {
       } else this.dragging = false;
     });
     await this.refreshInfo();
+    i18n.locale = this.info?.locale ? matchLocale(this.info.locale) : i18n.locale;
+    if (this.phone) return this.refreshLibrary(); // the store updates the app; no instruments yet
     void this.refreshInputs();
     void this.refreshDrums();
-    i18n.locale = this.info?.locale ? matchLocale(this.info.locale) : i18n.locale;
     await this.refreshLibrary();
     void this.refreshExports();
     void this.offerDesktopEntry();
@@ -309,6 +323,7 @@ class AppStore {
   }
 
   backFromSong(): void {
+    if (this.phone) return this.goHome();
     this.openFolder(this.browsing);
   }
 
@@ -517,16 +532,27 @@ class AppStore {
   }
 
   async pickFiles(): Promise<void> {
+    await this.importPaths(await this.askForFiles());
+  }
+
+  private async askForFiles(): Promise<string[]> {
     const files = await open({
       multiple: true,
       directory: false,
+      pickerMode: "document", // on a phone: the files app, not the photo library
       filters: [{ name: "Audio", extensions: ["mp3", "wav", "flac", "ogg", "oga", "m4a", "mp4", "aac", "aif", "aiff"] }],
     });
-    if (Array.isArray(files)) await this.importPaths(files);
-    else if (typeof files === "string") await this.importPaths([files]);
+    return typeof files === "string" ? [files] : (files ?? []);
+  }
+
+  /** Phone app: imports songs picked with the system's file picker. */
+  async pickSongs(): Promise<void> {
+    const files = await this.askForFiles();
+    if (files.length > 0) await this.guard(() => api.importPicked(files));
   }
 
   private onJob(u: JobUpdate): void {
+    if (u.report && u.songId) this.lastReport = { songId: u.songId, fileName: u.fileName, report: u.report };
     const i = this.jobs.findIndex((j) => j.id === u.id);
     if (i >= 0) this.jobs[i] = u;
     else this.jobs.push(u);

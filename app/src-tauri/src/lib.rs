@@ -1,4 +1,4 @@
-//! Joshua+ desktop application: Tauri shell around `joshua-core` and
+//! Joshua+ application (desktop and phone): Tauri shell around `joshua-core` and
 //! `joshua-engine`.
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -13,6 +13,7 @@ mod inbox;
 mod jobs;
 mod mix;
 mod mp4_priming;
+mod phone;
 mod player;
 mod recorder;
 mod settings;
@@ -27,6 +28,7 @@ use tauri::Manager;
 use crate::jobs::JobQueue;
 use crate::state::AppState;
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -39,9 +41,22 @@ pub fn run() {
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let models_dir = app.path().app_data_dir()?.join("models");
-            app.manage(AppState::new(config_dir.join("settings.json"), models_dir, JobQueue::default()));
             let handle = app.handle().clone();
+            let phone = phone::is_phone(&handle);
+            app.manage(AppState::new(config_dir.join("settings.json"), models_dir, JobQueue::default(), phone));
             let state = app.state::<AppState>();
+            if phone {
+                // Reads the songs Android's picker returns. The interface
+                // gets no permission to use it.
+                handle.plugin(tauri_plugin_fs::init())?;
+                if let Err(e) = state.open_phone_library(&phone::library_dir(&handle)?) {
+                    log::error!("could not open the library: {e}");
+                }
+                state.jobs.start_worker(handle.clone());
+                inbox::start(handle.clone());
+                ticker::start(handle);
+                return Ok(());
+            }
             // An AppImage that was moved keeps a working menu entry.
             if let (Some(dirs), Some((image, appdir))) =
                 (desktop_entry::Dirs::for_user(), desktop_entry::running_appimage())
@@ -79,6 +94,7 @@ pub fn run() {
             commands::list_songs,
             commands::rename_song,
             commands::import_files,
+            phone::import_picked,
             commands::cancel_job,
             commands::delete_song,
             commands::load_song,

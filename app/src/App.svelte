@@ -17,6 +17,7 @@
   import Console from "./lib/components/Console.svelte";
   import SongDeck from "./lib/components/SongDeck.svelte";
   import Welcome from "./lib/components/Welcome.svelte";
+  import PhoneApp from "./lib/components/phone/PhoneApp.svelte";
 
   onMount(() => {
     void app.init();
@@ -55,6 +56,8 @@
 <div class="shell">
   {#if !app.ready}
     <div class="splash"></div>
+  {:else if app.phone}
+    <PhoneApp />
   {:else if !app.hasWorkspace}
     <Welcome />
   {:else}
@@ -83,13 +86,15 @@
   {/if}
 
   {#if app.toast}
-    <div class="toast" role="status">{app.toast}</div>
+    <div class="toast" class:phone={app.phone} role="status">{app.toast}</div>
   {/if}
 </div>
 
-<ExportDialog />
-{#if app.view.kind === "song" && app.song && (app.chordsOn || app.lyricsOn)}<GuideWindow />{/if}
-{#if app.videoOpen}<VideoStudio />{/if}
+{#if !app.phone}
+  <ExportDialog />
+  {#if app.view.kind === "song" && app.song && (app.chordsOn || app.lyricsOn)}<GuideWindow />{/if}
+  {#if app.videoOpen}<VideoStudio />{/if}
+{/if}
 
 <style>
   .shell {
@@ -122,6 +127,12 @@
     border: 1px solid var(--line-strong);
     font-weight: 600;
     animation: rise 0.2s ease-out;
+  }
+  .toast.phone {
+    /* Clear of the transport at the bottom. */
+    bottom: auto;
+    top: calc(env(safe-area-inset-top) + 12px);
+    width: calc(100vw - 32px);
   }
   @keyframes rise {
     from {

@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "identifier": "app.joshuaplus.mobile",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Joshua+",
+        "backgroundColor": "#121212"
+      }
+    ]
+  },
+  "bundle": {
+    "android": {
+      "minSdkVersion": 26
+    }
+  }
+}

@@ -54,6 +54,22 @@ pub enum Container {
     Id3Tagged,
 }
 
+impl Container {
+    /// Usual extension of the container, for a song that arrives without a
+    /// file name.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Wav => "wav",
+            Self::Flac => "flac",
+            Self::Ogg => "ogg",
+            Self::Aiff => "aiff",
+            Self::Mp4 => "m4a",
+            Self::MpegFrames | Self::Id3Tagged => "mp3",
+        }
+    }
+}
+
 /// Identifies a container from the first bytes of a file.
 #[must_use]
 pub fn sniff_container(header: &[u8]) -> Option<Container> {

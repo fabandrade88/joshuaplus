@@ -30,6 +30,8 @@ export interface AppInfo {
   updateCheck: boolean;
   autoBalance: boolean;
   lyricsAuto: boolean;
+  /** Running as the phone app. */
+  phone: boolean;
 }
 
 /** A newer published release. */
@@ -213,6 +215,17 @@ export interface JobUpdate {
   error: ApiError | null;
   songId: string | null;
   folder: string | null;
+  /** What the import cost, once it is done. */
+  report: JobReport | null;
+}
+
+/** Time and memory one import took. */
+export interface JobReport {
+  songSecs: number;
+  separatingSecs: number;
+  totalSecs: number;
+  /** Most memory the app has held since it started. */
+  peakMemoryMb: number | null;
 }
 
 export interface TransportTick {

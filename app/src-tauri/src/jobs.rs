@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use joshua_core::CoreError;
-use joshua_core::import::{ImportOptions, ImportStage, import_song};
+use joshua_core::import::{ImportOptions, ImportStage, PICKED_PREFIX, import_song};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -42,6 +42,31 @@ pub struct JobUpdate {
     pub error: Option<ApiError>,
     pub song_id: Option<String>,
     pub folder: Option<String>,
+    /// What the import cost, once it is done.
+    pub report: Option<JobReport>,
+}
+
+/// Time and memory one import took.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobReport {
+    pub song_secs: f64,
+    pub separating_secs: f64,
+    pub total_secs: f64,
+    /// Most memory the app has held since it started (not known on Windows).
+    pub peak_memory_mb: Option<u64>,
+}
+
+/// Where a queued file comes from, which decides what happens to it after
+/// the import.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// The user's own file: never touched.
+    Chosen,
+    /// Dropped in the inbox: archived there.
+    Inbox,
+    /// A temporary copy of ours or of the system's file picker: removed.
+    Copy,
 }
 
 #[derive(Debug)]
@@ -49,7 +74,7 @@ struct Job {
     id: u64,
     path: PathBuf,
     folder: Option<String>,
-    from_inbox: bool,
+    origin: Origin,
     cancel: Arc<AtomicBool>,
 }
 
@@ -85,7 +110,7 @@ fn emit(app: &AppHandle, update: &JobUpdate) {
 
 impl JobQueue {
     /// Queues a file; returns `None` if it is already queued.
-    pub fn enqueue(&self, app: &AppHandle, path: PathBuf, folder: Option<String>, from_inbox: bool) -> Option<u64> {
+    pub fn enqueue(&self, app: &AppHandle, path: PathBuf, folder: Option<String>, origin: Origin) -> Option<u64> {
         if !lock(&self.pending).insert(path.clone()) {
             return None;
         }
@@ -101,8 +126,9 @@ impl JobQueue {
             error: None,
             song_id: None,
             folder: folder.clone(),
+            report: None,
         };
-        if lock(&self.tx).send(Job { id, path: path.clone(), folder, from_inbox, cancel }).is_err() {
+        if lock(&self.tx).send(Job { id, path: path.clone(), folder, origin, cancel }).is_err() {
             lock(&self.pending).remove(&path);
             return None;
         }
@@ -128,15 +154,52 @@ impl JobQueue {
         let spawned = std::thread::Builder::new().name("joshua-import".into()).spawn(move || {
             for job in rx {
                 run_job(&app, &job);
+                if job.origin == Origin::Copy {
+                    remove_copy(&job.path);
+                }
                 let state = app.state::<AppState>();
                 lock(&state.jobs.cancels).remove(&job.id);
-                lock(&state.jobs.pending).remove(&job.path);
+                let idle = {
+                    let mut pending = lock(&state.jobs.pending);
+                    pending.remove(&job.path);
+                    pending.is_empty()
+                };
+                // A phone needs that memory to play the song.
+                if state.phone && idle {
+                    state.release_separator();
+                }
             }
         });
         if let Err(e) = spawned {
             log::error!("could not start import worker: {e}");
         }
     }
+}
+
+/// Removes a temporary copy, and the folder made for it if it had one.
+fn remove_copy(path: &Path) {
+    if let Err(e) = std::fs::remove_file(path) {
+        log::warn!("could not remove a temporary copy: {}", e.kind());
+    }
+    if let Some(dir) = path.parent()
+        && dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with(PICKED_PREFIX))
+    {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+/// Most memory this process has held since it started, in MB.
+#[cfg(unix)]
+fn peak_memory_mb() -> Option<u64> {
+    use nix::sys::resource::{UsageWho, getrusage};
+    let peak = u64::try_from(getrusage(UsageWho::RUSAGE_SELF).ok()?.max_rss()).ok()?;
+    // Apple's systems count bytes, the others kilobytes.
+    Some(if cfg!(target_vendor = "apple") { peak / 1_000_000 } else { peak / 1_000 })
+}
+
+#[cfg(not(unix))]
+fn peak_memory_mb() -> Option<u64> {
+    None
 }
 
 fn run_job(app: &AppHandle, job: &Job) {
@@ -150,6 +213,7 @@ fn run_job(app: &AppHandle, job: &Job) {
         error: None,
         song_id: None,
         folder: job.folder.clone(),
+        report: None,
     };
     let fail = |mut update: JobUpdate, err: ApiError| {
         update.status = if err.code == "cancelled" { JobStatus::Cancelled } else { JobStatus::Failed };
@@ -166,7 +230,17 @@ fn run_job(app: &AppHandle, job: &Job) {
 
     let last = Mutex::new((Instant::now(), ImportStage::Validating));
     let base = update.clone();
+    // When the separation started, and how long it took.
+    let separating = Mutex::new((None::<Instant>, Duration::ZERO));
     let progress = |stage: ImportStage, p: f32| {
+        {
+            let mut s = lock(&separating);
+            match (stage, s.0) {
+                (ImportStage::Separating, None) => s.0 = Some(Instant::now()),
+                (ImportStage::Separating, Some(start)) => s.1 = start.elapsed(),
+                _ => {}
+            }
+        }
         let mut last = lock(&last);
         if last.1 != stage || last.0.elapsed() >= PROGRESS_INTERVAL {
             *last = (Instant::now(), stage);
@@ -174,8 +248,10 @@ fn run_job(app: &AppHandle, job: &Job) {
         }
     };
 
-    // First studio import: fetch the engine model (once, verified).
-    if state.needs_model() {
+    // First studio import: fetch the engine model (once, verified). A phone
+    // asks before downloading (App Review Guideline 4.2.3), so there the
+    // import stops with `model_missing` instead.
+    if state.needs_model() && !state.phone {
         progress(ImportStage::DownloadingModel, 0.0);
         if let Err(e) = state.ensure_model(&|p| progress(ImportStage::DownloadingModel, p), &job.cancel) {
             return fail(update, e);
@@ -193,9 +269,10 @@ fn run_job(app: &AppHandle, job: &Job) {
         progress: &progress,
         cancel: &job.cancel,
     };
+    let started = Instant::now();
     let result = import_song(&ws, &job.path, &opts);
 
-    if job.from_inbox
+    if job.origin == Origin::Inbox
         && let Err(e) = ws.archive_inbox_file(&job.path, result.is_ok())
     {
         log::warn!("could not archive inbox file: {e}");
@@ -205,6 +282,14 @@ fn run_job(app: &AppHandle, job: &Job) {
             update.status = JobStatus::Done;
             update.stage = Some(ImportStage::Finalizing);
             update.progress = 1.0;
+            let report = JobReport {
+                song_secs: project.duration_secs,
+                separating_secs: lock(&separating).1.as_secs_f64(),
+                total_secs: started.elapsed().as_secs_f64(),
+                peak_memory_mb: peak_memory_mb(),
+            };
+            log::info!("import finished: {report:?}");
+            update.report = Some(report);
             update.song_id = Some(project.id);
             emit(app, &update);
             let _ = app.emit("library-changed", ());

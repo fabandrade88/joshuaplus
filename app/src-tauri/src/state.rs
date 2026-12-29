@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use joshua_ai::cloud::LalalSeparator;
-use joshua_ai::separator::Accelerator;
+use joshua_ai::separator::{Accelerator, Footprint};
 use joshua_ai::{HTDEMUCS_6S, ModelStore, NeuralSeparator};
 use joshua_core::mixer::SharedState;
 use joshua_core::project::SongProject;
@@ -30,6 +30,8 @@ pub struct LoadedSong {
 
 #[derive(Debug)]
 pub struct AppState {
+    /// Running as the phone app (see `phone`).
+    pub phone: bool,
     pub settings: Mutex<Settings>,
     pub settings_path: PathBuf,
     pub models: ModelStore,
@@ -61,13 +63,14 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    pub fn new(settings_path: PathBuf, models_dir: PathBuf, jobs: JobQueue) -> Self {
+    pub fn new(settings_path: PathBuf, models_dir: PathBuf, jobs: JobQueue, phone: bool) -> Self {
         let settings = Settings::load(&settings_path);
         let workspace = settings
             .workspace
             .as_deref()
             .and_then(|p| Workspace::open(p, joshua_core::security::Limits::default()).ok());
         Self {
+            phone,
             settings: Mutex::new(settings),
             settings_path,
             models: ModelStore::new(models_dir),
@@ -84,6 +87,16 @@ impl AppState {
             recording: Mutex::new(None),
             videos: crate::video::VideoSaves::default(),
         }
+    }
+
+    /// Opens the phone app's library and clears what an import left behind
+    /// when the phone closed the app in the middle of it. Call before
+    /// anything can import.
+    pub fn open_phone_library(&self, dir: &std::path::Path) -> ApiResult<()> {
+        let ws = Workspace::open(dir, joshua_core::security::Limits::default())?;
+        ws.clear_unfinished_imports();
+        *self.workspace.write().unwrap_or_else(PoisonError::into_inner) = Some(ws);
+        Ok(())
     }
 
     pub fn workspace(&self) -> ApiResult<Workspace> {
@@ -127,6 +140,15 @@ impl AppState {
     /// Whether imports need the studio model first.
     pub fn needs_model(&self) -> bool {
         lock(&self.settings).separator == SeparatorChoice::Studio && !self.model_installed()
+    }
+
+    /// Phones open the sound output with the first song instead of with the
+    /// app, so opening Joshua+ does not stop the music already playing.
+    pub fn ensure_engine(&self) {
+        let running = lock(&self.engine).as_ref().is_some_and(|e| !e.has_device_error());
+        if !running {
+            self.start_engine();
+        }
     }
 
     /// Starts (or restarts) the audio engine with the configured device.
@@ -173,11 +195,20 @@ impl AppState {
                 let mut cached = lock(&self.neural);
                 let sep = cached
                     .get_or_insert_with(|| {
-                        Arc::new(NeuralSeparator::new(self.models.path(&HTDEMUCS_6S), Accelerator::Auto))
+                        let footprint = if self.phone { Footprint::Small } else { Footprint::Fast };
+                        Arc::new(
+                            NeuralSeparator::new(self.models.path(&HTDEMUCS_6S), Accelerator::Auto)
+                                .with_footprint(footprint),
+                        )
                     })
                     .clone();
                 Ok(sep)
             }
         }
+    }
+
+    /// Frees the studio engine's memory; the next import loads it again.
+    pub fn release_separator(&self) {
+        *lock(&self.neural) = None;
     }
 }

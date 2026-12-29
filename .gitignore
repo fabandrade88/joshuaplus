@@ -2,7 +2,7 @@
 /target/
 app/dist/
 node_modules/
-app/src-tauri/gen/
+app/src-tauri/gen/schemas/
 app/src-tauri/target/
 
 # Partial downloads / renders

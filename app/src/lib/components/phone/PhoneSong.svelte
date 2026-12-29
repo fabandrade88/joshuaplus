@@ -1,0 +1,266 @@
+<script lang="ts">
+  import { confirm } from "@tauri-apps/plugin-dialog";
+  import { app } from "../../app.svelte";
+  import { dbToFader, faderToDb, formatBpm, formatDb, formatTime } from "../../format";
+  import { i18n } from "../../i18n/index.svelte";
+  import { STEM_COLORS, stemLabelKey } from "../../stems";
+  import type { StemKind } from "../../types";
+  import Icon from "../Icon.svelte";
+  import StemIcon from "../StemIcon.svelte";
+
+  const project = $derived(app.song?.project);
+  const playing = $derived(app.transport.playing || app.transport.countingIn);
+  const anySolo = $derived(!!project?.tracks.some((t) => t.solo));
+
+  /** Where the finger is while it drags the position. */
+  let dragged = $state<number | null>(null);
+  const position = $derived(dragged ?? app.transport.positionSecs);
+
+  async function remove(): Promise<void> {
+    if (!project) return;
+    const { id, title } = project;
+    if (await confirm(i18n.t("song.deleteConfirm", { title }), { kind: "warning" })) await app.deleteSong(id);
+  }
+</script>
+
+{#snippet channel(
+  kind: StemKind | "metronome",
+  name: string,
+  gainDb: number,
+  muted: boolean,
+  silenced: boolean,
+  onchange: (patch: { gainDb?: number; muted?: boolean }) => void,
+  solo?: { on: boolean; toggle: () => void },
+)}
+  <li class:off={muted || silenced} style={`--c:${STEM_COLORS[kind]}`}>
+    <span class="stem"><StemIcon {kind} size={20} /></span>
+    <div class="level">
+      <span class="name"><span class="label">{name}</span><span class="db tabular">{formatDb(gainDb)}</span></span>
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.005"
+        value={dbToFader(gainDb)}
+        aria-label={`${name} · ${i18n.t("track.volume")}`}
+        aria-valuetext={`${formatDb(gainDb)} dB`}
+        style={`--fill:${STEM_COLORS[kind]};--pct:${dbToFader(gainDb) * 100}%`}
+        oninput={(e) => onchange({ gainDb: faderToDb(Number(e.currentTarget.value)) })}
+      />
+    </div>
+    <button class="toggle" class:muted aria-pressed={muted} aria-label={`${name} · ${i18n.t("track.mute")}`} onclick={() => onchange({ muted: !muted })}>
+      M
+    </button>
+    {#if solo}
+      <button class="toggle" class:solo={solo.on} aria-pressed={solo.on} aria-label={`${name} · ${i18n.t("track.solo")}`} onclick={solo.toggle}>S</button>
+    {/if}
+  </li>
+{/snippet}
+
+{#if project}
+  <header>
+    <button class="icon" aria-label={i18n.t("phone.back")} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
+    <div class="title">
+      <h1>{project.title}</h1>
+      <span class="sub tabular">{[project.metadata?.artist, `${formatBpm(project.analysis.bpm)} BPM`].filter(Boolean).join(" · ")}</span>
+    </div>
+  </header>
+
+  <div class="scroll">
+    <ul>
+      {#each project.tracks as t, i (t.file)}
+        {@render channel(
+          t.stem,
+          i18n.t(stemLabelKey(t.stem)),
+          t.gainDb,
+          t.muted,
+          anySolo && !t.solo,
+          (patch) => void app.updateTrack(i, patch),
+          { on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) },
+        )}
+      {/each}
+      {@render channel(
+        "metronome",
+        i18n.t("stem.metronome"),
+        project.metronome.gainDb,
+        project.metronome.muted,
+        false,
+        (patch) => void app.updateMetronome(patch),
+      )}
+    </ul>
+    <button class="delete" onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
+  </div>
+
+  <footer>
+    <input
+      type="range"
+      min="0"
+      max={project.durationSecs}
+      step="0.1"
+      value={position}
+      disabled={!app.canPlay}
+      aria-label={i18n.t("phone.position")}
+      aria-valuetext={formatTime(position)}
+      style={`--pct:${project.durationSecs > 0 ? (position / project.durationSecs) * 100 : 0}%`}
+      oninput={(e) => (dragged = Number(e.currentTarget.value))}
+      onchange={(e) => {
+        void app.seek(Number(e.currentTarget.value));
+        dragged = null;
+      }}
+    />
+    <div class="controls">
+      <span class="sub tabular">{formatTime(position)}</span>
+      <button class="icon" aria-label={i18n.t("transport.toStart")} disabled={!app.canPlay} onclick={() => app.seek(0)}>
+        <Icon name="toStart" size={24} />
+      </button>
+      <button class="play" aria-label={playing ? i18n.t("transport.pause") : i18n.t("transport.play")} disabled={!app.canPlay} onclick={() => app.togglePlay()}>
+        <Icon name={playing ? "pause" : "play"} size={30} fill />
+      </button>
+      <span class="spacer"></span>
+      <span class="sub tabular end">{formatTime(project.durationSecs)}</span>
+    </div>
+  </footer>
+{/if}
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 16px 8px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+  }
+  h1 {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-title);
+    font-weight: 600;
+  }
+  .sub {
+    color: var(--text-dim);
+    font-size: var(--fs-small);
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    color: var(--text);
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 16px 16px;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 72px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .stem {
+    flex: none;
+    width: 28px;
+    color: var(--c);
+  }
+  .level {
+    flex: 1;
+    min-width: 0;
+  }
+  .name {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: 500;
+  }
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .db {
+    flex: none;
+    color: var(--text-dim);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
+  .off .stem,
+  .off .name {
+    opacity: 0.55;
+  }
+  .toggle {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+  .toggle.muted {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--accent-ink);
+  }
+  .toggle.solo {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  input {
+    display: block;
+    width: 100%;
+  }
+  .delete {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-top: 16px;
+    color: var(--danger);
+  }
+  footer {
+    padding: 4px 16px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-strong);
+    background: var(--bg-raised);
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 44px 64px 44px 1fr;
+    align-items: center;
+    gap: 12px;
+  }
+  .end {
+    text-align: right;
+  }
+  .play {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: var(--radius-l);
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .play:active {
+    background: var(--accent-strong);
+  }
+  button:disabled {
+    opacity: 0.4;
+  }
+</style>

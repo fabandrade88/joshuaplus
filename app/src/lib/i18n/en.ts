@@ -469,6 +469,26 @@ export const en = {
   "about.builtWith": "Built with open source",
   "about.version": "Version",
   "about.issues": "Report a problem",
+
+  "phone.import": "Import songs",
+  "phone.songs": "Songs",
+  "phone.empty": "No songs yet. Import an audio file of yours: Joshua+ makes a copy and splits it into instruments.",
+  "phone.engineTitle": "One download before you start",
+  "phone.engineBody": "To split a song into instruments, Joshua+ needs its separation engine: a single {mb} MB download. After that it works without internet, and your songs never leave this device.",
+  "phone.engineGet": "Download {mb} MB",
+  "phone.engineGetting": "Downloading… {p}%",
+  "phone.keepOpen": "Keep Joshua+ open until it finishes.",
+  "phone.report": "Last separation",
+  "phone.reportTime": "{song} of music separated in {time} ({x}× real time)",
+  "phone.reportMemory": "Peak memory: {gb} GB",
+  "phone.position": "Position in the song",
+  "phone.about": "About and privacy",
+  "phone.privacy": "Privacy",
+  "phone.privacyBody": "Joshua+ collects no data and has no ads or accounts. Songs are separated on this device and stay on it. The internet is used only to download the separation engine, after you agree.",
+  "phone.privacyPolicy": "Privacy policy",
+  "phone.support": "Help and contact",
+  "phone.licenses": "Open-source licenses",
+  "phone.back": "Back",
 } as const;
 
 export type MessageKey = keyof typeof en;

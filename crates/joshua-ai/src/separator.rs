@@ -36,6 +36,23 @@ pub enum Accelerator {
     Cpu,
 }
 
+/// How much memory loading the network may take. The stems are the same to
+/// the ear either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Footprint {
+    /// Fastest per window. Loading peaks near 4.7 GB, which phones do not allow.
+    #[default]
+    Fast,
+    /// For phones: about 1.3 GB, and slower per window. ONNX Runtime unpacks
+    /// the 16-bit weights while the song is being separated instead of
+    /// folding them into the graph up front.
+    Small,
+}
+
+/// Cores used by [`Footprint::Small`]. Phones pair a few fast cores with
+/// slow ones, and using them all heats the phone.
+const SMALL_THREADS: usize = 4;
+
 fn environment() -> Result<&'static ort::environment::Environment, AiError> {
     static ENV: std::sync::OnceLock<ort::environment::Environment> = std::sync::OnceLock::new();
     if let Some(env) = ENV.get() {
@@ -45,16 +62,25 @@ fn environment() -> Result<&'static ort::environment::Environment, AiError> {
     Ok(ENV.get_or_init(|| env))
 }
 
-fn build_session(model: &Path, accel: Accelerator) -> Result<Session, AiError> {
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+fn build_session(model: &Path, accel: Accelerator, footprint: Footprint) -> Result<Session, AiError> {
+    let cores = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    let threads = if footprint == Footprint::Small { cores.min(SMALL_THREADS) } else { cores };
     let mut builder = Session::builder(environment()?)?
         .with_optimization_level(GraphOptimizationLevel::Level3)
         .map_err(|e| AiError::Inference(e.to_string()))?
         .with_intra_threads(threads)
         .map_err(|e| AiError::Inference(e.to_string()))?;
-    // macOS: Core ML needs >10 minutes to compile this transformer graph,
-    // while the CPU kernels run ~5x real time on Apple Silicon.
-    if accel == Accelerator::Cpu || cfg!(target_os = "macos") {
+    if footprint == Footprint::Small {
+        builder = builder
+            .with_memory_pattern(false)
+            .map_err(|e| AiError::Inference(e.to_string()))?
+            .with_config_entry("optimization.disable_specified_optimizers", "ConstantFolding")
+            .map_err(|e| AiError::Inference(e.to_string()))?;
+    }
+    // Apple: Core ML needs >10 minutes to compile this transformer graph,
+    // while the CPU kernels run ~5x real time on Apple Silicon. Android's
+    // accelerators differ from phone to phone: the CPU is the common ground.
+    if accel == Accelerator::Cpu || cfg!(any(target_vendor = "apple", target_os = "android")) {
         builder = builder
             .with_auto_device(ort::session::builder::AutoDevicePolicy::PreferCPU)
             .map_err(|e| AiError::Inference(e.to_string()))?;
@@ -81,20 +107,32 @@ pub type Infer<'a> = dyn FnMut(Vec<f32>) -> Result<Vec<f32>, AiError> + 'a;
 pub struct NeuralSeparator {
     model: PathBuf,
     accel: Accelerator,
+    footprint: Footprint,
     /// Loading the 136 MB graph costs a few seconds; keep it between songs.
     session: Mutex<Option<Session>>,
 }
 
 impl std::fmt::Debug for NeuralSeparator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NeuralSeparator").field("model", &self.model).field("accel", &self.accel).finish()
+        f.debug_struct("NeuralSeparator")
+            .field("model", &self.model)
+            .field("accel", &self.accel)
+            .field("footprint", &self.footprint)
+            .finish_non_exhaustive()
     }
 }
 
 impl NeuralSeparator {
     #[must_use]
     pub fn new(model: PathBuf, accel: Accelerator) -> Self {
-        Self { model, accel, session: Mutex::new(None) }
+        Self { model, accel, footprint: Footprint::default(), session: Mutex::new(None) }
+    }
+
+    /// Chooses how much memory the network may take.
+    #[must_use]
+    pub const fn with_footprint(mut self, footprint: Footprint) -> Self {
+        self.footprint = footprint;
+        self
     }
 
     fn with_session<T>(&self, mut f: impl FnMut(&mut Session) -> Result<T, AiError>) -> Result<T, AiError> {
@@ -102,7 +140,7 @@ impl NeuralSeparator {
         let mut accel = self.accel;
         loop {
             if guard.is_none() {
-                *guard = Some(match build_session(&self.model, accel) {
+                *guard = Some(match build_session(&self.model, accel, self.footprint) {
                     Ok(s) => s,
                     Err(_) if accel == Accelerator::Auto => {
                         accel = Accelerator::Cpu;
@@ -238,7 +276,14 @@ impl Separator for NeuralSeparator {
 
     fn separate(&self, job: &SeparationJob<'_>) -> joshua_core::Result<Vec<StemOutput>> {
         std::fs::create_dir_all(job.stems_dir)?;
-        let audio = resample(job.audio.clone(), MODEL_RATE)?;
+        // Most songs already have the model's rate: no second copy in memory.
+        let resampled;
+        let audio = if job.audio.sample_rate() == MODEL_RATE {
+            job.audio
+        } else {
+            resampled = resample(job.audio.clone(), MODEL_RATE)?;
+            &resampled
+        };
         let core = |e: joshua_core::CoreError| AiError::Inference(e.to_string());
         self.with_session(|session| {
             // Fresh writers per attempt, so a failed accelerator run leaves no partial stems.
@@ -255,7 +300,7 @@ impl Separator for NeuralSeparator {
             };
             let mut sink =
                 |s: usize, l: &[f32], r: &[f32]| -> Result<(), AiError> { writers[s].write(l, r).map_err(core) };
-            separate_windows(&audio, MODEL_STEMS.len(), &mut infer, &mut sink, job.progress, job.cancel)?;
+            separate_windows(audio, MODEL_STEMS.len(), &mut infer, &mut sink, job.progress, job.cancel)?;
             for w in writers {
                 w.finish().map_err(core)?;
             }

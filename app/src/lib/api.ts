@@ -49,6 +49,8 @@ export const api = {
   listSongs: () => invoke<SongSummary[]>("list_songs"),
   renameSong: (id: string, title: string) => invoke<string>("rename_song", { id, title }),
   importFiles: (paths: string[], folder: string | null) => invoke<number[]>("import_files", { paths, folder }),
+  /** Phone app: what the system's file picker returned (paths or addresses). */
+  importPicked: (files: string[]) => invoke<number[]>("import_picked", { files }),
   listFolders: () => invoke<Folder[]>("list_folders"),
   createFolder: (name: string, color: FolderColor) => invoke<Folder>("create_folder", { name, color }),
   updateFolder: (id: string, name: string | null, color: FolderColor | null) =>

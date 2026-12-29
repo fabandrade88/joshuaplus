@@ -67,6 +67,24 @@
   }
 }
 
+/* Phone app: larger type and controls for a finger (Apple asks for 44 pt). */
+html.phone {
+  --fs-label: 0.75rem;
+  --fs-small: 0.8125rem;
+  --fs-body: 0.9375rem;
+  --fs-emph: 1rem;
+  --fs-title: 1.125rem;
+  --fs-h1: 1.375rem;
+  touch-action: manipulation; /* no double-tap zoom on the controls */
+}
+
+/* iPhone: 1rem follows the text size chosen in the system's settings. */
+@supports (-webkit-touch-callout: none) {
+  html.phone {
+    font: -apple-system-body;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -229,6 +247,21 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 1px;
   background: var(--text);
   border: 0;
+}
+
+html.phone input[type="range"] {
+  height: 44px;
+}
+
+html.phone input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+}
+
+html.phone input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 28px;
+  margin-top: -12px;
+  border-radius: var(--radius-s);
 }
 
 ::-webkit-scrollbar {

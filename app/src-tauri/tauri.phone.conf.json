@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "identifier": "app.joshuaplus.mobile",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Joshua+ (phone)",
+        "width": 440,
+        "height": 956,
+        "minWidth": 320,
+        "minHeight": 568,
+        "backgroundColor": "#121212"
+      }
+    ]
+  }
+}

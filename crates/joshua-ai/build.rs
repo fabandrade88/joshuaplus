@@ -1,10 +1,15 @@
-// ONNX Runtime's prebuilt macOS library calls `__isPlatformVersionAtLeast`
+// ONNX Runtime's prebuilt Apple libraries call `__isPlatformVersionAtLeast`
 // (from `@available`), which lives in clang's compiler-rt and is not linked
 // automatically by rustc.
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
-        return;
-    }
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let simulator = std::env::var("CARGO_CFG_TARGET_ABI").as_deref() == Ok("sim");
+    let runtime = match os.as_str() {
+        "macos" => "clang_rt.osx",
+        "ios" if simulator => "clang_rt.iossim",
+        "ios" => "clang_rt.ios",
+        _ => return,
+    };
     println!("cargo:rustc-link-lib=framework=Foundation");
     let resource_dir = std::process::Command::new("xcrun")
         .args(["clang", "--print-resource-dir"])
@@ -14,9 +19,9 @@ fn main() {
         .and_then(|o| String::from_utf8(o.stdout).ok());
     if let Some(dir) = resource_dir {
         let lib_dir = std::path::Path::new(dir.trim()).join("lib").join("darwin");
-        if lib_dir.join("libclang_rt.osx.a").is_file() {
+        if lib_dir.join(format!("lib{runtime}.a")).is_file() {
             println!("cargo:rustc-link-search=native={}", lib_dir.display());
-            println!("cargo:rustc-link-lib=static=clang_rt.osx");
+            println!("cargo:rustc-link-lib=static={runtime}");
         }
     }
 }

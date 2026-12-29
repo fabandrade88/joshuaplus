@@ -8,9 +8,9 @@ Joshua+ is built on the shoulders of these open-source projects. This file is ge
 |---|---|---|---|
 | HT-Demucs v4 6-source (Meta AI Research) — ONNX export by adowu | Studio separation engine (downloaded on first use, SHA-256 pinned) | MIT | https://github.com/facebookresearch/demucs · https://huggingface.co/adowu/htdemucs-6s-onnx |
 
-## Rust crates (598)
+## Rust crates (599)
 
-License summary: MIT OR Apache-2.0 (269), MIT (125), Apache-2.0 OR MIT (56), MIT/Apache-2.0 (25), Zlib OR Apache-2.0 OR MIT (21), MPL-2.0 (19), Unicode-3.0 (18), Unlicense OR MIT (10), Apache-2.0 (7), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (5), Apache-2.0/MIT (4), ISC (4)
+License summary: MIT OR Apache-2.0 (269), MIT (126), Apache-2.0 OR MIT (56), MIT/Apache-2.0 (25), Zlib OR Apache-2.0 OR MIT (21), MPL-2.0 (19), Unicode-3.0 (18), Unlicense OR MIT (10), Apache-2.0 (7), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (5), Apache-2.0/MIT (4), ISC (4)
 
 | Crate | Version | License | Repository |
 |---|---|---|---|
@@ -276,6 +276,7 @@ License summary: MIT OR Apache-2.0 (269), MIT (125), Apache-2.0 OR MIT (56), MIT
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 | https://github.com/rust-windowing/android-ndk-rs |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 | https://github.com/rust-mobile/ndk |
 | new_debug_unreachable | 1.0.6 | MIT | https://github.com/mbrubeck/rust-debug-unreachable |
+| nix | 0.32.0 | MIT | https://github.com/nix-rust/nix |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 | https://github.com/rust-num/num-complex |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 | https://github.com/jhpratt/num-conv |
 | num-derive | 0.4.2 | MIT OR Apache-2.0 | https://github.com/rust-num/num-derive |

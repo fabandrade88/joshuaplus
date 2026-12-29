@@ -26,6 +26,8 @@ pub const PROCESSED_DIR: &str = "processed";
 pub const FAILED_DIR: &str = "failed";
 pub const SONGS_DIR: &str = "songs";
 pub const PRIVATE_DIR: &str = ".joshua";
+/// Hidden name of a song that is still being imported.
+pub(crate) const STAGING_PREFIX: &str = ".staging-";
 pub const EXPORTS_DIR: &str = "Exports";
 pub const TAKES_DIR: &str = "takes";
 /// A song's last camera recording from the video studio.
@@ -379,6 +381,27 @@ impl Workspace {
         Ok(())
     }
 
+    /// Removes what an import left behind when the app was closed in the
+    /// middle of it: half-separated songs and scratch files, never a song of
+    /// the library. Only for an app that is the single user of the workspace
+    /// and has not started importing yet.
+    pub fn clear_unfinished_imports(&self) {
+        let clear = |dir: &Path, unfinished: &dyn Fn(&str) -> bool| {
+            if !real_dir(dir) {
+                return;
+            }
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if real_dir(&path) && entry.file_name().to_str().is_some_and(unfinished) {
+                    let _ = std::fs::remove_dir_all(path);
+                }
+            }
+        };
+        clear(&self.songs_dir(), &|name| name.starts_with(STAGING_PREFIX));
+        clear(&self.tmp_dir(), &|_| true);
+    }
+
     fn private_dir(&self) -> PathBuf {
         self.root.join(PRIVATE_DIR)
     }
@@ -681,6 +704,30 @@ mod tests {
         assert_eq!(songs.len(), 1);
         assert_eq!(songs[0].id, p.id);
         assert_eq!(ws.load_project(&p.id).unwrap(), p);
+    }
+
+    #[test]
+    fn an_interrupted_import_is_cleared_and_songs_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(&dir.path().join("ws"), Limits::default()).unwrap();
+        let p = sample_project();
+        std::fs::create_dir_all(ws.song_dir(&p.id).unwrap()).unwrap();
+        ws.save_project(&p).unwrap();
+        let half = ws.songs_dir().join(".staging-half-0123abcd");
+        std::fs::create_dir_all(half.join("stems")).unwrap();
+        std::fs::write(half.join("stems/drums.wav"), "x").unwrap();
+        std::fs::create_dir_all(ws.tmp_dir().join("half-0123abcd")).unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, ws.songs_dir().join(".staging-link")).unwrap();
+
+        ws.clear_unfinished_imports();
+
+        assert!(!half.exists());
+        assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
+        assert_eq!(ws.list_songs().unwrap().len(), 1);
+        assert!(outside.is_dir(), "links are never followed");
     }
 
     #[test]

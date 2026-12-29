@@ -15,10 +15,13 @@ use serde::Serialize;
 use crate::decode::decode_file;
 use crate::error::{CoreError, RejectReason, Result};
 use crate::project::{MetronomeSettings, SCHEMA_VERSION, SongProject, TrackSettings};
-use crate::security::{Limits, open_audio_file, resolve_within, sanitize_title, slugify};
+use crate::security::{
+    Limits, allowed_extension, create_exclusive, open_audio_file, random_suffix, resolve_within, sanitize_title,
+    slugify, sniff_container,
+};
 use crate::separation::{SeparationJob, Separator, StemKind, StemOutput};
 use crate::tempo;
-use crate::workspace::Workspace;
+use crate::workspace::{STAGING_PREFIX, Workspace};
 
 /// Pipeline stage reported to the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -120,6 +123,42 @@ fn better_than(rhythm: &tempo::BeatAnalysis, mix: &tempo::BeatAnalysis) -> bool 
     rhythm.beats.len() >= 8 && rhythm.confidence >= 0.6 * mix.confidence
 }
 
+/// Folder name prefix of the copies made by [`copy_stream`].
+pub const PICKED_PREFIX: &str = "picked-";
+
+/// Copies a song that the system hands over as an open stream (a phone's
+/// file picker) into a folder of its own in the workspace's scratch area, so
+/// it can be imported like any other file. `name` is the best name known for
+/// it; without a usable extension, the content decides.
+///
+/// # Errors
+/// Not an audio file, larger than allowed, or I/O errors.
+pub fn copy_stream(ws: &Workspace, mut source: impl Read, name: &str) -> Result<PathBuf> {
+    let mut header = Vec::new();
+    source.by_ref().take(12).read_to_end(&mut header)?;
+    let container = sniff_container(&header).ok_or(RejectReason::UnrecognizedSignature)?;
+    let name = Path::new(name);
+    let extension = allowed_extension(name).unwrap_or_else(|_| container.extension().to_owned());
+    // The song's title when it has no tags, so it stays readable; 60
+    // characters fit in a file name in any script.
+    let stem = sanitize_title(&name.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default());
+    let stem: String = stem.chars().take(60).map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
+
+    let dir = ws.tmp_dir().join(format!("{PICKED_PREFIX}{}", random_suffix()));
+    let mut cleanup = Cleanup { paths: vec![dir.clone()], armed: true };
+    std::fs::create_dir(&dir)?;
+    let path = dir.join(format!("{stem}.{extension}"));
+    let mut copy = create_exclusive(&path, false)?;
+    let max = ws.limits().max_file_bytes;
+    let copied = std::io::copy(&mut header.as_slice().chain(source).take(max + 1), &mut copy)?;
+    if copied > max {
+        return Err(RejectReason::TooLarge.into());
+    }
+    copy.flush()?;
+    cleanup.armed = false;
+    Ok(path)
+}
+
 /// Imports one audio file into the workspace.
 ///
 /// # Errors
@@ -137,7 +176,7 @@ pub fn import_song(ws: &Workspace, source: &Path, opts: &ImportOptions<'_>) -> R
     let title = sanitize_title(&raw_title);
     let id = new_song_id(&title);
 
-    let staging = ws.songs_dir().join(format!(".staging-{id}"));
+    let staging = ws.songs_dir().join(format!("{STAGING_PREFIX}{id}"));
     let scratch = ws.tmp_dir().join(&id);
     let mut cleanup = Cleanup { paths: vec![staging.clone(), scratch.clone()], armed: true };
     std::fs::create_dir(&staging)?;
@@ -299,6 +338,42 @@ mod tests {
         ));
 
         assert_eq!(std::fs::read_dir(ws.songs_dir()).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_streamed_song_becomes_a_file_named_after_its_content() {
+        let (dir, ws) = workspace();
+        let bytes = std::fs::read(song(dir.path(), "a.wav")).unwrap();
+
+        // A phone may only give a number for a name.
+        let path = copy_stream(&ws, bytes.as_slice(), "1234").unwrap();
+        assert_eq!(path.file_name().unwrap(), "1234.wav");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(path.starts_with(ws.tmp_dir()));
+        let sep = SpectralSeparator::default();
+        import_song(&ws, &path, &opts(&sep, &AtomicBool::new(false))).unwrap();
+
+        let path = copy_stream(&ws, bytes.as_slice(), "../../Minha Canção.WAV").unwrap();
+        assert_eq!(path.file_name().unwrap(), "Minha Canção.wav");
+        assert!(path.starts_with(ws.tmp_dir()));
+    }
+
+    #[test]
+    fn a_rejected_stream_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let limits = Limits { max_file_bytes: 100, ..Limits::default() };
+        let ws = Workspace::open(&dir.path().join("ws"), limits).unwrap();
+        assert!(matches!(
+            copy_stream(&ws, b"not audio at all".as_slice(), "a.mp3"),
+            Err(CoreError::Rejected(RejectReason::UnrecognizedSignature))
+        ));
+        let mut long = b"fLaC".to_vec();
+        long.resize(101, 0);
+        assert!(matches!(
+            copy_stream(&ws, long.as_slice(), "a.flac"),
+            Err(CoreError::Rejected(RejectReason::TooLarge))
+        ));
         assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
     }
 

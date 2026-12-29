@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use joshua_core::security::allowed_extension;
 use tauri::{AppHandle, Manager};
 
+use crate::jobs::Origin;
 use crate::state::AppState;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -37,6 +38,10 @@ pub fn start(app: AppHandle) {
 fn poll(app: &AppHandle, seen: &mut HashMap<PathBuf, Fingerprint>, queued: &mut HashSet<(PathBuf, Fingerprint)>) {
     let state = app.state::<AppState>();
     let Ok(ws) = state.workspace() else { return };
+    // A phone downloads the engine only when the user agrees: songs wait.
+    if state.phone && state.needs_model() {
+        return;
+    }
     // The inbox root files into "no folder"; `inbox/<folder-id>/` into that folder.
     let mut dirs = vec![(ws.inbox_dir(), None)];
     for folder in ws.list_folders().unwrap_or_default() {
@@ -67,7 +72,7 @@ fn poll(app: &AppHandle, seen: &mut HashMap<PathBuf, Fingerprint>, queued: &mut 
                 && new_jobs < MAX_NEW_PER_POLL
                 && !state.jobs.is_pending(&path)
                 && !queued.contains(&(path.clone(), fp))
-                && state.jobs.enqueue(app, path.clone(), folder.clone(), true).is_some()
+                && state.jobs.enqueue(app, path.clone(), folder.clone(), Origin::Inbox).is_some()
             {
                 queued.insert((path, fp));
                 new_jobs += 1;

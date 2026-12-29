@@ -3,6 +3,7 @@
 // without the Rust backend.  `pnpm preview:ui` → http://127.0.0.1:1421/
 //
 // URL parameters: ?state=welcome|home|folder|song|away|settings  &lang=en|pt-BR|de
+//   &phone=1 shows the phone app (use a phone-sized window); &engine=0 before its download
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
@@ -170,7 +171,8 @@ mockIPC(
           workspace: state === "welcome" ? null : "/Users/musician/Music/Joshua+",
           inbox: "/Users/musician/Music/Joshua+/inbox",
           separator: "studio",
-          modelInstalled: state !== "settings",
+          modelInstalled: params.get("engine") !== "0" && state !== "settings",
+          phone: params.get("phone") === "1",
           modelSizeMb: 136,
           cloudConfigured: false,
           audio: { device: "MacBook Pro Speakers", sampleRate: 48000, channels: 2 },
@@ -267,8 +269,12 @@ const { app } = await import("../src/lib/app.svelte");
 await new Promise((r) => setTimeout(r, 150));
 
 if (state !== "welcome") {
-  await emit("job-update", { id: 1, fileName: "Wonderwall (Remastered).mp3", status: "running", stage: "separating", progress: 0.62, error: null, songId: null, folder: "banda" });
-  await emit("job-update", { id: 2, fileName: "Asa Branca.flac", status: "queued", stage: null, progress: 0, error: null, songId: null, folder: null });
+  await emit("job-update", { id: 1, fileName: "Wonderwall (Remastered).mp3", status: "running", stage: "separating", progress: 0.62, error: null, songId: null, folder: "banda", report: null });
+  await emit("job-update", { id: 2, fileName: "Asa Branca.flac", status: "queued", stage: null, progress: 0, error: null, songId: null, folder: null, report: null });
+  if (params.get("phone") === "1") {
+    const report = { songSecs: 214, separatingSecs: 71, totalSecs: 80, peakMemoryMb: 1290 };
+    await emit("job-update", { id: 3, fileName: "Sunday Groove.mp3", status: "done", stage: "finalizing", progress: 1, error: null, songId: project.id, folder: null, report });
+  }
 }
 if (state === "exports") app.openExports();
 if (state === "exportdialog") {

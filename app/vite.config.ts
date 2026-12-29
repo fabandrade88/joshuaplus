@@ -2,11 +2,15 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
+// Set by `tauri ios dev` / `tauri android dev` when the app runs on a real
+// phone, which loads the page from this computer over the local network.
+const phoneHost = process.env.TAURI_DEV_HOST;
+
 // Tauri expects a fixed port and no clearing of the terminal.
 export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true, host: "127.0.0.1" },
+  server: { port: 1420, strictPort: true, host: phoneHost || "127.0.0.1" },
   envPrefix: ["VITE_"],
   build: {
     target: "es2022",
