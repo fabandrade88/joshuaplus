@@ -144,16 +144,15 @@ pub fn copy_stream(ws: &Workspace, mut source: impl Read, name: &str) -> Result<
     let name = Path::new(name);
     let extension = allowed_extension(name).unwrap_or_else(|_| container.extension().to_owned());
 
-    let (path, mut cleanup) = picked_path(ws, name, &extension)?;
-    let mut copy = create_exclusive(&path, false)?;
+    let place = PendingCopy::new(ws, name, &extension)?;
+    let mut copy = create_exclusive(place.path(), false)?;
     let max = ws.limits().max_file_bytes;
     let copied = std::io::copy(&mut header.as_slice().chain(source).take(max + 1), &mut copy)?;
     if copied > max {
         return Err(RejectReason::TooLarge.into());
     }
     copy.flush()?;
-    cleanup.armed = false;
-    Ok(path)
+    Ok(place.keep())
 }
 
 /// Moves a temporary copy that the system made of a picked song into the
@@ -167,23 +166,49 @@ pub fn take_copy(ws: &Workspace, source: &Path) -> Result<PathBuf> {
     if !std::fs::symlink_metadata(source)?.is_file() {
         return Err(RejectReason::NotARegularFile.into());
     }
-    let (path, mut cleanup) = picked_path(ws, source, &extension)?;
-    std::fs::rename(source, &path)?;
-    cleanup.armed = false;
-    Ok(path)
+    let place = PendingCopy::new(ws, source, &extension)?;
+    std::fs::rename(source, place.path())?;
+    Ok(place.keep())
 }
 
-/// Where a picked song waits: a new folder of its own, removed again unless
-/// the returned guard is disarmed.
-fn picked_path(ws: &Workspace, name: &Path, extension: &str) -> Result<(PathBuf, Cleanup)> {
-    // The song's title when it has no tags, so it stays readable; 60
-    // characters fit in a file name in any script.
+/// Where a picked song waits for its import: a file that does not exist yet,
+/// in a new folder of its own that is removed again unless the copy is kept.
+#[derive(Debug)]
+pub struct PendingCopy {
+    path: PathBuf,
+    cleanup: Cleanup,
+}
+
+impl PendingCopy {
+    /// # Errors
+    /// I/O errors.
+    pub fn new(ws: &Workspace, name: &Path, extension: &str) -> Result<Self> {
+        let dir = ws.tmp_dir().join(format!("{PICKED_PREFIX}{}", random_suffix()));
+        std::fs::create_dir(&dir)?;
+        let cleanup = Cleanup { paths: vec![dir.clone()], armed: true };
+        Ok(Self { path: dir.join(copy_name(name, extension)), cleanup })
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The copy is complete and now belongs to the caller.
+    #[must_use]
+    pub fn keep(mut self) -> PathBuf {
+        self.cleanup.armed = false;
+        std::mem::take(&mut self.path)
+    }
+}
+
+/// File name of a picked song's copy. It is the song's title when it has no
+/// tags, so it stays readable; 60 characters fit in a file name in any
+/// script. The name of a copy gives the same name again.
+pub(crate) fn copy_name(name: &Path, extension: &str) -> String {
     let stem = sanitize_title(&name.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default());
     let stem: String = stem.chars().take(60).map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
-    let dir = ws.tmp_dir().join(format!("{PICKED_PREFIX}{}", random_suffix()));
-    std::fs::create_dir(&dir)?;
-    let cleanup = Cleanup { paths: vec![dir.clone()], armed: true };
-    Ok((dir.join(format!("{stem}.{extension}")), cleanup))
+    format!("{}.{extension}", stem.trim_end())
 }
 
 /// The only track of a song that is not separated: the imported file.

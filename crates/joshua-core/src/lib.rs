@@ -12,12 +12,14 @@
 //! * [`mixer`] – real-time safe mixing core used by the audio engine.
 //! * [`saturation`] – tells when a take arrived from an overdriven input.
 //! * [`project`] / [`workspace`] / [`import`] – on-disk song projects.
+//! * [`catalog`] – songs in folders of other apps, listed without copying them.
 //! * [`stems`] – separates a song of the library later, or frees its space.
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod audio;
 pub mod balance;
+pub mod catalog;
 pub mod chords;
 pub mod decode;
 pub mod error;
