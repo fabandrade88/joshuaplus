@@ -2,6 +2,7 @@
 // earlier ones of the same inputs. The phone app has its own (phoneTakes).
 import { api } from "./api";
 import { app } from "./app.svelte";
+import { SHIFT_AFTER_MS, clampShift } from "./takeTiming";
 import type { TakeEntry } from "./types";
 
 class KeptTakes {
@@ -13,6 +14,7 @@ class KeptTakes {
   recordings = $state(0);
   /** The song loads again with other takes. */
   changing = $state(false);
+  private shiftTimer: ReturnType<typeof setTimeout> | undefined;
 
   get most(): number {
     return app.info?.limits.takes ?? 0;
@@ -35,8 +37,16 @@ class KeptTakes {
     return this.change(() => app.deleteTake(take.id));
   }
 
+  /** Moves the take that is heard, in milliseconds (positive: earlier). */
+  shift(take: TakeEntry, ms: number): void {
+    take.shiftMs = clampShift(ms);
+    clearTimeout(this.shiftTimer);
+    this.shiftTimer = setTimeout(() => void this.change(() => app.shiftTake(take.id, take.shiftMs)), SHIFT_AFTER_MS);
+  }
+
   private async change(what: () => Promise<void>): Promise<void> {
     if (this.changing || app.recording) return;
+    clearTimeout(this.shiftTimer);
     this.changing = true;
     await what();
     this.changing = false;

@@ -5,6 +5,7 @@
   import { formatDate, formatSize, formatTime } from "../format";
   import { i18n } from "../i18n/index.svelte";
   import { keptTakes } from "../keptTakes.svelte";
+  import { MAX_SHIFT_MS, SHIFT_STEP_MS, shiftText } from "../takeTiming";
   import type { TakeEntry } from "../types";
   import Icon from "./Icon.svelte";
 
@@ -39,6 +40,11 @@
           <span class="sub tabular">{formatDate(take.createdUnix, i18n.locale)} · {formatTime(take.lengthSecs)} · <span class="size">{formatSize(take.bytes, i18n.locale)}</span></span>
         </div>
         {#if take.active}
+          <div class="timing" role="group" aria-label={`${i18n.t("phone.takes.timing")} · ${take.name}`} title={i18n.t("record.timingHint")}>
+            <button class="icon-btn" aria-label={i18n.t("phone.takes.moveEarlier")} disabled={locked || take.shiftMs >= MAX_SHIFT_MS} onclick={() => keptTakes.shift(take, take.shiftMs + SHIFT_STEP_MS)}>◀</button>
+            <span class="sub tabular" role="status">{shiftText(take.shiftMs)}</span>
+            <button class="icon-btn" aria-label={i18n.t("phone.takes.moveLater")} disabled={locked || take.shiftMs <= -MAX_SHIFT_MS} onclick={() => keptTakes.shift(take, take.shiftMs - SHIFT_STEP_MS)}>▶</button>
+          </div>
           <span class="badge">{i18n.t("phone.takes.active")}</span>
         {:else}
           <button class="btn small" disabled={locked} onclick={() => keptTakes.use(take)}>{i18n.t("phone.takes.use")}</button>
@@ -53,7 +59,7 @@
 
 <style>
   dialog {
-    width: min(580px, calc(100vw - 32px));
+    width: min(700px, calc(100vw - 32px));
     padding: 0 22px 18px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-l);
@@ -111,6 +117,15 @@
   }
   .size {
     white-space: nowrap;
+  }
+  .timing {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .timing .sub {
+    min-width: 17ch;
+    text-align: center;
   }
   .badge {
     padding: 0 10px;

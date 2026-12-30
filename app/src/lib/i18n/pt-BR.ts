@@ -215,6 +215,7 @@ export const ptBR: Messages = {
   "record.keptShort": "{n} de {max}",
   "record.keptOpen": "Todas as gravações desta música",
   "record.keptHint": "Cada música guarda até {max} gravações. Escolha qual toca, ou apague uma para liberar lugar. Entradas gravadas juntas contam como uma.",
+  "record.timingHint": "Se a gravação soar atrasada, adiante-a. O arquivo dela não muda.",
   "export.audio": "Exportar áudio",
   "export.hint": "Exporta a mixagem em WAV: você escolhe se o click entra.",
   "export.done": "Áudio exportado. Ele está em Exportações, na barra lateral.",

@@ -1119,6 +1119,12 @@ class AppStore {
     if (view) this.applySongView(view);
   }
 
+  /** Moves a take in time, in milliseconds (positive: earlier). */
+  async shiftTake(id: string, ms: number): Promise<void> {
+    const view = await this.guard(() => api.shiftTake(id, ms));
+    if (view) this.applySongView(view);
+  }
+
   /** Installs a reloaded view of the open song (same song, new tracks). */
   applySongView(view: SongView): void {
     this.song = view;

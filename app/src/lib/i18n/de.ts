@@ -215,6 +215,7 @@ export const de: Messages = {
   "record.keptShort": "{n} von {max}",
   "record.keptOpen": "Alle Aufnahmen dieses Songs",
   "record.keptHint": "Ein Song behält bis zu {max} Aufnahmen. Wähle, welche spielt, oder lösche eine, um Platz zu machen. Zusammen aufgenommene Eingänge zählen als eine.",
+  "record.timingHint": "Klingt die Aufnahme zu spät, verschiebe sie nach vorn. Ihre Datei ändert sich nicht.",
   "export.audio": "Audio exportieren",
   "export.hint": "Exportiert den Mix als WAV: du entscheidest, ob der Klick dabei ist.",
   "export.done": "Audio exportiert. Du findest es unter Exporte in der Seitenleiste.",

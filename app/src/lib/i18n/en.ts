@@ -213,6 +213,7 @@ export const en = {
   "record.keptShort": "{n} of {max}",
   "record.keptOpen": "All recordings of this song",
   "record.keptHint": "A song keeps up to {max} recordings. Choose which one plays, or delete one to make room. Inputs recorded together count as one.",
+  "record.timingHint": "If this recording sounds late, move it earlier. Its file does not change.",
   "export.audio": "Export audio",
   "export.hint": "Export the mix as a WAV file: choose whether the click goes in.",
   "export.done": "Audio exported. Find it under Exports in the sidebar.",
