@@ -95,7 +95,7 @@ pub async fn free_song_space(app: AppHandle, id: String) -> ApiResult<()> {
 
 /// The desktop app separates every song it imports and has more ways to
 /// change an open one, so these commands are the phone app's only.
-fn phone_state(app: &AppHandle) -> ApiResult<tauri::State<'_, AppState>> {
+pub fn phone_state(app: &AppHandle) -> ApiResult<tauri::State<'_, AppState>> {
     let state = app.state::<AppState>();
     if state.phone { Ok(state) } else { Err(ApiError::invalid("only in the phone app")) }
 }

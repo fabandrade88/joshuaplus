@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod backfill;
+mod catalog;
 mod commands;
 mod desktop_entry;
 mod devices;
@@ -100,6 +101,11 @@ pub fn run() {
             phone::import_picked,
             phone::separate_song,
             phone::free_song_space,
+            catalog::add_catalog_folder,
+            catalog::list_catalog,
+            catalog::rescan_catalog_folder,
+            catalog::remove_catalog_folder,
+            catalog::import_catalog_song,
             commands::cancel_job,
             commands::delete_song,
             commands::load_song,

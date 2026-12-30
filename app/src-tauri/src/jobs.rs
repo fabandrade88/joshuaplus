@@ -40,6 +40,9 @@ pub enum JobStatus {
 pub enum JobKind {
     /// A file becomes a song of the library.
     Import,
+    /// The same for a song the user tapped in one of their folders (see
+    /// `catalog`), which shows on that song and not as a job.
+    FolderImport,
     /// The instruments of a song of the library are separated.
     Separation,
 }
@@ -101,6 +104,14 @@ pub enum Origin {
     Inbox,
     /// A temporary copy of ours or of the system's file picker: removed.
     Copy,
+    /// A temporary copy of a song in one of the user's folders: removed.
+    Folder,
+}
+
+impl Origin {
+    fn kind(self) -> JobKind {
+        if self == Self::Folder { JobKind::FolderImport } else { JobKind::Import }
+    }
 }
 
 #[derive(Debug)]
@@ -184,7 +195,7 @@ impl JobQueue {
             return None;
         }
         let (id, cancel) = self.new_job();
-        let update = JobUpdate { folder: folder.clone(), ..JobUpdate::queued(id, JobKind::Import, &file_name(&path)) };
+        let update = JobUpdate { folder: folder.clone(), ..JobUpdate::queued(id, origin.kind(), &file_name(&path)) };
         if lock(&self.imports.tx).send(Job { id, path: path.clone(), folder, origin, cancel }).is_err() {
             lock(&self.pending).remove(&path);
             return None;
@@ -264,7 +275,7 @@ impl JobQueue {
         spawn("joshua-import", move || {
             for job in rx {
                 run_job(&app, &job);
-                if job.origin == Origin::Copy {
+                if matches!(job.origin, Origin::Copy | Origin::Folder) {
                     remove_copy(&job.path);
                 }
                 let state = app.state::<AppState>();
@@ -400,9 +411,11 @@ impl<'a> Reporter<'a> {
 }
 
 fn run_job(app: &AppHandle, job: &Job) {
-    let queued = JobUpdate::queued(job.id, JobKind::Import, &file_name(&job.path));
+    let queued = JobUpdate::queued(job.id, job.origin.kind(), &file_name(&job.path));
     let reporter = Reporter::new(app, JobUpdate { folder: job.folder.clone(), ..queued });
-    match import(app, job, &reporter) {
+    let result = import(app, job, &reporter);
+    crate::catalog::import_finished(&app.state::<AppState>(), &job.path, result.as_ref());
+    match result {
         Ok(song) => {
             reporter.done(&song);
             crate::guide::wake();

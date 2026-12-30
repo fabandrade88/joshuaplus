@@ -58,6 +58,8 @@ pub struct AppState {
     pub recording: Mutex<Option<crate::recorder::ActiveRecording>>,
     /// Video clips being saved by the video studio.
     pub videos: crate::video::VideoSaves,
+    /// Songs on their way from the user's folders (phone app).
+    pub catalog: crate::catalog::FolderImports,
 }
 
 /// Locks ignoring poisoning: a panicked holder never leaves our data in an
@@ -90,6 +92,7 @@ impl AppState {
             load_lock: Mutex::new(()),
             recording: Mutex::new(None),
             videos: crate::video::VideoSaves::default(),
+            catalog: crate::catalog::FolderImports::default(),
         }
     }
 
