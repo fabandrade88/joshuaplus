@@ -22,11 +22,11 @@ The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which
 
 > Joshua+ splits a song into instruments on the device, so that a musician can mute one and play it.
 >
-> How to try it: (1) Tap "Import songs" and choose the song attached to these notes, after saving it in the Files app. (2) Open it and tap "Separate instruments". The app asks before it downloads the separation engine, one file of 136 MB with the weights of a neural network. It is data, not code, and is checked before it is used. (3) Keep the app open for two or three minutes. (4) Mute an instrument with M and press play. (5) The red dot records you with the song, the camera button films you. Use headphones.
+> How to try it: (1) Tap "Import songs" and choose the song attached to these notes, after saving it in the Files app. (2) Open it and tap "Separate instruments". The app asks before it downloads the separation engine, one file of 136 MB with the weights of a neural network. It is data, not code, and is checked before it is used. (3) Keep the app open for two or three minutes. (4) Under "Instruments", tap the speaker of an instrument to mute it, and press play. (5) Next to the play button, the red dot records you with the song and the camera films you. The result is then under "Recordings". Use headphones.
 >
 > There is no account, no purchase and no advertising. Songs, recordings and videos stay on the device.
 >
-> Limits, the same for everybody: 10 separated songs at a time, five recordings of each song and two playlists. "Free up" at the end of a song's screen makes room for another song. Nothing in the app is locked or sold.
+> Limits, the same for everybody: 10 separated songs at a time, five recordings of each song and two playlists. To make room for another song, open a separated one, tap "⋯" at the top and then "Delete separated instruments". Nothing in the app is locked or sold.
 >
 > Background audio: the song goes on with the screen locked and is controlled from the lock screen. Nothing runs in the background when no song plays and nothing is being recorded.
 >
@@ -51,7 +51,7 @@ Joshua+ splits your songs into instruments, so that you can take the place of on
 SPLIT YOUR SONGS
 • Vocals, drums, bass, guitar, keys and everything else, each with its own volume
 • It happens on your iPhone. Your songs are not sent anywhere
-• Keep up to 10 separated songs. Free the instruments of one to separate another
+• Keep up to 10 separated songs. Delete the instruments of one to separate another
 
 PLAY ALONG
 • Mute the instrument you play, or hear only that one
@@ -93,7 +93,7 @@ O Joshua+ separa as suas músicas em instrumentos, para você tocar no lugar de 
 SEPARE SUAS MÚSICAS
 • Voz, bateria, baixo, guitarra, teclas e o resto, cada um com o seu volume
 • Tudo acontece no seu iPhone. Suas músicas não são enviadas para lugar nenhum
-• Guarde até 10 músicas separadas. Libere os instrumentos de uma para separar outra
+• Guarde até 10 músicas separadas. Apague os instrumentos de uma para separar outra
 
 TOQUE JUNTO
 • Silencie o instrumento que você toca, ou ouça só ele
@@ -135,7 +135,7 @@ Joshua+ zerlegt deine Songs in Instrumente, damit du eines davon selbst spielen 
 SONGS TRENNEN
 • Gesang, Schlagzeug, Bass, Gitarre, Tasten und der Rest, jeweils mit eigener Lautstärke
 • Alles passiert auf deinem iPhone. Deine Songs werden nirgendwohin gesendet
-• Behalte bis zu 10 getrennte Songs. Gib die Instrumente eines Songs frei, um einen weiteren zu trennen
+• Behalte bis zu 10 getrennte Songs. Lösche die Instrumente eines Songs, um einen weiteren zu trennen
 
 MITSPIELEN
 • Schalte dein Instrument stumm oder höre nur dieses

@@ -5,6 +5,7 @@ import type Icon from "../../components/Icon.svelte";
 import type { MessageKey } from "../../i18n/en";
 import type { Locale } from "../../i18n/index.svelte";
 import { onAndroid } from "../../platform";
+import type { SongScreenPart } from "../../songScreen.svelte";
 import { phoneHelpDe } from "./de";
 import { phoneHelpEn } from "./en";
 import { phoneHelpPtBR } from "./pt-BR";
@@ -16,20 +17,26 @@ export const phoneHelp: Record<Locale, PhoneHelp> = { en: phoneHelpEn, "pt-BR": 
 
 export type IconName = ComponentProps<typeof Icon>["name"];
 
-/** What a card shows. `lit` is the part to touch. */
-export type Picture =
-  | { kind: "button"; icon: IconName; label: MessageKey; values?: Record<string, string>; second?: boolean }
+/** What a card shows. `lit` is the part to touch, `tab` the part of a song's
+ *  screen where it is. */
+export type Picture = { tab?: SongScreenPart } & (
+  | { kind: "button"; icon?: IconName; label: MessageKey; values?: Record<string, string>; second?: boolean }
   | { kind: "song"; lit: "song" | "separate" }
   | { kind: "working" }
   | { kind: "files" }
-  | { kind: "mixer"; lit: "level" | "buttons" | "more" }
-  | { kind: "line"; label: MessageKey; value: MessageKey | { text: string } }
+  | { kind: "title"; lit: "share" | "more" }
+  | { kind: "mixer"; lit: "level" | "buttons" | "gear" }
+  | { kind: "speed" }
+  | { kind: "line"; label: MessageKey; value: string }
   | { kind: "switches"; labels: MessageKey[] }
   | { kind: "bars" }
-  | { kind: "controls"; lit: "record" | "video" }
+  | { kind: "active" }
+  | { kind: "controls"; lit?: "record" | "video" }
+  | { kind: "takes"; lit: "play" | "more" }
   | { kind: "formats" }
   | { kind: "order" }
-  | { kind: "icon"; icon: IconName };
+  | { kind: "icon"; icon: IconName }
+);
 
 export interface Topic {
   id: TopicId;
@@ -48,7 +55,8 @@ export const TOPICS: Topic[] = [
     pictures: [
       { kind: "button", icon: "plus", label: "phone.import" },
       { kind: "song", lit: "song" },
-      { kind: "button", icon: "spark", label: "phone.separateAll" },
+      { kind: "controls", tab: "mix" },
+      { kind: "button", icon: "spark", label: "phone.separateAll", tab: "mix" },
       { kind: "working" },
       { kind: "files" },
     ],
@@ -68,10 +76,11 @@ export const TOPICS: Topic[] = [
     icon: "volume",
     color: "var(--stem-guitar)",
     pictures: [
-      { kind: "mixer", lit: "level" },
-      { kind: "mixer", lit: "buttons" },
-      { kind: "mixer", lit: "more" },
-      { kind: "line", label: "phone.click.settings", value: { text: "96 BPM · 4/4" } },
+      { kind: "mixer", lit: "level", tab: "mix" },
+      { kind: "mixer", lit: "buttons", tab: "mix" },
+      { kind: "button", label: "phone.pan.title", second: true, tab: "mix" },
+      { kind: "mixer", lit: "gear", tab: "mix" },
+      { kind: "button", label: "phone.click.tap", second: true },
     ],
   },
   {
@@ -79,9 +88,10 @@ export const TOPICS: Topic[] = [
     icon: "loop",
     color: "var(--stem-piano)",
     pictures: [
-      { kind: "line", label: "phone.speed.title", value: { text: "70 %" } },
+      { kind: "speed", tab: "practice" },
       { kind: "bars" },
-      { kind: "switches", labels: ["guide.chords", "guide.lyrics"] },
+      { kind: "switches", labels: ["guide.chords", "guide.lyrics"], tab: "practice" },
+      { kind: "active" },
     ],
   },
   {
@@ -90,10 +100,11 @@ export const TOPICS: Topic[] = [
     color: "var(--danger)",
     pictures: [
       { kind: "icon", icon: "headphones" },
-      { kind: "line", label: "phone.input.title", value: { text: "USB" } },
+      { kind: "line", label: "phone.input.title", value: "USB", tab: "takes" },
       { kind: "controls", lit: "record" },
-      { kind: "mixer", lit: "level" },
-      { kind: "line", label: "phone.takes.timing", value: { text: "10 ms" } },
+      { kind: "mixer", lit: "level", tab: "takes" },
+      { kind: "takes", lit: "play", tab: "takes" },
+      { kind: "takes", lit: "more", tab: "takes" },
     ],
   },
   {
@@ -113,7 +124,7 @@ export const TOPICS: Topic[] = [
     icon: "export",
     color: "var(--stem-acoustic)",
     pictures: [
-      { kind: "button", icon: "export", label: "export.audio", second: true },
+      { kind: "title", lit: "share" },
       { kind: "button", icon: "export", label: "phone.export.share" },
     ],
   },
@@ -124,6 +135,7 @@ export const TOPICS: Topic[] = [
     pictures: [
       { kind: "icon", icon: "mic" },
       { kind: "icon", icon: "plug" },
+      { kind: "title", lit: "more" },
       { kind: "button", icon: "folder", label: "phone.free", values: { size: "35 MB" }, second: true },
       { kind: "icon", icon: "trash" },
     ],
