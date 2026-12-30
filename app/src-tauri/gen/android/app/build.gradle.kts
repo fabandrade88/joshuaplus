@@ -17,6 +17,12 @@ val tauriProperties = Properties().apply {
 android {
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    // The one Tauri builds with. Gradle takes the debug symbols out with it.
+    System.getenv("NDK_HOME")?.let { home ->
+        ndkPath = home
+        val about = Properties().apply { file("$home/source.properties").inputStream().use(::load) }
+        ndkVersion = about.getProperty("Pkg.Revision")
+    }
     namespace = "app.joshuaplus.mobile"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
@@ -32,12 +38,6 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {
-                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
-                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
-            }
         }
         getByName("release") {
             optimization {
@@ -66,6 +66,11 @@ android {
     buildFeatures {
         buildConfig = true
     }
+}
+
+androidComponents {
+    // Only for looking for errors: the C++ library is mostly debug symbols.
+    onVariants(selector().withBuildType("debug")) { it.packaging.jniLibs.keepDebugSymbols.add("**/*.so") }
 }
 
 kotlin {
