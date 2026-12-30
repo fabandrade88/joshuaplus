@@ -583,12 +583,15 @@ impl Mixer {
         self.session.as_deref()
     }
 
-    /// Waits until `frames` frames from `pos` on can be rendered. Only for
-    /// renders that do not happen in real time.
+    /// Waits until `frames` frames from `pos` on can be rendered, at the
+    /// song's own speed and in any key. Only for renders that do not happen in
+    /// real time.
     pub(crate) fn wait(&mut self, pos: i64, frames: usize, cancel: &AtomicBool) -> Result<()> {
-        match self.session.as_deref_mut().map(|s| &mut s.sound) {
-            Some(Sound::Disk(stream)) => stream.wait(u64::try_from(pos).unwrap_or(0), frames, cancel),
-            _ => Ok(()),
+        let Some(session) = self.session.as_deref_mut() else { return Ok(()) };
+        let ahead = session.practice.as_deref().map_or(0, Practice::ahead);
+        match &mut session.sound {
+            Sound::Disk(stream) => stream.wait(u64::try_from(pos).unwrap_or(0), frames + ahead, cancel),
+            Sound::Memory(_) => Ok(()),
         }
     }
 
