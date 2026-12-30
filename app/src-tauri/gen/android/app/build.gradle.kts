@@ -27,6 +27,8 @@ android {
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "app.joshuaplus.mobile"
+        // A build to try on a phone (".dev") leaves the name free for Google Play.
+        applicationIdSuffix = System.getenv("JOSHUA_ANDROID_ID_SUFFIX")
         minSdk = 29
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

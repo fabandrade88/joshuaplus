@@ -234,6 +234,15 @@ Android takes an update only if it is signed with the same key. A debug build is
 
 A release: `pnpm tauri android build --aab --target aarch64` for Google Play, `--apk` for anything else. It comes out unsigned. The key to sign it with never belongs into this repository; `key.properties` and `keystore.properties` are ignored. Every update has to be signed with the same key, so with Google Play let Google keep the final one (Play App Signing) and use a key of your own for the upload.
 
+To try an optimised build on somebody's phone, give it a name of its own, so that it can stand beside the app of the store and leave it alone, and sign it with the debug key:
+
+```sh
+JOSHUA_ANDROID_ID_SUFFIX=.dev pnpm tauri android build --apk --target aarch64
+$ANDROID_HOME/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android \
+  --out joshua-dev.apk src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+adb install -r joshua-dev.apk
+```
+
 The app contains only libraries of AndroidX, Google's Material components, Jackson (from Tauri) and Kotlin's own, all under the Apache License 2.0, next to the C++ library of the NDK (Apache 2.0 with the LLVM exception).
 
 ## App Store checklist
