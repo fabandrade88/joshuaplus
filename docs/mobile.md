@@ -227,6 +227,8 @@ Needs the Android SDK (platform 36, build tools 36.0.0), NDK 29.0.14206865 and a
 
 A debug build has over 800 MB, nearly all of it debug symbols; a release has 37 MB.
 
+Android takes an update only if it is signed with the same key. A debug build is signed with the key of the computer that built it (`~/.android/debug.keystore`), so stay with one computer: otherwise the old app has to be uninstalled first, and the library with all recordings goes with it.
+
 A release: `pnpm tauri android build --aab --target aarch64` for Google Play, `--apk` for anything else. It comes out unsigned. The key to sign it with never belongs into this repository; `key.properties` and `keystore.properties` are ignored. Every update has to be signed with the same key, so with Google Play let Google keep the final one (Play App Signing) and use a key of your own for the upload.
 
 The app contains only libraries of AndroidX, Google's Material components, Jackson (from Tauri) and Kotlin's own, all under the Apache License 2.0, next to the C++ library of the NDK (Apache 2.0 with the LLVM exception).
