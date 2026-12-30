@@ -182,6 +182,11 @@
     padding: 8px 8px 8px 16px;
     border-bottom: 1px solid var(--line);
   }
+  /* With very large type the button gets two lines, once the name cannot get
+     any narrower. */
+  header > :global(:first-child) {
+    flex-shrink: 1000;
+  }
   /* The guide's button takes the room of the line below the name. */
   @media (max-width: 359px) {
     header :global(.tag) {
@@ -284,7 +289,7 @@
   .help {
     display: flex;
     align-items: center;
-    flex: none;
+    text-align: left;
     gap: 8px;
     min-height: 44px;
     padding: 0 8px;
