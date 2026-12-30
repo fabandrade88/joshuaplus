@@ -43,7 +43,7 @@ export const phoneHelpDe: PhoneHelp = {
     steps: [
       "Unter {phone.speed.title} läuft der Song langsamer oder in einer anderen Tonart. {phone.speed.reset} macht es rückgängig.",
       "Halte in der {phone.bars.title} den Takt gedrückt, mit dem die Stelle beginnt, und tippe auf den letzten. Die Stelle wiederholt sich dann.",
-      "Schalte {guide.chords} und {guide.lyrics} ein, um beim Spielen mitzulesen. Fehlt der Text, tippe auf {phone.lyrics.lookUp}.",
+      "Schalte {guide.chords} und {guide.lyrics} ein, um beim Spielen mitzulesen. Fehlt der Text, tippe auf {guide.paste}.",
     ],
   },
   record: {

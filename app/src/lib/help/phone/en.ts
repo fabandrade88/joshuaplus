@@ -43,7 +43,7 @@ export const phoneHelpEn: PhoneHelp = {
     steps: [
       "In {phone.speed.title}, the song plays slower or in another key. {phone.speed.reset} undoes it.",
       "In the {phone.bars.title}, hold the bar where the part begins and tap the last one. The part then repeats.",
-      "Turn on {guide.chords} and {guide.lyrics} to follow along while you play. If the song has no lyrics, tap {phone.lyrics.lookUp}.",
+      "Turn on {guide.chords} and {guide.lyrics} to follow along while you play. If the song has no lyrics, tap {guide.paste}.",
     ],
   },
   record: {

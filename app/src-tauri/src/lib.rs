@@ -16,6 +16,8 @@ mod inbox;
 mod jobs;
 mod library;
 mod limits;
+#[cfg(desktop)]
+mod lyrics_lookup;
 mod microphone;
 mod mix;
 mod mp4_priming;
@@ -91,7 +93,8 @@ pub fn run() {
             state.jobs.start_worker(handle.clone());
             inbox::start(handle.clone());
             backfill::start(handle.clone());
-            guide::start_prefetch(handle.clone());
+            #[cfg(desktop)]
+            lyrics_lookup::start_prefetch(handle.clone());
             watchdog::start(handle.clone());
             ticker::start(handle);
             Ok(())
@@ -212,7 +215,8 @@ pub fn run() {
             commands::set_stem_format,
             storage::get_wav_stems,
             storage::convert_wav_stems,
-            guide::set_lyrics_auto,
+            #[cfg(desktop)]
+            lyrics_lookup::set_lyrics_auto,
             commands::set_export_dir,
             video::render_clip_audio,
             video::video_save_begin,

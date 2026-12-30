@@ -230,7 +230,8 @@ pub async fn set_workspace(app: AppHandle, path: String, move_library: Option<bo
         lock(&state.settings).workspace = Some(ws.root().to_path_buf());
         state.save_settings()?;
         crate::backfill::start(app.clone());
-        crate::guide::wake();
+        #[cfg(desktop)]
+        crate::lyrics_lookup::wake();
         Ok(root)
     })
     .await

@@ -10,10 +10,10 @@ The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which
 
 ## Answers in App Store Connect
 
-- **App privacy:** see the table in `PRIVACY.md`. Looking up lyrics sends the song's title, artist, album and length to LRCLIB, when the user taps for it. Declare "Search history / other user content" only if LRCLIB keeps it: ask when registering there. Without the lookup the answer is "Data not collected".
+- **App privacy:** "Data not collected". The only connection is the download of the separation engine; see the table in `PRIVACY.md`.
 - **Encryption:** only what is in iOS (`ITSAppUsesNonExemptEncryption` is `false`; the app has no encryption of its own). No papers, France included.
 - **Age rating:** nothing from the list. No web browser, no chat, no content of other users.
-- **Content rights:** the app has no content of others; lyrics come from LRCLIB if the user asks.
+- **Content rights:** the app has no content of others.
 - **Digital Services Act:** say whether you are a trader. A trader's address, phone number and e-mail appear in the store in the EU.
 - **Version:** 1.0.0 for the first one in the store.
 
@@ -31,9 +31,9 @@ The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which
 >
 > The app opens only files the user has. It downloads no music, and files protected by streaming services do not open.
 >
-> Lyrics: only when the user taps "Look up lyrics", from LRCLIB (lrclib.net). Its authorization is attached.
+> Lyrics are only what the user pastes. The app looks none up and has none of its own.
 
-Attach: an own song of about a minute, LRCLIB's authorization, and a short film of the app recording with a USB interface, which App Review may not have.
+Attach: an own song of about a minute, and a short film of the app recording with a USB interface, which App Review may not have.
 
 ## English
 
@@ -56,7 +56,7 @@ PLAY ALONG
 • Mute the instrument you play, or hear only that one
 • A click that follows the beat of the song, with a count-in
 • Slower or faster, in another key, or one part again and again
-• Chords as the song plays, and lyrics you can look up or type in
+• Chords as the song plays, and the lyrics you paste in
 • A bar map with the parts of the song
 
 RECORD YOURSELF
@@ -73,7 +73,7 @@ BRING YOUR SONGS
 • Goes on playing with the screen locked
 
 PRIVATE
-No account, no ads, no tracking. The internet is only used to download the separation engine once, and to look up lyrics when you ask for it.
+No account, no ads, no tracking. The internet is only used to download the separation engine once.
 
 Use audio files that are yours to use. Songs from streaming services are protected and cannot be opened. Splitting takes a few minutes per song, with the app open. New features come with updates.
 
@@ -98,7 +98,7 @@ TOQUE JUNTO
 • Silencie o instrumento que você toca, ou ouça só ele
 • Um clique que segue a batida da música, com contagem no começo
 • Mais devagar ou mais rápido, em outro tom, ou repetindo um trecho
-• Acordes enquanto a música toca, e letra para buscar ou escrever
+• Acordes enquanto a música toca, e a letra que você colar
 • Mapa de compassos com as partes da música
 
 GRAVE-SE
@@ -115,7 +115,7 @@ TRAGA SUAS MÚSICAS
 • Continua tocando com a tela bloqueada
 
 PRIVADO
-Sem conta, sem anúncios, sem rastreamento. A internet só é usada para baixar o motor de separação uma vez e para buscar uma letra quando você pede.
+Sem conta, sem anúncios, sem rastreamento. A internet só é usada para baixar o motor de separação uma vez.
 
 Use arquivos de áudio que você tem o direito de usar. Músicas de serviços de streaming são protegidas e não abrem. Separar leva alguns minutos por música, com o app aberto. Novas funções chegam com as atualizações.
 
@@ -140,7 +140,7 @@ MITSPIELEN
 • Schalte dein Instrument stumm oder höre nur dieses
 • Ein Klick, der dem Takt des Songs folgt, mit Einzähler
 • Langsamer oder schneller, in einer anderen Tonart oder eine Stelle immer wieder
-• Akkorde, während der Song läuft, und Songtexte zum Suchen oder Eintippen
+• Akkorde, während der Song läuft, und der Songtext, den du einfügst
 • Eine Taktübersicht mit den Teilen des Songs
 
 AUFNEHMEN
@@ -157,6 +157,6 @@ DEINE SONGS
 • Spielt bei gesperrtem Bildschirm weiter
 
 PRIVAT
-Kein Konto, keine Werbung, kein Tracking. Das Internet wird nur gebraucht, um einmal das Trennmodul zu laden und um einen Songtext zu suchen, wenn du es möchtest.
+Kein Konto, keine Werbung, kein Tracking. Das Internet wird nur gebraucht, um einmal das Trennmodul zu laden.
 
 Verwende Audiodateien, die du nutzen darfst. Songs aus Streamingdiensten sind geschützt und lassen sich nicht öffnen. Das Trennen dauert einige Minuten pro Song, bei geöffneter App. Neue Funktionen kommen mit Updates.

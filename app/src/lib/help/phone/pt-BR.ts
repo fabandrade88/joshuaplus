@@ -43,7 +43,7 @@ export const phoneHelpPtBR: PhoneHelp = {
     steps: [
       "Em {phone.speed.title}, a música toca mais devagar ou em outro tom. {phone.speed.reset} desfaz.",
       "No {phone.bars.title}, segure o compasso em que o trecho começa e toque no último. O trecho fica se repetindo.",
-      "Ligue {guide.chords} e {guide.lyrics} para acompanhar enquanto toca. Se a música não tiver letra, toque em {phone.lyrics.lookUp}.",
+      "Ligue {guide.chords} e {guide.lyrics} para acompanhar enquanto toca. Se a música não tiver letra, toque em {guide.paste}.",
     ],
   },
   record: {

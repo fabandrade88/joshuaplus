@@ -439,7 +439,8 @@ fn run_job(app: &AppHandle, job: &Job) {
     match result {
         Ok(song) => {
             reporter.done(&song);
-            crate::guide::wake();
+            #[cfg(desktop)]
+            crate::lyrics_lookup::wake();
         }
         Err(e) => reporter.failed(e),
     }

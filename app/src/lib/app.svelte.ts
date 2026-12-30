@@ -1030,7 +1030,7 @@ class AppStore {
     this.lyricsStatus = "loading";
     try {
       // The phone app looks a song up only when asked to (`refresh`).
-      const l = await api.getLyrics(!this.phone || refresh, refresh);
+      const l = await api.getLyrics(!this.phone, refresh);
       if (this.lyricsFor !== id) return;
       this.lyrics = l;
       this.lyricsStatus = l ? "ready" : "none";

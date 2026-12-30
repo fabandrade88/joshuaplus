@@ -361,7 +361,7 @@ mockIPC(
           "Every voice is ready, everybody sing",
         ];
         const synced = Array.from({ length: 40 }, (_, i) => ({ secs: 8 + i * 4.2, text: words[i % words.length] ?? "" }));
-        return { source: "lrclib", synced, plain: words.join("\n"), instrumental: false, offsetSecs: 0 };
+        return { source: params.get("phone") === "1" ? "user" : "lrclib", synced, plain: words.join("\n"), instrumental: false, offsetSecs: 0 };
       }
       case "set_lyrics_offset":
         return null;
