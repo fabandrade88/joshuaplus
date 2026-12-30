@@ -87,12 +87,14 @@ pub async fn render_clip_audio(
     duration_secs: f64,
     song_from: Option<f64>,
 ) -> ApiResult<Response> {
-    let clip = ClipSound { start_secs, duration_secs, song_from: song_from.unwrap_or(0.0) };
+    let clip =
+        ClipSound { start_secs, duration_secs, song_from: song_from.unwrap_or(0.0), fade_in: 0.0, fade_out: 0.0 };
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (ws, project, rate) = flush_and_project(&state)?;
         let mut bytes = Cursor::new(Vec::new());
-        render_clip(&ws, &project, rate, state.phone, clip, &|_| {}, &mut bytes)?;
+        let never = AtomicBool::new(false);
+        render_clip(&ws, &project, rate, state.phone, clip, &|_| {}, &never, &mut bytes)?;
         Ok(Response::new(bytes.into_inner()))
     })
     .await
@@ -108,11 +110,16 @@ pub struct ClipSound {
     /// Where the music started after the count-in. Before it the clip is
     /// silent: the musician heard only the click there.
     pub song_from: f64,
+    /// Seconds in which the sound rises after `song_from`, and falls before
+    /// the end of the clip, where the video is cut out of the music.
+    pub fade_in: f64,
+    pub fade_out: f64,
 }
 
 /// Renders the sound of a clip: the mix without the click, mastered like
 /// audio exports (streaming loudness, look-ahead limiter), as a 16-bit stereo
 /// WAV that is exactly as long as the clip.
+#[allow(clippy::too_many_arguments)]
 pub fn render_clip(
     ws: &Workspace,
     project: &SongProject,
@@ -120,10 +127,11 @@ pub fn render_clip(
     phone: bool,
     clip: ClipSound,
     progress: &dyn Fn(f32),
+    cancel: &AtomicBool,
     out: impl Write + Seek,
 ) -> ApiResult<()> {
-    let ClipSound { start_secs, duration_secs, song_from } = clip;
-    let finite = [start_secs, duration_secs, song_from].iter().all(|v| v.is_finite());
+    let ClipSound { start_secs, duration_secs, song_from, fade_in, fade_out } = clip;
+    let finite = [start_secs, duration_secs, song_from, fade_in, fade_out].iter().all(|v| v.is_finite());
     if !finite || duration_secs <= 0.0 || duration_secs > MAX_CLIP_SECS {
         return Err(ApiError::invalid("bad clip range"));
     }
@@ -134,6 +142,8 @@ pub fn render_clip(
     let wav = |e: hound::Error| ApiError::new("io", e.to_string());
     let mut w = hound::WavWriter::new(out, spec).map_err(wav)?;
     let mut frames = lead;
+    let fade = |secs: f64| (secs.max(0.0) * f64::from(rate)) as usize;
+    let (fade_in, fade_out) = (fade(fade_in), fade(fade_out));
     for _ in 0..lead * 2 {
         w.write_sample(0i16).map_err(wav)?;
     }
@@ -148,20 +158,26 @@ pub fn render_clip(
         &mut |l, r| {
             let failed = |e: hound::Error| joshua_core::CoreError::InvalidAudio(e.to_string());
             for (a, b) in l.iter().zip(r) {
-                w.write_sample(to_i16(*a)).map_err(failed)?;
-                w.write_sample(to_i16(*b)).map_err(failed)?;
+                let gain = rising(frames - lead, fade_in) * rising(total.saturating_sub(frames + 1), fade_out);
+                w.write_sample(to_i16(a * gain)).map_err(failed)?;
+                w.write_sample(to_i16(b * gain)).map_err(failed)?;
+                frames += 1;
             }
-            frames += l.len();
             Ok(())
         },
         progress,
-        &AtomicBool::new(false),
+        cancel,
     )?;
     // Past the song's end: silence up to the clip length.
     for _ in frames * 2..total * 2 {
         w.write_sample(0i16).map_err(wav)?;
     }
     w.finalize().map_err(wav)
+}
+
+/// From silence to full level in `over` frames, without a corner.
+fn rising(frame: usize, over: usize) -> f32 {
+    if frame >= over { 1.0 } else { 0.5 - 0.5 * (std::f32::consts::PI * frame as f32 / over as f32).cos() }
 }
 
 /// Where a clip's sound comes from, in frames at the session rate.
@@ -511,6 +527,51 @@ mod tests {
         // Never more silence than the clip, never before the song itself.
         assert_eq!(clip_window(-50.0, 1.0, -3.0, 1000).lead, 1_000);
         assert_eq!(clip_window(-1.0, 3.0, -3.0, 1000).from, 0);
+    }
+
+    #[test]
+    fn a_clip_out_of_the_music_begins_and_ends_without_a_click() {
+        use joshua_core::StereoBuffer;
+        use joshua_core::import::{ImportOptions, import_song};
+        use joshua_core::separation::StemFormat;
+
+        const RATE: u32 = 22_050;
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(&dir.path().join("ws"), Default::default()).unwrap();
+        let tone = (0..RATE * 6).map(|i| (i as f32 * 0.06).cos() * 0.4).collect();
+        let song = dir.path().join("song.wav");
+        joshua_core::wav::write_stereo_wav(&song, &StereoBuffer::from_mono(RATE, tone).unwrap()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let opts = ImportOptions {
+            separator: None,
+            stem_format: StemFormat::Flac,
+            folder: None,
+            progress: &|_, _| {},
+            cancel: &cancel,
+        };
+        let project = import_song(&ws, &song, &opts).unwrap();
+        let render = |fade_in, fade_out, cancel: &AtomicBool| {
+            let clip = ClipSound { start_secs: 1.5, duration_secs: 3.0, song_from: 2.0, fade_in, fade_out };
+            let mut bytes = Cursor::new(Vec::new());
+            render_clip(&ws, &project, RATE, true, clip, &|_| {}, cancel, &mut bytes)?;
+            let wav = hound::WavReader::new(Cursor::new(bytes.into_inner())).unwrap();
+            ApiResult::Ok(wav.into_samples::<i16>().step_by(2).map(Result::unwrap).collect::<Vec<_>>())
+        };
+        let (hard, soft) = (render(0.0, 0.0, &cancel).unwrap(), render(0.02, 0.06, &cancel).unwrap());
+        let at = |secs: f64| (secs * f64::from(RATE)) as usize;
+        assert_eq!((hard.len(), soft.len()), (at(3.0), at(3.0)));
+        assert!(soft[..at(0.5)].iter().all(|s| *s == 0), "silent before the music");
+        let (faded_in, faded_out) = (at(0.5) + at(0.02), at(3.0) - at(0.06));
+        assert_eq!(soft[faded_in..faded_out], hard[faded_in..faded_out], "nothing else changes");
+        // A click is a jump that the tone itself never makes.
+        let jump = |s: &[i16]| s.windows(2).map(|w| (i32::from(w[1]) - i32::from(w[0])).abs()).max().unwrap();
+        let steepest = jump(&hard[faded_in..faded_out]);
+        assert!(jump(&soft) <= steepest + 8, "{} against {steepest}", jump(&soft));
+        assert!(i32::from(soft[at(3.0) - 1]).abs() < 8, "it ends in silence");
+        assert!(hard[at(0.5)].unsigned_abs() > 1_000 && soft[at(0.5)] == 0, "it began in the middle of the tone");
+
+        cancel.store(true, Ordering::Relaxed);
+        assert_eq!(render(0.0, 0.0, &cancel).unwrap_err().code, "cancelled");
     }
 
     fn timing(duration_secs: f64) -> ClipTiming {

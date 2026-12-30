@@ -10,6 +10,7 @@ mod commands;
 mod desktop_entry;
 mod devices;
 mod error;
+mod film_video;
 mod guide;
 mod inbox;
 mod jobs;
@@ -125,9 +126,12 @@ pub fn run() {
             phone_player::set_play_queue,
             camera::open_camera,
             camera::close_camera,
-            camera::export_take_video,
             camera::watch_export,
             camera::remove_take_film,
+            film_video::open_film,
+            film_video::film_still,
+            film_video::export_take_video,
+            film_video::cancel_take_video,
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::choose_input,

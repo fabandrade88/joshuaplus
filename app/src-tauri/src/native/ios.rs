@@ -6,6 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use joshua_core::security::ALLOWED_EXTENSIONS;
+use joshua_core::video_edit::Look;
 use joshua_phone::Phone;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -15,8 +16,9 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::{AppHandle, Manager, Wry};
 
 use super::{
-    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, InputChange, MAX_DEPTH, MAX_ENTRIES,
-    MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, known_code, max_bytes, unavailable,
+    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FilmShape, FolderFile, InputChange, MAX_DEPTH,
+    MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, VideoParts, known_code,
+    max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 
@@ -166,16 +168,40 @@ pub fn host_time(app: &AppHandle) -> ApiResult<f64> {
     call::<Answer<f64>>(app, "hostTime", json!({})).map(|a| a.value)
 }
 
-pub fn film_range(app: &AppHandle, film: &Path, at: f64) -> ApiResult<FilmRange> {
-    call(app, "filmRange", json!({ "film": film, "at": at }))
-}
-
-pub fn join_video(app: &AppHandle, film: &Path, from: f64, sound: &Path, to: &Path) -> ApiResult<()> {
-    call(app, "joinVideo", json!({ "film": film, "from": from, "sound": sound, "to": to }))
-}
-
 pub fn play_video(app: &AppHandle, path: &Path) -> ApiResult<()> {
     call(app, "playVideo", json!({ "path": path }))
+}
+
+pub fn film_shape(app: &AppHandle, film: &Path) -> ApiResult<FilmShape> {
+    call(app, "filmShape", json!({ "film": film }))
+}
+
+pub fn film_range(app: &AppHandle, film: &Path, at: f64, copied: bool) -> ApiResult<FilmRange> {
+    call(app, "filmRange", json!({ "film": film, "at": at, "copied": copied }))
+}
+
+pub fn film_still(app: &AppHandle, film: &Path, at: f64, look: Option<&Look>, side: u32) -> ApiResult<String> {
+    let arguments = json!({ "film": film, "at": at, "look": look, "side": side });
+    call::<Answer<String>>(app, "filmStill", arguments).map(|a| format!("data:image/jpeg;base64,{}", a.value))
+}
+
+pub fn make_video(
+    app: &AppHandle,
+    parts: &VideoParts<'_>,
+    to: &Path,
+    progress: impl Fn(f32) + Send + Sync + 'static,
+) -> ApiResult<()> {
+    let told = Channel::<serde_json::Value>::new(move |body| {
+        if let Ok(done) = body.deserialize::<Answer<f32>>() {
+            progress(done.value);
+        }
+        Ok(())
+    });
+    call(app, "makeVideo", json!({ "parts": parts, "to": to, "progress": told }))
+}
+
+pub fn cancel_video(app: &AppHandle) -> ApiResult<()> {
+    call(app, "cancelVideo", json!({}))
 }
 
 pub fn pick_folder(app: &AppHandle) -> ApiResult<Option<PickedFolder>> {
