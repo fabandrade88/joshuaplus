@@ -117,6 +117,7 @@ pub fn run() {
             phone::separate_song,
             phone::free_song_space,
             phone::share_export,
+            phone::song_loudness,
             catalog::add_catalog_folder,
             catalog::list_catalog,
             catalog::rescan_catalog_folder,
