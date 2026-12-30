@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use joshua_core::import::copy_stream;
+use joshua_core::import::{copy_stream, take_copy};
 use joshua_core::workspace::Workspace;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_fs::{FsExt, OpenOptions};
@@ -39,11 +39,15 @@ pub async fn import_picked(app: AppHandle, files: Vec<String>) -> ApiResult<Vec<
             return Err(ApiError::invalid("cannot import these files"));
         }
         let mut ids = Vec::with_capacity(files.len());
+        let mut failed = None;
         for picked in &files {
-            let (path, origin) = local_file(&app, &ws, picked)?;
-            ids.extend(state.jobs.enqueue(&app, path, None, origin));
+            match local_file(&app, &ws, picked) {
+                Ok((path, origin)) => ids.extend(state.jobs.enqueue(&app, path, None, origin)),
+                Err(e) => failed = failed.or(Some(e)),
+            }
         }
-        Ok(ids)
+        // One bad file does not hold back the others, but it is reported.
+        failed.map_or(Ok(ids), Err)
     })
     .await
     .map_err(|_| ApiError::new("internal", "import crashed"))?
@@ -52,8 +56,10 @@ pub async fn import_picked(app: AppHandle, files: Vec<String>) -> ApiResult<Vec<
 /// A picked song as a file that can be opened by its path.
 fn local_file(app: &AppHandle, ws: &Workspace, picked: &str) -> ApiResult<(PathBuf, Origin)> {
     if let Some(path) = file_path(picked) {
-        let origin = if is_picker_copy(app, &path) { Origin::Copy } else { Origin::Chosen };
-        return Ok((path, origin));
+        if is_picker_copy(app, &path) {
+            return Ok((take_copy(ws, &path)?, Origin::Copy));
+        }
+        return Ok((path, Origin::Chosen));
     }
     let url = tauri::Url::parse(picked).map_err(|_| ApiError::invalid("not a file"))?;
     let name = shared_name(&url);
@@ -72,9 +78,9 @@ fn file_path(picked: &str) -> Option<PathBuf> {
     tauri::Url::parse(picked).ok().filter(|u| u.scheme() == "file")?.to_file_path().ok()
 }
 
-/// The iPhone's picker hands over a copy in the app's temporary folder; it
-/// is removed once imported. On a computer the picker returns the user's own
-/// file, which is never touched.
+/// The iPhone's picker hands over a copy in the app's temporary folder, and
+/// iOS deletes it when it likes, so it is taken at once. On a computer the
+/// picker returns the user's own file, which is never touched.
 fn is_picker_copy(app: &AppHandle, path: &Path) -> bool {
     let temporary = [Some(std::env::temp_dir()), app.path().cache_dir().ok()];
     cfg!(mobile) && temporary.iter().flatten().any(|dir| joshua_core::security::ensure_inside(dir, path).is_ok())

@@ -123,7 +123,7 @@ fn better_than(rhythm: &tempo::BeatAnalysis, mix: &tempo::BeatAnalysis) -> bool 
     rhythm.beats.len() >= 8 && rhythm.confidence >= 0.6 * mix.confidence
 }
 
-/// Folder name prefix of the copies made by [`copy_stream`].
+/// Folder name prefix of the copies made by [`copy_stream`] and [`take_copy`].
 pub const PICKED_PREFIX: &str = "picked-";
 
 /// Copies a song that the system hands over as an open stream (a phone's
@@ -139,15 +139,8 @@ pub fn copy_stream(ws: &Workspace, mut source: impl Read, name: &str) -> Result<
     let container = sniff_container(&header).ok_or(RejectReason::UnrecognizedSignature)?;
     let name = Path::new(name);
     let extension = allowed_extension(name).unwrap_or_else(|_| container.extension().to_owned());
-    // The song's title when it has no tags, so it stays readable; 60
-    // characters fit in a file name in any script.
-    let stem = sanitize_title(&name.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default());
-    let stem: String = stem.chars().take(60).map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
 
-    let dir = ws.tmp_dir().join(format!("{PICKED_PREFIX}{}", random_suffix()));
-    let mut cleanup = Cleanup { paths: vec![dir.clone()], armed: true };
-    std::fs::create_dir(&dir)?;
-    let path = dir.join(format!("{stem}.{extension}"));
+    let (path, mut cleanup) = picked_path(ws, name, &extension)?;
     let mut copy = create_exclusive(&path, false)?;
     let max = ws.limits().max_file_bytes;
     let copied = std::io::copy(&mut header.as_slice().chain(source).take(max + 1), &mut copy)?;
@@ -157,6 +150,36 @@ pub fn copy_stream(ws: &Workspace, mut source: impl Read, name: &str) -> Result<
     copy.flush()?;
     cleanup.armed = false;
     Ok(path)
+}
+
+/// Moves a temporary copy that the system made of a picked song into the
+/// workspace's scratch area. The system can delete its copy at any moment,
+/// and a song may wait minutes for its turn to be imported.
+///
+/// # Errors
+/// Not a regular audio file by its name, or I/O errors.
+pub fn take_copy(ws: &Workspace, source: &Path) -> Result<PathBuf> {
+    let extension = allowed_extension(source)?;
+    if !std::fs::symlink_metadata(source)?.is_file() {
+        return Err(RejectReason::NotARegularFile.into());
+    }
+    let (path, mut cleanup) = picked_path(ws, source, &extension)?;
+    std::fs::rename(source, &path)?;
+    cleanup.armed = false;
+    Ok(path)
+}
+
+/// Where a picked song waits: a new folder of its own, removed again unless
+/// the returned guard is disarmed.
+fn picked_path(ws: &Workspace, name: &Path, extension: &str) -> Result<(PathBuf, Cleanup)> {
+    // The song's title when it has no tags, so it stays readable; 60
+    // characters fit in a file name in any script.
+    let stem = sanitize_title(&name.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default());
+    let stem: String = stem.chars().take(60).map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
+    let dir = ws.tmp_dir().join(format!("{PICKED_PREFIX}{}", random_suffix()));
+    std::fs::create_dir(&dir)?;
+    let cleanup = Cleanup { paths: vec![dir.clone()], armed: true };
+    Ok((dir.join(format!("{stem}.{extension}")), cleanup))
 }
 
 /// Imports one audio file into the workspace.
@@ -357,6 +380,35 @@ mod tests {
         let path = copy_stream(&ws, bytes.as_slice(), "../../Minha Canção.WAV").unwrap();
         assert_eq!(path.file_name().unwrap(), "Minha Canção.wav");
         assert!(path.starts_with(ws.tmp_dir()));
+    }
+
+    #[test]
+    fn a_picked_song_survives_the_system_deleting_its_copies() {
+        let (dir, ws) = workspace();
+        let inbox = dir.path().join("Inbox");
+        std::fs::create_dir(&inbox).unwrap();
+        let picked = song(&inbox, "Minha Canção.wav");
+
+        let waiting = take_copy(&ws, &picked).unwrap();
+        assert!(!picked.exists());
+        std::fs::remove_dir_all(&inbox).unwrap();
+        assert_eq!(waiting.file_name().unwrap(), "Minha Canção.wav");
+        let sep = SpectralSeparator::default();
+        import_song(&ws, &waiting, &opts(&sep, &AtomicBool::new(false))).unwrap();
+    }
+
+    #[test]
+    fn only_regular_audio_files_are_taken() {
+        let (dir, ws) = workspace();
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "text").unwrap();
+        assert!(take_copy(&ws, &text).is_err());
+        let folder = dir.path().join("folder.wav");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(take_copy(&ws, &folder).is_err());
+        assert!(take_copy(&ws, &dir.path().join("gone.wav")).is_err());
+        assert!(text.exists() && folder.exists());
+        assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
     }
 
     #[test]
