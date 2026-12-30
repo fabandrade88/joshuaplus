@@ -7,9 +7,11 @@
   import { i18n } from "../../i18n/index.svelte";
   import { inputText, microphone } from "../../microphone.svelte";
   import { MAX_SHIFT_MS, SHIFT_STEP_MS, takes } from "../../phoneTakes.svelte";
+  import { takeVideo } from "../../takeVideo.svelte";
   import type { TakeEntry, TakeSettings } from "../../types";
   import Icon from "../Icon.svelte";
   import LeftRecordings from "./LeftRecordings.svelte";
+  import PhoneVideo from "./PhoneVideo.svelte";
 
   let { channel }: { channel: Snippet<[TakeSettings]> } = $props();
 
@@ -21,7 +23,7 @@
 
   const heard = $derived(app.song?.project.takes ?? []);
   const active = $derived(takes.active);
-  const bytes = $derived(takes.list.reduce((sum, t) => sum + t.bytes, 0));
+  const bytes = $derived(takes.list.reduce((sum, t) => sum + t.bytes + (t.filmBytes ?? 0), 0));
   const locked = $derived(takes.changing || takes.phase !== "idle");
 
   // The song with other takes, or another song.
@@ -49,6 +51,7 @@
 
 <section aria-labelledby="takes-title">
   <h2 id="takes-title">{i18n.t("phone.record.title")}</h2>
+  <PhoneVideo />
   {#if takes.unsaved.length > 0}<div class="left"><LeftRecordings /></div>{/if}
 
   {#if takes.list.length === 0 && heard.length === 0}
@@ -115,7 +118,7 @@
               <div class="text">
                 <span class="name">{take.name}</span>
                 <span class="sub tabular">
-                  {#if take.active}<span class="badge">{i18n.t("phone.takes.active")}</span>{" · "}{/if}{formatTime(take.lengthSecs)} · {formatSize(take.bytes, i18n.locale)}
+                  {#if take.active}<span class="badge">{i18n.t("phone.takes.active")}</span>{" · "}{/if}{formatTime(take.lengthSecs)} · {#if take.filmBytes !== null}{i18n.t("phone.video.label")}{" · "}{/if}<span class="size">{formatSize(take.bytes + (take.filmBytes ?? 0), i18n.locale)}</span>
                 </span>
                 <span class="sub tabular">{formatDate(take.createdUnix, i18n.locale)}</span>
               </div>
@@ -137,6 +140,10 @@
             {:else if opened === take.id}
               <div class="options">
                 {#if !take.active}<button class="option" disabled={locked} onclick={() => takes.use(take)}>{i18n.t("phone.takes.use")}</button>{/if}
+                {#if take.filmBytes !== null}
+                  <button class="option" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.make(take)}>{i18n.t("phone.video.make")}</button>
+                  <button class="option delete" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.remove(take)}>{i18n.t("phone.video.delete")}</button>
+                {/if}
                 <button class="option" disabled={locked} onclick={() => (newName = take.name)}>{i18n.t("phone.takes.rename")}</button>
                 <button class="option delete" disabled={locked} onclick={() => takes.remove(take)}>{i18n.t("phone.takes.delete")}</button>
               </div>
@@ -149,6 +156,9 @@
 </section>
 
 <style>
+  .size {
+    white-space: nowrap;
+  }
   section {
     padding: 14px 0 4px;
     border-bottom: 1px solid var(--line-strong);

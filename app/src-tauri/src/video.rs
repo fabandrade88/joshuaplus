@@ -16,8 +16,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use joshua_core::mixer::METRONOME;
+use joshua_core::project::SongProject;
 use joshua_core::security::{atomic_write, create_exclusive, open_regular, random_suffix};
-use joshua_core::workspace::VIDEO_DIR;
+use joshua_core::workspace::{VIDEO_DIR, Workspace};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
@@ -78,11 +79,7 @@ impl OpenSave {
 }
 
 /// Renders `duration_secs` of the open song's mix starting at song time
-/// `start_secs`, without the click, mastered like audio exports (streaming
-/// loudness, look-ahead limiter), as a 16-bit stereo WAV the webview can
-/// decode. Before `song_from` (where the music started after the count-in;
-/// the song's start if absent) the clip is silent: the musician heard only
-/// the click there.
+/// `start_secs` as a WAV the webview can decode. See [`render_clip`].
 #[tauri::command]
 pub async fn render_clip_audio(
     app: AppHandle,
@@ -90,64 +87,81 @@ pub async fn render_clip_audio(
     duration_secs: f64,
     song_from: Option<f64>,
 ) -> ApiResult<Response> {
-    if !start_secs.is_finite() || !duration_secs.is_finite() || duration_secs <= 0.0 || duration_secs > MAX_CLIP_SECS {
-        return Err(ApiError::invalid("bad clip range"));
-    }
-    if song_from.is_some_and(|s| !s.is_finite()) {
-        return Err(ApiError::invalid("bad clip range"));
-    }
+    let clip = ClipSound { start_secs, duration_secs, song_from: song_from.unwrap_or(0.0) };
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (ws, project, rate) = flush_and_project(&state)?;
-        let (session, _) = open_session(&ws, &project, rate, state.phone)?;
-        let ClipWindow { total, lead, from, to } =
-            clip_window(start_secs, duration_secs, song_from.unwrap_or(0.0), rate);
-
-        let spec = hound::WavSpec {
-            channels: 2,
-            sample_rate: rate,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let mut bytes = Cursor::new(Vec::with_capacity(total * 4 + 64));
-        {
-            let mut w = hound::WavWriter::new(&mut bytes, spec).map_err(|e| ApiError::new("io", e.to_string()))?;
-            let mut frames = 0usize;
-            for _ in 0..lead * 2 {
-                w.write_sample(0i16).map_err(|e| ApiError::new("io", e.to_string()))?;
-            }
-            frames += lead;
-            // Mastered like audio exports: streaming loudness, no clipped hits.
-            joshua_core::export::render_mastered(
-                Box::new(session),
-                &|shared| {
-                    apply_mix(shared, &project);
-                    shared.channels[METRONOME].set_mute(true); // videos never carry the click
-                },
-                from,
-                to,
-                &mut |l, rr| {
-                    for (a, b) in l.iter().zip(rr) {
-                        w.write_sample(to_i16(*a)).map_err(|e| joshua_core::CoreError::InvalidAudio(e.to_string()))?;
-                        w.write_sample(to_i16(*b)).map_err(|e| joshua_core::CoreError::InvalidAudio(e.to_string()))?;
-                    }
-                    frames += l.len();
-                    Ok(())
-                },
-                &|_| {},
-                &AtomicBool::new(false),
-            )?;
-            // Past the song's end: silence up to the clip length.
-            for _ in frames..total {
-                w.write_sample(0i16).map_err(|e| ApiError::new("io", e.to_string()))?;
-                w.write_sample(0i16).map_err(|e| ApiError::new("io", e.to_string()))?;
-            }
-            w.finalize().map_err(|e| ApiError::new("io", e.to_string()))?;
-        }
+        let mut bytes = Cursor::new(Vec::new());
+        render_clip(&ws, &project, rate, state.phone, clip, &|_| {}, &mut bytes)?;
         Ok(Response::new(bytes.into_inner()))
     })
     .await
     .map_err(|_| ApiError::new("internal", "audio render crashed"))?
+}
+
+/// The part of a song that is heard in a video.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipSound {
+    /// Song time at which the clip starts.
+    pub start_secs: f64,
+    pub duration_secs: f64,
+    /// Where the music started after the count-in. Before it the clip is
+    /// silent: the musician heard only the click there.
+    pub song_from: f64,
+}
+
+/// Renders the sound of a clip: the mix without the click, mastered like
+/// audio exports (streaming loudness, look-ahead limiter), as a 16-bit stereo
+/// WAV that is exactly as long as the clip.
+pub fn render_clip(
+    ws: &Workspace,
+    project: &SongProject,
+    rate: u32,
+    phone: bool,
+    clip: ClipSound,
+    progress: &dyn Fn(f32),
+    out: impl Write + Seek,
+) -> ApiResult<()> {
+    let ClipSound { start_secs, duration_secs, song_from } = clip;
+    let finite = [start_secs, duration_secs, song_from].iter().all(|v| v.is_finite());
+    if !finite || duration_secs <= 0.0 || duration_secs > MAX_CLIP_SECS {
+        return Err(ApiError::invalid("bad clip range"));
+    }
+    let (session, _) = open_session(ws, project, rate, phone)?;
+    let ClipWindow { total, lead, from, to } = clip_window(start_secs, duration_secs, song_from, rate);
+    let spec =
+        hound::WavSpec { channels: 2, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let wav = |e: hound::Error| ApiError::new("io", e.to_string());
+    let mut w = hound::WavWriter::new(out, spec).map_err(wav)?;
+    let mut frames = lead;
+    for _ in 0..lead * 2 {
+        w.write_sample(0i16).map_err(wav)?;
+    }
+    joshua_core::export::render_mastered(
+        Box::new(session),
+        &|shared| {
+            apply_mix(shared, project);
+            shared.channels[METRONOME].set_mute(true); // videos never carry the click
+        },
+        from,
+        to,
+        &mut |l, r| {
+            let failed = |e: hound::Error| joshua_core::CoreError::InvalidAudio(e.to_string());
+            for (a, b) in l.iter().zip(r) {
+                w.write_sample(to_i16(*a)).map_err(failed)?;
+                w.write_sample(to_i16(*b)).map_err(failed)?;
+            }
+            frames += l.len();
+            Ok(())
+        },
+        progress,
+        &AtomicBool::new(false),
+    )?;
+    // Past the song's end: silence up to the clip length.
+    for _ in frames * 2..total * 2 {
+        w.write_sample(0i16).map_err(wav)?;
+    }
+    w.finalize().map_err(wav)
 }
 
 /// Where a clip's sound comes from, in frames at the session rate.

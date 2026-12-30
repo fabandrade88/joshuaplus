@@ -47,6 +47,7 @@ pub mod separation;
 pub mod stems;
 pub mod stft;
 pub mod stream;
+pub mod take_video;
 pub mod takes;
 pub mod tempo;
 pub mod tone;

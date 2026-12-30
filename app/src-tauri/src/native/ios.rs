@@ -13,12 +13,13 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::{AppHandle, Manager, Wry};
 
 use super::{
-    AudioInput, Event, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand,
-    SILENT, known_code, max_bytes, unavailable,
+    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES,
+    NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, known_code, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 
 static IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
+static CAMERA_STOPPED: AtomicBool = AtomicBool::new(false);
 static LAST_TASK: AtomicU32 = AtomicU32::new(0);
 
 fn call<T: DeserializeOwned>(app: &AppHandle, command: &str, arguments: serde_json::Value) -> ApiResult<T> {
@@ -29,6 +30,12 @@ fn call<T: DeserializeOwned>(app: &AppHandle, command: &str, arguments: serde_js
         }
         other => ApiError::new("internal", other.to_string()),
     })
+}
+
+/// Swift can only answer with an object.
+#[derive(Deserialize)]
+struct Answer<T> {
+    value: T,
 }
 
 /// For answers that only matter to the log.
@@ -51,6 +58,7 @@ pub fn on_remote_command(app: &AppHandle, handler: impl Fn(RemoteCommand) + Send
         match body.deserialize::<Event>() {
             Ok(Event::Remote(command)) => handler(command),
             Ok(Event::Visibility { visible }) => IN_BACKGROUND.store(!visible, Ordering::Relaxed),
+            Ok(Event::Camera { camera: CameraEvent::Stopped }) => CAMERA_STOPPED.store(true, Ordering::Relaxed),
             Err(e) => log::warn!("unknown event from Swift: {e}"),
         }
         Ok(())
@@ -81,11 +89,7 @@ pub fn share_file(app: &AppHandle, path: &Path) -> ApiResult<()> {
 }
 
 pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
-    #[derive(Deserialize)]
-    struct Answer {
-        value: bool,
-    }
-    call::<Answer>(app, "requestMicrophone", json!({})).map(|a| a.value)
+    call::<Answer<bool>>(app, "requestMicrophone", json!({})).map(|a| a.value)
 }
 
 pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<()> {
@@ -94,6 +98,43 @@ pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&st
 
 pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
     call(app, "audioInputs", json!({}))
+}
+
+pub fn open_camera(app: &AppHandle, front: bool) -> ApiResult<CameraView> {
+    call(app, "openCamera", json!({ "front": front }))
+}
+
+pub fn close_camera(app: &AppHandle) -> ApiResult<()> {
+    call(app, "closeCamera", json!({}))
+}
+
+pub fn start_filming(app: &AppHandle, to: &Path) -> ApiResult<f64> {
+    CAMERA_STOPPED.store(false, Ordering::Relaxed);
+    call::<Answer<f64>>(app, "startFilming", json!({ "path": to })).map(|a| a.value)
+}
+
+pub fn stop_filming(app: &AppHandle) -> ApiResult<FilmCount> {
+    call(app, "stopFilming", json!({}))
+}
+
+pub fn camera_stopped() -> bool {
+    CAMERA_STOPPED.load(Ordering::Relaxed)
+}
+
+pub fn host_time(app: &AppHandle) -> ApiResult<f64> {
+    call::<Answer<f64>>(app, "hostTime", json!({})).map(|a| a.value)
+}
+
+pub fn film_range(app: &AppHandle, film: &Path, at: f64) -> ApiResult<FilmRange> {
+    call(app, "filmRange", json!({ "film": film, "at": at }))
+}
+
+pub fn join_video(app: &AppHandle, film: &Path, from: f64, sound: &Path, to: &Path) -> ApiResult<()> {
+    call(app, "joinVideo", json!({ "film": film, "from": from, "sound": sound, "to": to }))
+}
+
+pub fn play_video(app: &AppHandle, path: &Path) -> ApiResult<()> {
+    call(app, "playVideo", json!({ "path": path }))
 }
 
 pub fn pick_folder(app: &AppHandle) -> ApiResult<Option<PickedFolder>> {

@@ -78,6 +78,12 @@ html.phone {
   touch-action: manipulation; /* no double-tap zoom on the controls */
 }
 
+/* The phone's camera lies behind the page. */
+html.camera,
+html.camera body {
+  background: transparent;
+}
+
 /* iPhone: 1rem follows the text size chosen in the system's settings. */
 @supports (-webkit-touch-callout: none) {
   html.phone {

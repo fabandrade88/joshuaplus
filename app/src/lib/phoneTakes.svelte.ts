@@ -5,6 +5,7 @@
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { api, events, isApiError } from "./api";
 import { app } from "./app.svelte";
+import { camera } from "./camera.svelte";
 import { i18n } from "./i18n/index.svelte";
 import { inputText, microphone, microphoneProblem } from "./microphone.svelte";
 import type { LeftRecording, Listening, PhoneInput, SavedTake, SongView, TakeEntry, TakeFinished } from "./types";
@@ -37,6 +38,8 @@ class PhoneTakes {
   changing = $state(false);
   /** Saved after the app was closed in the middle of a recording. */
   recovered = $state<SavedTake[]>([]);
+  /** The take that was filmed last, until its video is made. */
+  filmed = $state<SavedTake | null>(null);
   /** Recordings that are not in a song yet. */
   unsaved = $state<LeftRecording[]>([]);
   private shiftTimer: ReturnType<typeof setTimeout> | undefined;
@@ -66,16 +69,18 @@ class PhoneTakes {
     await microphone.init();
     // The system may have reloaded this page in the middle of a recording.
     await api.stopTake().catch(() => undefined);
+    await camera.init();
     await this.refreshLeft();
   }
 
-  async start(): Promise<void> {
+  /** Records, and films too if the camera is open. */
+  async start(film = false): Promise<void> {
     if (!this.canRecord) return;
     this.notice = null;
     this.phase = "starting";
     app.songHeld = true;
     try {
-      const started = await api.startTake();
+      const started = await api.startTake(film);
       this.from = started.fromSecs;
       this.showSource(started.microphone);
       if (this.phase === "starting") this.phase = "recording";
@@ -111,6 +116,8 @@ class PhoneTakes {
 
   private onFinished(f: TakeFinished): void {
     this.release();
+    void camera.hide();
+    if (f.take?.film) this.filmed = f.take;
     if (f.song) this.showSong(f.song);
     const name = f.take?.name ?? "";
     if (f.error) this.notice = i18n.t("phone.record.unsaved");
@@ -118,6 +125,7 @@ class PhoneTakes {
     else if (f.ending === "interrupted" || f.ending === "inputChanged" || f.ending === "diskFull")
       this.notice = i18n.t(`phone.record.${f.ending}`, { name });
     else if (f.overflowed) this.notice = i18n.t("phone.record.overflow", { name });
+    else if (f.filmLost) this.notice = i18n.t("phone.record.filmLost", { name });
     else if (f.waited) this.notice = i18n.t("phone.record.waited", { name });
     else if (f.take.saturatedDb !== null) this.notice = i18n.t("phone.record.saturated", { name });
     else app.notify(i18n.t("phone.record.saved", { name }));
@@ -178,7 +186,7 @@ class PhoneTakes {
   }
 
   async remove(take: TakeEntry): Promise<void> {
-    const sure = await confirm(i18n.t("phone.takes.deleteConfirm", { name: take.name }), {
+    const sure = await confirm(i18n.t(take.filmBytes === null ? "phone.takes.deleteConfirm" : "phone.takes.deleteFilmedConfirm", { name: take.name }), {
       kind: "warning",
       okLabel: i18n.t("phone.takes.delete"),
       cancelLabel: i18n.t("common.cancel"),

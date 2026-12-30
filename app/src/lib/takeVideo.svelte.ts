@@ -1,0 +1,58 @@
+// Videos of the phone app: a take that was filmed, joined with the mix of
+// the song. The file stays in the library's Exports folder.
+import { confirm } from "@tauri-apps/plugin-dialog";
+import { api } from "./api";
+import { app } from "./app.svelte";
+import { i18n } from "./i18n/index.svelte";
+import { takes } from "./phoneTakes.svelte";
+import type { TakeEntry } from "./types";
+
+class TakeVideo {
+  /** The take whose video is being made. */
+  making = $state<string | null>(null);
+  /** The video that was made last. */
+  private made = $state<{ songId: string; path: string } | null>(null);
+
+  /** The finished video of the open song. */
+  get ready(): string | null {
+    return this.made?.songId === app.song?.project.id ? (this.made?.path ?? null) : null;
+  }
+
+  async make(take: TakeEntry): Promise<void> {
+    if (this.making || app.exportProgress !== null || !(await takes.use(take))) return;
+    const songId = app.song?.project.id;
+    if (!songId) return;
+    this.made = null;
+    takes.filmed = null;
+    this.making = take.id;
+    app.exportProgress = 0;
+    const path = await app.guard(() => api.exportTakeVideo(take.id));
+    app.exportProgress = null;
+    this.making = null;
+    if (path) this.made = { songId, path };
+  }
+
+  async watch(): Promise<void> {
+    const path = this.ready;
+    if (path) await app.guard(() => api.watchExport(path));
+  }
+
+  async share(): Promise<void> {
+    if (this.ready) await app.shareExport(this.ready);
+  }
+
+  /** Deletes the film of a take; its sound stays. */
+  async remove(take: TakeEntry): Promise<void> {
+    const sure = await confirm(i18n.t("phone.video.deleteConfirm", { name: take.name }), {
+      kind: "warning",
+      okLabel: i18n.t("phone.takes.delete"),
+      cancelLabel: i18n.t("common.cancel"),
+    });
+    if (!sure) return;
+    if (takes.filmed?.id === take.id) takes.filmed = null;
+    await app.guard(() => api.removeTakeFilm(take.id));
+    await takes.refresh();
+  }
+}
+
+export const takeVideo = new TakeVideo();

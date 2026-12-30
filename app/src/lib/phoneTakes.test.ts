@@ -23,11 +23,13 @@ vi.mock("./api", () => ({
 const { app } = await import("./app.svelte");
 const { i18n } = await import("./i18n/index.svelte");
 const { takes } = await import("./phoneTakes.svelte");
+const { camera } = await import("./camera.svelte");
+const { takeVideo } = await import("./takeVideo.svelte");
 
 function take(n: number, active: boolean): TakeEntry {
   return {
     id: `take-${n}`, name: `Take ${n}`, file: `takes/rec-${n}.wav`, offsetSecs: 10, createdUnix: n, gainDb: 0, pan: 0,
-    muted: false, solo: false, room: 0, active, shiftMs: 20, lengthSecs: 5, bytes: 1_000_000,
+    muted: false, solo: false, room: 0, active, shiftMs: 20, lengthSecs: 5, bytes: 1_000_000, filmBytes: null,
   };
 }
 
@@ -37,8 +39,8 @@ function song(heard: number[]): SongView {
 }
 
 const finished = (f: Partial<TakeFinished>) =>
-  backend.finished?.({ ending: "stopped", take: null, error: null, overflowed: false, waited: false, song: null, ...f });
-const saved = (n: number) => ({ id: `take-${n}`, name: `Take ${n}`, songId: "song-1", title: "Song", saturatedDb: null });
+  backend.finished?.({ ending: "stopped", take: null, error: null, overflowed: false, waited: false, filmLost: false, song: null, ...f });
+const saved = (n: number) => ({ id: `take-${n}`, name: `Take ${n}`, songId: "song-1", title: "Song", saturatedDb: null, film: false });
 
 const microphone = {
   inputs: [{ id: "phone", name: "iPhone", active: false }, { id: "usb", name: "AG06", active: true }],
@@ -50,6 +52,9 @@ beforeEach(async () => {
   Object.assign(backend.api, {
     startTake: vi.fn(async () => ({ fromSecs: 12, microphone })),
     closeMicrophone: vi.fn(async () => undefined),
+    closeCamera: vi.fn(async () => undefined),
+    openCamera: vi.fn(async (front: boolean) => ({ front, canFlip: true })),
+    exportTakeVideo: vi.fn(async () => "/Exports/Song.mp4"),
     stopTake: vi.fn(async () => undefined),
     listTakes: vi.fn(async () => ({ takes: [take(2, true), take(1, false)], newShiftMs: 0, input: null })),
     useTake: vi.fn(async (id: string) => song([Number(id.slice(5))])),
@@ -63,7 +68,8 @@ beforeEach(async () => {
   });
   app.song = song([]);
   app.toast = null;
-  Object.assign(takes, { phase: "idle", notice: null, list: [], recovered: [], unsaved: [] });
+  Object.assign(camera, { showing: false, view: null, problem: null });
+  Object.assign(takes, { phase: "idle", filmed: null, notice: null, list: [], recovered: [], unsaved: [] });
   app.songHeld = false;
   await takes.init();
 });
@@ -108,6 +114,51 @@ describe("recording on the phone", () => {
     await takes.start();
     finished({ waited: true, take: saved(3), song: song([3]) });
     expect(takes.notice).toBe(i18n.t("phone.record.waited", { name: "Take 3" }));
+  });
+
+  it("films with the open camera, closes it afterwards and offers the video", async () => {
+    await camera.show();
+    expect(backend.api.openCamera).toHaveBeenLastCalledWith(true);
+    await camera.flip();
+    expect([camera.view?.front, camera.showing]).toEqual([false, true]);
+    await takes.start(true);
+    expect(backend.api.startTake).toHaveBeenLastCalledWith(true);
+    finished({ take: { ...saved(3), film: true }, song: song([3]) });
+    expect([camera.showing, takes.filmed?.id]).toEqual([false, "take-3"]);
+    expect(backend.api.closeCamera).toHaveBeenCalled();
+
+    // The sound without its film is worth a word.
+    await takes.start(true);
+    finished({ take: saved(4), filmLost: true, song: song([4]) });
+    expect(takes.notice).toBe(i18n.t("phone.record.filmLost", { name: "Take 4" }));
+  });
+
+  it("makes the video of a take after putting the take into the song", async () => {
+    await takes.refresh();
+    takes.filmed = { ...saved(1), film: true };
+    const earlier = takes.list[1];
+    if (!earlier) throw new Error("no earlier take");
+    await takeVideo.make(earlier);
+    expect(backend.api.useTake).toHaveBeenCalledWith("take-1");
+    expect(backend.api.exportTakeVideo).toHaveBeenCalledWith("take-1");
+    expect([takeVideo.ready, takeVideo.making, takes.filmed, app.exportProgress]).toEqual(["/Exports/Song.mp4", null, null, null]);
+    app.song = { ...song([1]), project: { ...song([1]).project, id: "song-2" } };
+    expect(takeVideo.ready).toBeNull();
+  });
+
+  it("explains a refused camera, and closes one that opens too late", async () => {
+    backend.api.openCamera = vi.fn(async () => Promise.reject({ code: "camera_denied", message: "" }));
+    await camera.show();
+    expect([camera.view, camera.problem]).toEqual([null, i18n.t("phone.camera.denied")]);
+    let answer: (v: unknown) => void = () => undefined;
+    backend.api.openCamera = vi.fn(() => new Promise((done) => (answer = done)));
+    const opening = camera.retry();
+    await camera.hide();
+    backend.api.closeCamera?.mockClear();
+    answer({ front: true, canFlip: true });
+    await opening;
+    expect(camera.view).toBeNull();
+    expect(backend.api.closeCamera).toHaveBeenCalledTimes(1);
   });
 
   it("does not put a saved take into another song", async () => {

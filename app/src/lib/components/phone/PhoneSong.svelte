@@ -1,6 +1,7 @@
 <script lang="ts">
   import { confirm } from "@tauri-apps/plugin-dialog";
   import { app } from "../../app.svelte";
+  import { camera } from "../../camera.svelte";
   import { dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { takes } from "../../phoneTakes.svelte";
@@ -183,6 +184,9 @@
         <button class="icon record" aria-label={i18n.t("phone.record.start")} disabled={!takes.canRecord || app.exportProgress !== null} onclick={() => takes.start()}>
           <Icon name="record" size={28} fill />
         </button>
+        <button class="icon" aria-label={i18n.t("phone.camera.open")} disabled={!takes.canRecord || app.exportProgress !== null} onclick={() => camera.show()}>
+          <Icon name="video" size={26} />
+        </button>
         <span class="sub tabular end">{formatTime(project.durationSecs)}</span>
       </div>
     </footer>
@@ -351,7 +355,7 @@
   }
   .controls {
     display: grid;
-    grid-template-columns: 1fr 44px 64px 44px 1fr;
+    grid-template-columns: 1fr 44px 64px 44px 44px 1fr;
     align-items: center;
     gap: 12px;
   }

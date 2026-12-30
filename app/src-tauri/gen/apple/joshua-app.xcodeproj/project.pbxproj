@@ -246,7 +246,6 @@
 				40F3340BC5C464584F0C594D /* Sources */,
 				7BAC7352001B78C54B2153EE /* Resources */,
 				224F7264CB2E8B5185D2898E /* Frameworks */,
-				381E2FD8BFE5B6E9D3139024 /* Drop the camera text */,
 			);
 			buildRules = (
 			);
@@ -327,26 +326,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${ARCHS:?}\n";
-		};
-		381E2FD8BFE5B6E9D3139024 /* Drop the camera text */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
-			);
-			name = "Drop the camera text";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "/usr/libexec/PlistBuddy -c \"Delete :NSCameraUsageDescription\" \"${TARGET_BUILD_DIR:?}/${INFOPLIST_PATH:?}\" || true\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

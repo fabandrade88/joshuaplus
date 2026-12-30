@@ -1,2 +1,5 @@
 /* The question the iPhone asks before the first recording. */
 "NSMicrophoneUsageDescription" = "Joshua+ nimmt dein Instrument oder deine Stimme auf, während der Song läuft, und bewahrt die Aufnahme in deiner Bibliothek auf.";
+/* Before the first video, and before one is saved among the photos. */
+"NSCameraUsageDescription" = "Joshua+ filmt dich, während du mit einem Song aufnimmst, und behält das Video in deiner Bibliothek.";
+"NSPhotoLibraryAddUsageDescription" = "Joshua+ legt ein Video, das du erstellt hast, in deinen Fotos ab, wenn du es dort sichern möchtest.";

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ApiError,
+  CameraView,
   DrumHit,
   DrumPad,
   DesktopEntryStatus,
@@ -122,7 +123,12 @@ export const api = {
   closeMicrophone: () => invoke<void>("close_microphone"),
   chooseInput: (id: string) => invoke<Listening>("choose_input", { id }),
   chooseChannels: (firstChannel: number, stereo: boolean) => invoke<Listening>("choose_channels", { firstChannel, stereo }),
-  startTake: () => invoke<TakeStarted>("start_take"),
+  openCamera: (front: boolean) => invoke<CameraView>("open_camera", { front }),
+  closeCamera: () => invoke<void>("close_camera"),
+  exportTakeVideo: (id: string) => invoke<string>("export_take_video", { id }),
+  watchExport: (path: string) => invoke<void>("watch_export", { path }),
+  removeTakeFilm: (id: string) => invoke<TakeList>("remove_take_film", { id }),
+  startTake: (film: boolean) => invoke<TakeStarted>("start_take", { film }),
   stopTake: () => invoke<void>("stop_take"),
   listTakes: () => invoke<TakeList>("list_takes"),
   useTake: (id: string) => invoke<SongView>("use_take", { id }),

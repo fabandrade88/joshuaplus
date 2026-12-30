@@ -2,6 +2,7 @@
 //   &takes=1|4 opens a song with that many takes (none without it);
 //   &mic=denied|phone|none refuses the microphone, offers a telephone-quality one or
 //   finds none; &mic=usb connects an interface with four channels;
+//   &film=1 gives take 4 a video; &camera=denied refuses the camera;
 //   &count=1 keeps the count-in running; &ending=interrupted|saturated|waited|full ends a
 //   recording that way; &left=1 shows recordings left by a closed app
 import { emit } from "@tauri-apps/api/event";
@@ -15,6 +16,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     id: `take-${n}`, name, file: `takes/rec-${n}.wav`, offsetSecs, createdUnix: NOW - daysAgo * DAY,
     gainDb: 0, pan: 0, muted: false, solo: false, room: 0, tone: 0, body: 0,
     active: false, shiftMs: 0, lengthSecs, bytes: Math.round(lengthSecs * 288_000),
+    filmBytes: params.get("film") === "1" && n === 4 ? Math.round(lengthSecs * 1_000_000) : null,
   });
   let takes = [
     entry(4, "Take 4", 0, 0, 214),
@@ -27,11 +29,12 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   let left: LeftRecordings = { recovered: [], unsaved: [] };
   if (params.get("left") === "1") {
     left = {
-      recovered: [{ id: "take-1", name: "Take 1", songId: project.id, title: project.title, saturatedDb: null }],
+      recovered: [{ id: "take-1", name: "Take 1", songId: project.id, title: project.title, saturatedDb: null, film: false }],
       unsaved: [{ id: "0123456789abcdef", songId: "wonderwall-2", title: "Wonderwall", createdUnix: NOW - DAY, lengthSecs: 97, bytes: 28_000_000 }],
     };
   }
   let recordingSince: number | null = null;
+  let filming = false;
   const mic = params.get("mic");
   const connected = [
     ...(mic === "usb" ? [{ id: "usb", name: "AG06MK2", channels: 4 }] : []),
@@ -52,7 +55,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   }
 
   const view = () => {
-    const heard = takes.filter((t) => t.active).map(({ active: _a, shiftMs: _s, lengthSecs: _l, bytes: _b, ...take }) => take);
+    const heard = takes.filter((t) => t.active).map(({ active: _a, shiftMs: _s, lengthSecs: _l, bytes: _b, filmBytes: _f, ...take }) => take);
     project.takes = heard;
     return { project: structuredClone(project), peaks: [], audioReady: true, cover: null };
   };
@@ -63,20 +66,20 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     const ending = params.get("ending");
     if (ending === "full") {
       left.unsaved = [{ id: "fedcba9876543210", songId: project.id, title: project.title, createdUnix: NOW, lengthSecs: 214, bytes: 62_000_000 }];
-      void emit("take-finished", { ending: "stopped", take: null, error: { code: "io", message: "" }, overflowed: false, waited: false, song: view() });
+      void emit("take-finished", { ending: "stopped", take: null, error: { code: "io", message: "" }, overflowed: false, waited: false, filmLost: false, song: view() });
       return;
     }
     const n = takes.length + 1;
-    takes = [entry(n, `Take ${n}`, 0, 0, 96), ...takes];
+    takes = [{ ...entry(n, `Take ${n}`, 0, 0, 96), filmBytes: filming ? 96_000_000 : null }, ...takes];
     activate(`take-${n}`);
-    const take = { id: `take-${n}`, name: `Take ${n}`, songId: project.id, title: project.title, saturatedDb: ending === "saturated" ? -9.5 : null };
-    void emit("take-finished", { ending: ending === "interrupted" ? ending : "stopped", take, error: null, overflowed: false, waited: ending === "waited", song: view() });
+    const take = { id: `take-${n}`, name: `Take ${n}`, songId: project.id, title: project.title, saturatedDb: ending === "saturated" ? -9.5 : null, film: filming };
+    void emit("take-finished", { ending: ending === "interrupted" ? ending : "stopped", take, error: null, overflowed: false, waited: ending === "waited", filmLost: false, song: view() });
   }
 
   view();
   return {
     /** Answers a command, or returns `undefined` if it is not one of these. */
-    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean }): unknown {
+    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean; film: boolean; front: boolean }): unknown {
       switch (cmd) {
         case "open_microphone":
           return listen();
@@ -91,10 +94,32 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
         case "choose_channels":
           input = { ...input, firstChannel: args.firstChannel, stereo: args.stereo };
           return listen();
+        case "open_camera":
+          if (params.get("camera") === "denied") throw { code: "camera_denied", message: "" };
+          // Something bright and something dark where the picture would be.
+          document.documentElement.style.backgroundImage = args.front ? "linear-gradient(160deg,#e8d9c0,#8a6f52 45%,#1d2733)" : "linear-gradient(200deg,#9fc3d9,#4d6b57 55%,#20180f)";
+          return { front: args.front, canFlip: true };
+        case "close_camera":
+          document.documentElement.style.backgroundImage = "";
+          return null;
+        case "watch_export":
+          return null;
+        case "remove_take_film":
+          takes = takes.map((t) => (t.id === args.id ? { ...t, filmBytes: null } : t));
+          return { takes: structuredClone(takes), newShiftMs, input };
+        case "export_take_video":
+          return (async () => {
+            for (let p = 0.02; p <= 1; p += 0.02) {
+              void emit("export-progress", p);
+              await new Promise((r) => setTimeout(r, params.get("slow") === "1" ? 1000 : 20));
+            }
+            return `/Users/musician/Music/Joshua+/Exports/${project.title} take-4.mp4`;
+          })();
         case "start_take": {
           const microphone = listen();
           clearInterval(levels);
           recordingSince = performance.now();
+          filming = args.film;
           return { fromSecs: 0, microphone };
         }
         case "stop_take":
@@ -124,7 +149,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
         }
         case "save_left_recording":
           left.unsaved = [];
-          return { id: "take-9", name: "Take 9", songId: "wonderwall-2", title: "Wonderwall", saturatedDb: null };
+          return { id: "take-9", name: "Take 9", songId: "wonderwall-2", title: "Wonderwall", saturatedDb: null, film: false };
         case "discard_recording":
           left.unsaved = [];
           return null;

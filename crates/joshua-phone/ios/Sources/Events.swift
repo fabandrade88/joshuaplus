@@ -8,6 +8,8 @@ enum Event {
   case seek(Double)
   /// The app went to the background, or came back.
   case visible(Bool)
+  /// Filming ended without anybody asking.
+  case cameraStopped
 
   var message: JsonObject {
     switch self {
@@ -18,6 +20,7 @@ enum Event {
     case .previous: return ["command": "previous"]
     case .seek(let seconds): return ["command": "seek", "seconds": seconds]
     case .visible(let visible): return ["visible": visible]
+    case .cameraStopped: return ["camera": "stopped"]
     }
   }
 }

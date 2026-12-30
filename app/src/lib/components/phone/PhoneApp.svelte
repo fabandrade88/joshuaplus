@@ -4,11 +4,13 @@
   import { onMount } from "svelte";
   import { api } from "../../api";
   import { app } from "../../app.svelte";
+  import { camera } from "../../camera.svelte";
   import { catalog } from "../../catalog.svelte";
   import { microphone } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
   import PhoneAbout from "./PhoneAbout.svelte";
+  import PhoneCamera from "./PhoneCamera.svelte";
   import PhoneInput from "./PhoneInput.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
   import PhoneSong from "./PhoneSong.svelte";
@@ -51,13 +53,16 @@
         app.exportProgress !== null ||
         app.transport.playing ||
         app.transport.countingIn ||
-        app.songHeld,
+        app.songHeld ||
+        camera.showing,
     );
   });
 </script>
 
-<main>
-  {#if microphone.choosing}
+<main class:wide={camera.showing}>
+  {#if camera.showing}
+    <PhoneCamera />
+  {:else if microphone.choosing}
     <PhoneInput />
   {:else if app.view.kind === "song" && app.song}
     <PhoneSong />
@@ -77,5 +82,8 @@
     display: flex;
     flex-direction: column;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  main.wide {
+    max-width: none;
   }
 </style>

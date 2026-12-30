@@ -24,6 +24,7 @@ use crate::error::{CoreError, RejectReason, Result};
 use crate::project::{SongProject, TakeSettings};
 use crate::recording::AlignedTake;
 use crate::security::{Limits, atomic_write, open_regular, random_suffix, resolve_within, sanitize_title};
+use crate::take_video::{self, Film};
 use crate::wav::{wav_length, write_stereo_wav};
 use crate::workspace::{TAKES_DIR, Workspace, real_dir};
 
@@ -97,6 +98,8 @@ pub struct TakeEntry {
     pub shift_ms: f32,
     pub length_secs: f64,
     pub bytes: u64,
+    /// Size of the film that was made with it.
+    pub film_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -261,12 +264,14 @@ impl<'a> TakeHistory<'a> {
             .iter()
             .map(|t| {
                 let path = self.song_dir.join(&t.settings.file);
+                let film = parse_recorded(&t.settings.file).and_then(|f| take_video::find(&self.song_dir, f.recording));
                 TakeEntry {
                     settings: t.settings.clone(),
                     active: t.active,
                     shift_ms: t.shift_ms,
                     length_secs: wav_length(&path).map_or(0.0, |(rate, n)| f64::from(n) / f64::from(rate.max(1))),
                     bytes: std::fs::symlink_metadata(&path).map_or(0, |m| m.len()),
+                    film_bytes: film.map(|f| std::fs::symlink_metadata(f.path).map_or(0, |m| m.len())),
                 }
             })
             .collect();
@@ -392,7 +397,30 @@ impl<'a> TakeHistory<'a> {
         self.save()
     }
 
-    /// Deletes a take and its file. This is the only thing that does. The
+    /// The film that was made with a take, moved in time as the take is.
+    ///
+    /// # Errors
+    /// Unknown take, or one without a film.
+    pub fn film(&self, id: &str) -> Result<Film> {
+        let take = &self.takes[self.index(id)?];
+        let recorded = parse_recorded(&take.settings.file).ok_or(CoreError::NotFound)?;
+        let mut film = take_video::find(&self.song_dir, recorded.recording).ok_or(CoreError::NotFound)?;
+        let shift = f64::from(take.shift_ms) / 1_000.0;
+        film.timing.song_at_start -= shift;
+        film.timing.song_from -= shift;
+        Ok(film)
+    }
+
+    /// Deletes the film of a take, and only that.
+    ///
+    /// # Errors
+    /// Unknown take or I/O errors.
+    pub fn delete_film(&self, id: &str) -> Result<()> {
+        let file = &self.takes[self.index(id)?].settings.file;
+        parse_recorded(file).map_or(Ok(()), |f| take_video::delete(&self.song_dir, f.recording))
+    }
+
+    /// Deletes a take with its files. This is the only thing that does. The
     /// others stay as they are: if it was the one heard, none is.
     ///
     /// # Errors
@@ -400,8 +428,11 @@ impl<'a> TakeHistory<'a> {
     pub fn delete(&mut self, id: &str) -> Result<()> {
         let i = self.index(id)?;
         let path = resolve_within(&self.song_dir, &self.takes[i].settings.file)?;
-        self.takes.remove(i);
+        let take = self.takes.remove(i);
         self.save()?;
+        if let Some(recorded) = parse_recorded(&take.settings.file) {
+            take_video::delete(&self.song_dir, recorded.recording)?;
+        }
         match std::fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),

@@ -394,6 +394,16 @@ pub fn ensure_inside(root: &Path, candidate: &Path) -> Result<()> {
     }
 }
 
+/// Reads a small file, and refuses one with more than `max` bytes.
+///
+/// # Errors
+/// A missing, special or oversized file.
+pub(crate) fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_regular(path)?.take(max + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max { Err(RejectReason::TooLarge.into()) } else { Ok(bytes) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

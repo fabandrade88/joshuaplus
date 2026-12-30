@@ -1,5 +1,6 @@
 //! What the phone app asks the operating system for: the controls on the lock
-//! screen, the share sheet, the microphone, and folders of other apps.
+//! screen, the share sheet, the microphone, the camera, and folders of other
+//! apps.
 //!
 //! On an iPhone these calls go to Swift (`crates/joshua-phone`). Anywhere else
 //! a stand-in answers, so that the phone app can be tried in a window on a
@@ -78,6 +79,16 @@ enum Event {
     Visibility {
         visible: bool,
     },
+    Camera {
+        camera: CameraEvent,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum CameraEvent {
+    /// A film ended without being asked to.
+    Stopped,
 }
 
 /// A folder of another app that the user let Joshua+ read.
@@ -107,7 +118,9 @@ fn unavailable() -> ApiError {
 
 /// The codes Swift may answer with.
 fn known_code(code: Option<&str>) -> &'static str {
-    const CODES: [&str; 7] = [
+    const CODES: [&str; 9] = [
+        "camera_denied",
+        "no_camera",
         "folder_denied",
         "folder_offline",
         "file_gone",
@@ -224,6 +237,85 @@ pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&st
     Ok(())
 }
 
+// ── Filming ─────────────────────────────────────────────────────────────────
+
+/// The camera that is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraView {
+    /// It looks at the user.
+    pub front: bool,
+    /// There is another one, on the other side.
+    pub can_flip: bool,
+}
+
+/// A part of a film, in seconds from its first picture.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct FilmRange {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// How many pictures a film has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilmCount {
+    pub pictures: u32,
+    /// The phone could not keep up with them.
+    pub left_out: u32,
+}
+
+/// Shows what a camera sees behind the interface, instead of the one that is
+/// open. Asks the user the first time (`camera_denied`).
+pub fn open_camera(app: &AppHandle, front: bool) -> ApiResult<CameraView> {
+    system::open_camera(app, front)
+}
+
+pub fn close_camera(app: &AppHandle) -> ApiResult<()> {
+    system::close_camera(app)
+}
+
+/// Films what the open camera sees, without sound, into a new file. Returns
+/// when the first picture was taken, on the clock of [`host_time`].
+pub fn start_filming(app: &AppHandle, to: &Path) -> ApiResult<f64> {
+    system::start_filming(app, to)
+}
+
+/// Ends the film. After an error the file holds nothing that can be used.
+pub fn stop_filming(app: &AppHandle) -> ApiResult<FilmCount> {
+    system::stop_filming(app)
+}
+
+/// Whether the last film has ended by itself, for example because of a call.
+/// What was filmed until then stays: [`stop_filming`] completes it.
+pub fn camera_stopped() -> bool {
+    system::camera_stopped()
+}
+
+/// Now, in seconds, on the clock that says when a picture was taken.
+pub fn host_time(app: &AppHandle) -> ApiResult<f64> {
+    system::host_time(app)
+}
+
+/// The part of a film from the last moment before `at` where a video can
+/// begin.
+pub fn film_range(app: &AppHandle, film: &Path, at: f64) -> ApiResult<FilmRange> {
+    let range = system::film_range(app, film, at)?;
+    let sane = range.from >= 0.0 && range.to > range.from && range.to.is_finite();
+    if sane { Ok(range) } else { Err(ApiError::new("io", "an empty film")) }
+}
+
+/// Makes an MP4 file of a film from `from` seconds on, which has to come from
+/// [`film_range`], and a WAV file that starts there.
+pub fn join_video(app: &AppHandle, film: &Path, from: f64, sound: &Path, to: &Path) -> ApiResult<()> {
+    system::join_video(app, film, from, sound, to)
+}
+
+/// Shows a video in the system's player.
+pub fn play_video(app: &AppHandle, path: &Path) -> ApiResult<()> {
+    system::play_video(app, path)
+}
+
 // ── Folders of other apps ───────────────────────────────────────────────────
 
 /// Lets the user choose a folder. `None` if they gave up.
@@ -286,6 +378,7 @@ mod tests {
         assert_eq!(event(r#"{"command":"previous"}"#), Event::Remote(RemoteCommand::Previous));
         assert_eq!(event(r#"{"command":"seek","seconds":12.5}"#), Event::Remote(RemoteCommand::Seek(12.5)));
         assert_eq!(event(r#"{"visible":false}"#), Event::Visibility { visible: false });
+        assert_eq!(event(r#"{"camera":"stopped"}"#), Event::Camera { camera: CameraEvent::Stopped });
         assert!(serde_json::from_str::<Event>(r#"{"command":"explode"}"#).is_err());
     }
 

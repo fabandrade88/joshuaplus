@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod backfill;
+mod camera;
 mod catalog;
 mod commands;
 mod desktop_entry;
@@ -116,6 +117,11 @@ pub fn run() {
             catalog::remove_catalog_folder,
             catalog::import_catalog_song,
             phone_player::set_play_queue,
+            camera::open_camera,
+            camera::close_camera,
+            camera::export_take_video,
+            camera::watch_export,
+            camera::remove_take_film,
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::choose_input,

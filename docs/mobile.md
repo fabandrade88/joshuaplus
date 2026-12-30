@@ -42,7 +42,7 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - *Broken files:* a damaged block is silent. A file that ends early or cannot be read is silent from there on, and the log says so once.
   - *Exports* use the same reader and wait for it. They give the same samples as from memory.
   - Measured on an M4 Pro with six instruments of a 4:10 song, 44.1 kHz FLAC played at 48 kHz: 17 MB of memory (730 MB decoded), under 5 ms to open it, 1–3 % of one core while playing, 6 ms from a seek to the sound (10 ms at worst, also with every core busy), no underruns. The mastered export took 6.4 s. Not measured on a phone yet.
-- **Left out for now:** MIDI, several inputs at once, video, lyrics, cloud separation, update check.
+- **Left out for now:** MIDI, several inputs at once, the video studio (texts, picture formats, cuts), lyrics, cloud separation, update check.
 
 ## Recording on a phone
 
@@ -59,6 +59,20 @@ The musician plays along and records with one input: the phone's microphone, a h
 - **Speaker.** Without headphones the microphone also records the song. The screen says so before the first take, and nothing is done to the sound.
 
 To measure on a real phone, since nothing here can: how late a take is with the built-in speaker and microphone, with a wired headset and with Bluetooth (record the metronome from the speaker, or tap along; compare with the click in the take); the rate each headset gives; that an interface shows all its channels, and where the song is heard when the phone's own microphone is chosen with an interface connected; how long the microphone takes to open; and that a call, the lock screen, unplugging the headphones, and closing the app from the app switcher each leave a take.
+
+## Filming on a phone
+
+The camera screen records a take like any other and films meanwhile (`app/src-tauri/src/camera.rs`, `Camera.swift`). The camera delivers only pictures; the sound is the take's, from the input the user chose. Front and rear camera change with a button before the recording, the front one first.
+
+- **The picture** lies behind the web view, which is transparent on that screen. It shows everything that is filmed, mirrored for the front camera; the film is not mirrored. The film is upright as the phone is held, also with the rotation of the screen locked, and keeps its shape until it ends.
+- **The film** is HEVC, 1080p with 30 pictures a second, about 60 MB per minute, without sound (`VideoFile.swift`). It is written to the recording's folder in pieces of a second, so a closed app loses at most the last one, and moves to the song's `video` folder with the take (`joshua_core::take_video`). Deleting the take deletes it; it can also be deleted alone.
+- **Timing.** Pictures carry the time of the phone's clock. While the song plays, that clock is compared 20 times a second with the song time that is heard (playhead minus output latency, as for the take), and the middle of all comparisons says where film and song meet. When the user moves the take, the film moves with it.
+- **The end.** The camera is gone when the app leaves the screen or a call comes in: then the recording ends too, and what there is is saved.
+- **The video to share** is made afterwards, as often as the user likes: the pictures as they were filmed and the mix as it is then, mastered and without the click, as MP4 with AAC in the Exports folder. It starts at the last key frame before the song, at most half a second earlier, because some apps ignore a cut between key frames and would play the sound out of time.
+
+Measured on a Mac with synthetic pictures and sound: 360 of 360 pictures written, sound and picture of the finished video within 0.02 ms, 11 of 12 seconds readable after a kill. Measured in the Simulator with the whole app, a stand-in camera that paints the time into its pictures and a song of clicks: picture and sound within 1 ms over 11 seconds, also after the take was moved by 100 ms. The Simulator left out 49 of 422 pictures; the log says after every film how many were left out (`filmed … pictures, … left out`).
+
+To check on a real phone: that hardly any picture is left out, that the hands match the sound (built-in speaker, wired headset, USB interface), both cameras upright in every position of the phone, a take of several minutes (heat, dropped pictures), and "Save Video" in the share sheet.
 
 ## What the system does for the app
 
@@ -121,8 +135,8 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | Guideline 5.1.1 (iii) | Ask only for the data the task needs, with the system's picker | Songs and folders come from the system's picker; the app reads the chosen folder and no other |
 | Guideline 5.1.2 | Permission before sharing data with third parties, AI included | Nothing is shared |
 | Guideline 2.5.4 | Background modes only for their purpose | `audio`, for playing, and for a take recorded with it: the output and the session close when nothing is heard. Check on a device that a paused app is suspended. Separation waits while the app is out of sight; to go on: `BGContinuedProcessingTask` (iOS 26), never a silent audio stream |
-| Guideline 2.5.14 | Consent and a visible sign while recording | Done: the system asks at the first recording; a red bar with the time and the level stays on the screen until the microphone is closed |
-| Guideline 5.1.1 (ii) | Purpose strings match what the app does | The phone app has its own microphone text, in three languages (`Info.ios.plist`, `ios/*.lproj`); the camera text of the desktop app is removed by the build |
+| Guideline 2.5.14 | Consent and a visible sign while recording | Done: the system asks at the first recording and at the first video; a red bar with the time and the level stays on the screen until microphone and camera are closed |
+| Guideline 5.1.1 (ii) | Purpose strings match what the app does | The phone app has its own texts for the microphone, the camera and adding to Photos ("Save Video" in the share sheet), in three languages (`Info.ios.plist`, `ios/*.lproj`) |
 | Guideline 3.1.1 | No license keys to unlock features | Cloud separation (own key) is not in the phone app |
 | Guidelines 5.2.2, 5.2.3 | Authorisation for third-party services; no media downloads | Lyrics are not in the phone app; only the user's own files |
 | Guideline 2.3.10 | No mention of other mobile platforms | Keep phone texts neutral |

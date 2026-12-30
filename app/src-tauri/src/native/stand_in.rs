@@ -14,8 +14,8 @@ use joshua_engine::input::{InputDeviceInfo, list_input_devices};
 use tauri::AppHandle;
 
 use super::{
-    AudioInput, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, RemoteCommand, max_bytes,
-    unavailable,
+    AudioInput, CameraView, FilmCount, FilmRange, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying,
+    PickedFolder, RemoteCommand, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::lock;
@@ -64,6 +64,44 @@ static INPUT: Mutex<Option<String>> = Mutex::new(None);
 pub fn set_recording_session(_app: &AppHandle, _recording: bool, input: Option<&str>) -> ApiResult<()> {
     *lock(&INPUT) = input.map(str::to_owned);
     Ok(())
+}
+
+// A computer films in the desktop app.
+
+pub fn open_camera(_app: &AppHandle, _front: bool) -> ApiResult<CameraView> {
+    Err(ApiError::new("no_camera", "no camera on this system"))
+}
+
+pub fn close_camera(_app: &AppHandle) -> ApiResult<()> {
+    Ok(())
+}
+
+pub fn start_filming(_app: &AppHandle, _to: &Path) -> ApiResult<f64> {
+    Err(unavailable())
+}
+
+pub fn stop_filming(_app: &AppHandle) -> ApiResult<FilmCount> {
+    Err(unavailable())
+}
+
+pub fn camera_stopped() -> bool {
+    false
+}
+
+pub fn host_time(_app: &AppHandle) -> ApiResult<f64> {
+    Err(unavailable())
+}
+
+pub fn film_range(_app: &AppHandle, _film: &Path, _at: f64) -> ApiResult<FilmRange> {
+    Err(unavailable())
+}
+
+pub fn join_video(_app: &AppHandle, _film: &Path, _from: f64, _sound: &Path, _to: &Path) -> ApiResult<()> {
+    Err(unavailable())
+}
+
+pub fn play_video(_app: &AppHandle, _path: &Path) -> ApiResult<()> {
+    Err(unavailable())
 }
 
 pub fn audio_inputs(_app: &AppHandle) -> ApiResult<Vec<AudioInput>> {

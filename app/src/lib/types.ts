@@ -146,6 +146,8 @@ export interface TakeEntry extends TakeSettings {
   shiftMs: number;
   lengthSecs: number;
   bytes: number;
+  /** Size of the film that was made with it. */
+  filmBytes: number | null;
 }
 
 export interface TakeList {
@@ -197,6 +199,14 @@ export interface SavedTake {
   /** Of the song. */
   title: string;
   saturatedDb: number | null;
+  /** It was filmed. */
+  film: boolean;
+}
+
+/** The phone's camera that is open. */
+export interface CameraView {
+  front: boolean;
+  canFlip: boolean;
 }
 
 /** A phone recording is over, whoever ended it. */
@@ -208,6 +218,8 @@ export interface TakeFinished {
   overflowed: boolean;
   /** The song stopped for a moment while recording: a part is out of time. */
   waited: boolean;
+  /** It was filmed, and the film could not be kept. */
+  filmLost: boolean;
   song: SongView | null;
 }
 

@@ -23,7 +23,7 @@ The phone app can list the songs of a folder that you choose, for example in iCl
 
 The desktop app uses the camera and your audio inputs only when you add an input, record or film. The recordings are saved in your library and are not sent anywhere.
 
-The phone app does not use the camera. It uses the microphone only while you record yourself with a song: it asks the first time you press record, the screen shows that it is recording, and the microphone is closed when the recording ends. Recordings stay in the song on your device until you delete them, and are not sent anywhere. If the app is closed in the middle of a recording, what was recorded until then is kept on the device and saved in the song the next time you open the app. You can take the permission back in the settings of your phone; everything else keeps working.
+The phone app uses the microphone only while you record yourself with a song, or try out an input before that. It uses the camera only while the camera screen is open, and films only while you record there. It asks the first time you use each of them, the screen shows that it is recording, and both are closed afterwards. Recordings and videos stay in the song on your device until you delete them, and are not sent anywhere. If the app is closed in the middle of a recording, what was recorded until then is kept on the device and saved in the song the next time you open the app. If you save a video to your photos, Joshua+ adds it there and cannot see the other photos. You can take each permission back in the settings of your phone; everything else keeps working.
 
 ## Backups
 

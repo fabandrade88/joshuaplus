@@ -13,12 +13,14 @@ use std::time::{Duration, Instant};
 
 use joshua_core::capture::{Capture, unfinished};
 use joshua_core::recording::Marker;
+use joshua_core::take_video;
 use joshua_core::takes::{TakeEntry, TakeHistory};
 use joshua_core::workspace::Workspace;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::commands::SongView;
+use crate::camera;
+use crate::commands::{SongView, start_playback};
 use crate::error::{ApiError, ApiResult};
 use crate::microphone::{self, Listening, Place, STARTING};
 use crate::native;
@@ -62,6 +64,8 @@ pub struct SavedTake {
     /// The microphone was overdriven: the level (dBFS) its loudest sounds
     /// were squashed at. The take is saved as it arrived.
     pub saturated_db: Option<f32>,
+    /// It was filmed.
+    pub film: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -101,6 +105,8 @@ struct TakeFinished {
     /// The song stopped for a moment because the disk was late, and the
     /// musician played on: a part of the take is out of time.
     waited: bool,
+    /// It was filmed, and the film could not be kept.
+    film_lost: bool,
     /// The song with the new take, open again.
     song: Option<SongView>,
 }
@@ -120,10 +126,11 @@ pub async fn blocking<T: Send + 'static>(
 // ── Recording ───────────────────────────────────────────────────────────────
 
 /// Records the microphone while the song plays from where it is (with the
-/// count-in). Asks for the microphone the first time.
+/// count-in), and films with the open camera if `film` is set. Asks for the
+/// microphone the first time.
 #[tauri::command]
-pub async fn start_take(app: AppHandle) -> ApiResult<TakeStarted> {
-    blocking(app, |app, state| {
+pub async fn start_take(app: AppHandle, film: bool) -> ApiResult<TakeStarted> {
+    blocking(app, move |app, state| {
         let _busy = lock(&state.takes.busy);
         refuse_while_recording(state)?;
         let place = Place::of(state)?;
@@ -132,7 +139,7 @@ pub async fn start_take(app: AppHandle) -> ApiResult<TakeStarted> {
         }
         let microphone = microphone::open(app, state, &place)?;
         state.takes.waits.store(waits(state), Ordering::Relaxed);
-        recorder::start(state, false).inspect_err(|_| {
+        begin(app, state, film.then_some(place.secs)).inspect_err(|_| {
             microphone::close(app, state);
             if let Err(e) = place.reopen(app, state) {
                 log::warn!("could not open the song again: {e}");
@@ -144,6 +151,23 @@ pub async fn start_take(app: AppHandle) -> ApiResult<TakeStarted> {
         Ok(TakeStarted { from_secs: place.secs, microphone })
     })
     .await
+}
+
+/// Records, and films from song time `film_from` on. The song starts last:
+/// the camera takes a moment.
+fn begin(app: &AppHandle, state: &AppState, film_from: Option<f64>) -> ApiResult<()> {
+    let begun = recorder::arm(state, false).and_then(|_| {
+        film_from.map_or(Ok(()), |from| camera::start(app, state, from))?;
+        start_playback(state)
+    });
+    if begun.is_err()
+        && let Some(ended) = recorder::active_capture(state).and_then(|id| recorder::stop_capture(state, &id))
+    {
+        // Nothing was played yet, so there is nothing to keep.
+        camera::stop(app, state);
+        ended.capture.delete()?;
+    }
+    begun
 }
 
 /// Stops the recording and saves the take. The result comes with
@@ -175,6 +199,7 @@ fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     let Some(ended) = recorder::stop_capture(state, capture) else { return };
     // The phone may be locked, and nothing plays any more.
     let _awake = native::stay_awake(app);
+    let filmed = camera::stop(app, state);
     let waited = waits(state) > state.takes.waits.load(Ordering::Relaxed);
     let rate = lock(&state.current).as_ref().map_or(1, |s| s.session_rate.max(1));
     let place = Place { song_id: ended.song_id, secs: ended.start_pos as f64 / f64::from(rate), playing: false };
@@ -185,7 +210,8 @@ fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     microphone::close(app, state);
     let song = place.reopen(app, state).inspect_err(|e| log::warn!("could not open the song again: {e}")).ok();
     let (take, error) = saved.map_or_else(|e| (None, Some(e)), |take| (take, None));
-    let finished = TakeFinished { ending, take, error, overflowed: ended.overflowed, waited, song };
+    let film_lost = filmed && take.as_ref().is_some_and(|t| !t.film);
+    let finished = TakeFinished { ending, take, error, overflowed: ended.overflowed, waited, film_lost, song };
     let _ = app.emit("take-finished", finished);
 }
 
@@ -211,11 +237,12 @@ fn save(state: &AppState, capture: Capture) -> ApiResult<Option<SavedTake>> {
     // sound, so it can be changed later.
     let shift_ms = lock(&state.settings).record_offset_ms;
     let take = edit(state, &info.song_id, |takes| takes.add(capture.id(), info.created_unix, &done.take, shift_ms))?;
+    let film = take_video::keep(&ws, &info.song_id, &capture)?;
     if let Err(e) = capture.delete() {
         log::warn!("could not remove a saved recording: {e}");
     }
     let saturated_db = done.saturated.map(|s| s.ceiling_db());
-    Ok(Some(SavedTake { id: take.id, name: take.name, song_id: info.song_id, title: song.title, saturated_db }))
+    Ok(Some(SavedTake { id: take.id, name: take.name, song_id: info.song_id, title: song.title, saturated_db, film }))
 }
 
 /// The recording ended during the count-in.
@@ -256,6 +283,7 @@ struct Seen {
     /// Where the song is; `None` during the count-in.
     position: Option<i64>,
     recording: recorder::Progress,
+    camera_stopped: bool,
 }
 
 impl Seen {
@@ -266,6 +294,7 @@ impl Seen {
             playing: shared.as_ref().is_some_and(|s| s.is_playing()),
             position: shared.filter(|s| !s.counting_in()).map(|s| s.position()),
             recording,
+            camera_stopped: camera::has_stopped(state),
         })
     }
 }
@@ -294,7 +323,7 @@ impl Watch {
             Some(Ending::DiskFull)
         } else if !seen.playing {
             Some(Ending::SongEnded)
-        } else if slept || now.saturating_sub(self.heard.1.min(self.moved.1)) > STALLED {
+        } else if slept || seen.camera_stopped || now.saturating_sub(self.heard.1.min(self.moved.1)) > STALLED {
             Some(Ending::Interrupted)
         } else if seen.recording.device_changed && now > STARTING {
             Some(Ending::InputChanged)
@@ -479,11 +508,16 @@ pub struct TakeList {
 pub async fn list_takes(app: AppHandle) -> ApiResult<TakeList> {
     blocking(app, |_, state| {
         let _busy = lock(&state.takes.busy);
-        let takes = TakeHistory::open(&state.workspace()?, &Place::of(state)?.song_id)?.entries();
-        let settings = lock(&state.settings);
-        Ok(TakeList { takes, new_shift_ms: settings.record_offset_ms, input: settings.phone_inputs.first().cloned() })
+        take_list(state)
     })
     .await
+}
+
+/// The takes of the open song.
+pub fn take_list(state: &AppState) -> ApiResult<TakeList> {
+    let takes = TakeHistory::open(&state.workspace()?, &Place::of(state)?.song_id)?.entries();
+    let settings = lock(&state.settings);
+    Ok(TakeList { takes, new_shift_ms: settings.record_offset_ms, input: settings.phone_inputs.first().cloned() })
 }
 
 /// Makes a take the one that is heard with the song.
@@ -763,6 +797,20 @@ mod tests {
     }
 
     #[test]
+    fn a_film_left_by_a_closed_app_is_saved_with_its_take() {
+        let (_dir, state, ws, song) = phone();
+        let (filmed, _) = recording(&ws, &song, 60, 1);
+        std::fs::write(filmed.film_path(), b"pictures").unwrap();
+        let timing = take_video::FilmTiming { song_at_start: -1.5, song_from: 0.0 };
+        filmed.set_film_timing(timing).unwrap();
+        save_left(&state, unfinished(&ws));
+        let saved = std::mem::take(&mut *lock(&state.takes.recovered));
+        assert!(saved.len() == 1 && saved[0].film && unfinished(&ws).is_empty());
+        let film = TakeHistory::open(&ws, &song).unwrap().film(&saved[0].id).unwrap();
+        assert_eq!((std::fs::read(film.path).unwrap(), film.timing), (b"pictures".to_vec(), timing));
+    }
+
+    #[test]
     fn deleting_a_song_takes_its_unsaved_recordings_along_but_not_while_busy() {
         let (_dir, state, ws, song) = phone();
         recording(&ws, &song, 60, 1);
@@ -778,7 +826,7 @@ mod tests {
 
     fn seen(frames: u64, position: Option<i64>) -> Seen {
         let recording = recorder::Progress { frames, writer_gone: false, device_changed: false };
-        Seen { playing: true, position, recording }
+        Seen { playing: true, position, recording, camera_stopped: false }
     }
 
     /// Looks every 250 ms; returns how a recording ends and when.
@@ -815,6 +863,10 @@ mod tests {
         assert_eq!(watch((0..4).map(|i| with(i, false, true)).chain((4..50).map(running))), None);
         assert_eq!(watch((0..50).map(|i| with(i, false, i == 20))), Some((Ending::InputChanged, 5_000)));
         assert_eq!(watch((0..50).map(|i| with(i, i == 8, false))), Some((Ending::DiskFull, 2_000)));
+
+        // Without a picture the video is over, and so is its take.
+        let camera = (0..50).map(|i| Seen { camera_stopped: i == 6, ..running(i) });
+        assert_eq!(watch(camera), Some((Ending::Interrupted, 1_500)));
 
         // The whole app was stopped in the background.
         let mut watch = Watch::default();

@@ -144,6 +144,14 @@ fn drain(
 /// A video recording may run without armed inputs (camera + song only).
 /// Returns where the music starts after the count-in (frames, session rate).
 pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
+    let start_pos = arm(state, allow_no_inputs)?;
+    crate::commands::start_playback(state)?;
+    Ok(start_pos)
+}
+
+/// The first half of [`start`]: the inputs are being recorded, and the song
+/// does not play yet.
+pub fn arm(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     let ws = state.workspace()?;
     let shared = state.shared()?;
     let mut active = lock(&state.recording);
@@ -215,8 +223,6 @@ pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     drop(inputs);
     let start_pos = shared.position();
     *active = Some(ActiveRecording { song_id, start_pos, inputs: started });
-    drop(active);
-    crate::commands::start_playback(state)?;
     Ok(start_pos)
 }
 
@@ -287,7 +293,7 @@ pub fn note_latency(state: &AppState) {
 }
 
 /// Sample rate the song plays at and output latency in its frames.
-fn engine_clock(state: &AppState) -> Option<(u32, f64)> {
+pub fn engine_clock(state: &AppState) -> Option<(u32, f64)> {
     lock(&state.engine).as_ref().map(|e| (e.info().sample_rate, e.output_latency_frames()))
 }
 

@@ -97,12 +97,3 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
-    postBuildScripts:
-      # Tauri also merges the desktop app's Info.plist, which asks for the
-      # camera. The phone app does not use it and must not say it does.
-      - script: |
-          /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "${TARGET_BUILD_DIR:?}/${INFOPLIST_PATH:?}" || true
-        name: Drop the camera text
-        basedOnDependencyAnalysis: false
-        inputFiles:
-          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)

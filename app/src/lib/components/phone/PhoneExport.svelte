@@ -9,6 +9,7 @@
   import { onDestroy } from "svelte";
   import { app } from "../../app.svelte";
   import { i18n } from "../../i18n/index.svelte";
+  import { takeVideo } from "../../takeVideo.svelte";
   import Icon from "../Icon.svelte";
 
   let { songId }: { songId: string } = $props();
@@ -32,7 +33,7 @@
   }
 </script>
 
-{#if app.exportProgress !== null}
+{#if app.exportProgress !== null && !takeVideo.making}
   <section class="card">
     <p class="tabular">{i18n.t("export.running")} · {percent}%</p>
     <div class="bar" role="progressbar" aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100" aria-label={i18n.t("export.running")}>
@@ -61,7 +62,7 @@
       <button class="action" onclick={() => app.shareExport(path)}>{i18n.t("phone.export.share")}</button>
     </section>
   {/if}
-  <button class="open" disabled={app.loadingId !== null || app.songHeld} onclick={() => (choosing = true)}>
+  <button class="open" disabled={app.loadingId !== null || app.songHeld || takeVideo.making !== null} onclick={() => (choosing = true)}>
     <Icon name="export" size={18} />{i18n.t("export.audio")}
   </button>
 {/if}

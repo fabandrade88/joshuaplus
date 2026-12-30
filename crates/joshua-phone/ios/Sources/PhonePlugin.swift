@@ -7,13 +7,18 @@
 import Foundation
 import Tauri
 import UIKit
+import WebKit
 
 final class PhonePlugin: Plugin {
   private let sound = SoundSession()
   private let player = NowPlaying()
   private let folders = Folders()
+  private let camera = Camera()
+  private weak var webview: WKWebView?
   /// The system's sound calls block, some for a good part of a second.
   private let soundQueue = DispatchQueue(label: "joshua.sound", qos: .userInitiated)
+
+  override func load(webview: WKWebView) { self.webview = webview }
 
   // MARK: Events
 
@@ -29,6 +34,7 @@ final class PhonePlugin: Plugin {
       Backup.keepRemakeableFilesOut()
       sound.start(isPlaying: { [player] in player.isPlaying }, send)
       player.start(send)
+      camera.onStopped = { send(.cameraStopped) }
       Visibility.start(send) { [sound, soundQueue] in soundQueue.async { try? sound.settle() } }
       invoke.resolve()
     }
@@ -77,6 +83,66 @@ final class PhonePlugin: Plugin {
     Microphone.request { allowed in invoke.resolve(["value": allowed]) }
   }
 
+  // MARK: Filming
+
+  private struct CameraArgs: Decodable { let front: Bool }
+
+  @objc func openCamera(_ invoke: Invoke) throws {
+    let front = try invoke.parseArgs(CameraArgs.self).front
+    camera.open(front: front, behind: webview) { invoke.finish($0) }
+  }
+
+  @objc func closeCamera(_ invoke: Invoke) {
+    camera.close(webview) { invoke.resolve() }
+  }
+
+  @objc func startFilming(_ invoke: Invoke) throws {
+    let file = URL(fileURLWithPath: try invoke.parseArgs(PathArgs.self).path)
+    camera.film(to: file) { invoke.finish($0.map { ["value": $0] }) }
+  }
+
+  @objc func stopFilming(_ invoke: Invoke) {
+    camera.stopFilm { invoke.finish($0) }
+  }
+
+  /// The clock of the pictures. Rust asks for it to compare it with its own.
+  @objc func hostTime(_ invoke: Invoke) {
+    invoke.resolve(["value": Camera.hostTime()])
+  }
+
+  private struct RangeArgs: Decodable {
+    let film: String
+    let at: Double
+  }
+
+  @objc func filmRange(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(RangeArgs.self)
+    answer(invoke) { try await Video.range(of: URL(fileURLWithPath: args.film), at: args.at) }
+  }
+
+  private struct JoinArgs: Decodable {
+    let film: String
+    let from: Double
+    let sound: String
+    let to: String
+  }
+
+  @objc func joinVideo(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(JoinArgs.self)
+    answer(invoke) {
+      let (film, sound) = (URL(fileURLWithPath: args.film), URL(fileURLWithPath: args.sound))
+      try await Video.join(film: film, from: args.from, sound: sound, to: URL(fileURLWithPath: args.to))
+      return Nothing()
+    }
+  }
+
+  @objc func playVideo(_ invoke: Invoke) throws {
+    let file = URL(fileURLWithPath: try invoke.parseArgs(PathArgs.self).path)
+    DispatchQueue.main.async { [self] in
+      invoke.finish(Result { try Watch.present(file, over: topViewController) }.map { Nothing() })
+    }
+  }
+
   // MARK: Finishing in the background
 
   private var backgroundTasks: [Int: UIBackgroundTaskIdentifier] = [:]
@@ -107,10 +173,10 @@ final class PhonePlugin: Plugin {
 
   // MARK: Files
 
-  private struct ShareArgs: Decodable { let path: String }
+  private struct PathArgs: Decodable { let path: String }
 
   @objc func shareFile(_ invoke: Invoke) throws {
-    let file = URL(fileURLWithPath: try invoke.parseArgs(ShareArgs.self).path)
+    let file = URL(fileURLWithPath: try invoke.parseArgs(PathArgs.self).path)
     DispatchQueue.main.async { [self] in
       ShareSheet.present(file, over: topViewController) { invoke.finish($0) }
     }
@@ -143,6 +209,12 @@ final class PhonePlugin: Plugin {
           try work()
           return Nothing()
         })
+    }
+  }
+
+  private func answer<T: Encodable>(_ invoke: Invoke, _ work: @escaping () async throws -> T) {
+    Task {
+      do { invoke.finish(.success(try await work())) } catch { invoke.finish(Result<T, Error>.failure(error)) }
     }
   }
 

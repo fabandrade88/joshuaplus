@@ -7,13 +7,15 @@
 //! * `info.json`: the song, both sample rates and the latency.
 //! * `audio.wav.part`: the sound, a readable WAV file at every checkpoint.
 //! * `markers.bin`: the [`Marker`]s, 16 bytes each.
+//! * `film.mov` and `film.json`, if the camera filmed: see
+//!   [`crate::take_video`].
 //!
 //! The folder goes away only when its sound is saved as a take, or when the
 //! user deletes it.
 
 use std::fs::File;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +23,8 @@ use crate::audio::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, StereoBuffer};
 use crate::decode::decode_file;
 use crate::error::{CoreError, RejectReason, Result};
 use crate::recording::Marker;
-use crate::security::{Limits, atomic_write, create_exclusive, is_valid_song_id, open_regular, random_suffix};
+use crate::security::{Limits, atomic_write, create_exclusive, is_valid_song_id, random_suffix, read_limited};
+use crate::take_video::FilmTiming;
 use crate::wav::wav_length;
 use crate::workspace::{Workspace, real_dir};
 
@@ -29,6 +32,8 @@ const RECORDINGS_DIR: &str = "recordings";
 const INFO_FILE: &str = "info.json";
 const AUDIO_FILE: &str = "audio.wav";
 const MARKERS_FILE: &str = "markers.bin";
+const FILM_FILE: &str = "film.mov";
+const FILM_TIMING_FILE: &str = "film.json";
 /// Left by the first attempt to save the recording after a restart.
 const TRIED_FILE: &str = "tried";
 const MARKER_BYTES: usize = 16;
@@ -177,6 +182,25 @@ impl Capture {
         decode_file(&path, &limits)
     }
 
+    /// Where the film goes.
+    #[must_use]
+    pub fn film_path(&self) -> PathBuf {
+        self.dir.join(FILM_FILE)
+    }
+
+    /// Writes down how the film and the song meet, again whenever it is known
+    /// better.
+    ///
+    /// # Errors
+    /// An invalid `timing`, I/O errors.
+    pub fn set_film_timing(&self, timing: FilmTiming) -> Result<()> {
+        atomic_write(&self.dir, FILM_TIMING_FILE, &timing.to_json()?, false)
+    }
+
+    pub(crate) fn film_timing(&self) -> Result<FilmTiming> {
+        FilmTiming::load(&self.dir.join(FILM_TIMING_FILE))
+    }
+
     /// Length of the sound in seconds (0 if there is none).
     #[must_use]
     pub fn length_secs(&self) -> f64 {
@@ -237,12 +261,6 @@ fn marker_from(bytes: &[u8]) -> Option<Marker> {
     // Counts no recording can reach would overflow the alignment.
     let sane = i64::try_from(input_frames).is_ok_and(|f| f < 1 << 48) && (0..1 << 48).contains(&song_pos);
     sane.then_some(Marker { input_frames, song_pos })
-}
-
-fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    open_regular(path)?.take(max + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > max { Err(RejectReason::TooLarge.into()) } else { Ok(bytes) }
 }
 
 fn recordings_dir(ws: &Workspace) -> PathBuf {
