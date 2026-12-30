@@ -13,6 +13,7 @@ mod inbox;
 mod jobs;
 mod mix;
 mod mp4_priming;
+mod native;
 mod phone;
 mod player;
 mod recorder;
