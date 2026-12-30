@@ -169,6 +169,64 @@ jobs:
       - name: Clippy for iOS (warnings are errors)
         run: cargo clippy -p joshua-app -p joshua-phone -p joshua-engine --target aarch64-apple-ios --locked -- -D warnings
 
+  # The code that only the Android app has. Nothing is linked or packed.
+  android:
+    name: Rust and Kotlin (Android)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      # What Tauri's command tells its build scripts: with it they write the
+      # part of the Android project that is not in the repository.
+      TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/app/src-tauri/gen/android
+      TAURI_ANDROID_PACKAGE_UNESCAPED: app.joshuaplus.mobile
+      WRY_ANDROID_PACKAGE: app.joshuaplus.mobile
+      WRY_ANDROID_LIBRARY: joshua_app_lib
+      WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/app/src-tauri/gen/android/app/src/main/java/app/joshuaplus/mobile/generated
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/src-tauri/gen/android/**/*.gradle.kts', 'app/src-tauri/gen/android/gradle/wrapper/*.properties', 'crates/joshua-phone/android/*.gradle.kts') }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Android's C compiler
+        run: |
+          ndk="$ANDROID_HOME/ndk/29.0.14206865"
+          [ -d "$ndk" ] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "NDK_HOME=$ndk"
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android29-clang"
+            echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android29-clang++"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
+      - name: Build UI
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Clippy for Android (warnings are errors)
+        run: cargo clippy -p joshua-app -p joshua-phone -p joshua-engine --target aarch64-linux-android --locked -- -D warnings
+      - name: Kotlin and Android's lint (warnings are errors)
+        working-directory: app/src-tauri/gen/android
+        run: ./gradlew :joshua-phone:lintDebug :app:lintArm64Debug
+
   performance:
     name: Performance (release)
     needs: changes
