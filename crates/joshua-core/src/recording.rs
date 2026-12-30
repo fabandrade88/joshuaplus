@@ -23,6 +23,13 @@ pub struct Marker {
     pub song_pos: i64,
 }
 
+impl Marker {
+    /// [`Marker::song_pos`] while the song does not advance, where its
+    /// position comes from the clock of the sound hardware. So far from every
+    /// real position that [`fit_alignment`] never joins the two.
+    pub const STILL: i64 = -(1 << 50);
+}
+
 /// `song_frame = offset + ratio × input_frame` (before latency correction).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Alignment {
@@ -219,6 +226,24 @@ mod tests {
         assert!(fit_alignment(&frozen, 1.0).is_none());
         assert!(fit_alignment(&[], 1.0).is_none());
         assert!(fit_alignment(&frozen, f64::NAN).is_none());
+    }
+
+    #[test]
+    fn a_song_that_waited_does_not_bend_the_alignment() {
+        // 48 kHz, blocks of 1024: a count-in, three blocks, a wait of two
+        // blocks (the disk was late) and then the long rest.
+        let mut markers = Vec::new();
+        for n in 1..=200i64 {
+            let song = match n {
+                ..=10 | 14..=15 => Marker::STILL,
+                11..=13 => (n - 11) * 1_024 - 1_500,
+                _ => (n - 13) * 1_024 - 1_500,
+            };
+            markers.push(Marker { input_frames: n as u64 * 1_024, song_pos: song });
+        }
+        let fit = fit_alignment(&markers, 1.0).unwrap();
+        assert!((fit.offset + 13.0 * 1_024.0 + 1_500.0).abs() < 0.01, "{fit:?}");
+        assert!((fit.ratio - 1.0).abs() < 1e-9);
     }
 
     #[test]

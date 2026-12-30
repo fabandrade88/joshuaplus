@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::{export_file, flush_and_project};
 use crate::error::{ApiError, ApiResult};
-use crate::native::{self, CameraView};
+use crate::native::{self, CameraView, SoundDelay};
 use crate::recorder;
 use crate::state::{AppState, lock};
 use crate::takes::{TakeList, blocking, refuse_while_recording, take_list};
@@ -62,7 +62,7 @@ pub fn start(app: &AppHandle, state: &AppState, song_from: f64) -> ApiResult<()>
         let (app, capture, over) = (app.clone(), capture.clone(), Arc::clone(&over));
         std::thread::Builder::new()
             .name("joshua-film-sync".into())
-            .spawn(move || compare(&app.state::<AppState>(), &capture, &over, &clock, first_picture, song_from))
+            .spawn(move || compare(&app, &capture, &over, &clock, first_picture, song_from))
     };
     let comparing = comparing.map_err(|e| {
         let _ = native::stop_filming(app);
@@ -123,7 +123,9 @@ impl CameraClock {
 }
 
 /// Compares the song that is heard with the pictures until the film is over.
-fn compare(state: &AppState, capture: &Capture, over: &AtomicBool, clock: &CameraClock, first: f64, song_from: f64) {
+fn compare(app: &AppHandle, capture: &Capture, over: &AtomicBool, clock: &CameraClock, first: f64, song_from: f64) {
+    let state = app.state::<AppState>();
+    let mut delay = None;
     let mut meeting = Meeting::default();
     let write = |meeting: &mut Meeting| {
         if let Some(song_at_start) = meeting.song_at_start()
@@ -133,8 +135,13 @@ fn compare(state: &AppState, capture: &Capture, over: &AtomicBool, clock: &Camer
         }
     };
     while !over.load(Ordering::Relaxed) {
-        if let Some((now, song_secs)) = heard_now(state) {
-            meeting.add(song_secs, clock.secs_at(now) - first);
+        // Asked again until the sound flows: before that it may be another device's.
+        if meeting.differences.is_empty() {
+            delay = native::sound_delay(app);
+        }
+        let now = clock.secs_at(Instant::now());
+        if let Some(song_secs) = heard_at(&state, now, delay.as_ref()) {
+            meeting.add(song_secs, now - first);
             if meeting.differences.len().is_multiple_of(WRITE_EVERY) {
                 write(&mut meeting);
             }
@@ -144,13 +151,18 @@ fn compare(state: &AppState, capture: &Capture, over: &AtomicBool, clock: &Camer
     write(&mut meeting);
 }
 
-/// The song time (seconds) that leaves the speaker now, once the count-in is
-/// over. The take is lined up with the song in the same way.
-fn heard_now(state: &AppState) -> Option<(Instant, f64)> {
+/// The song time (seconds) that is heard at `now`, on the clock of the
+/// pictures, once the count-in is over. The take is lined up with the song in
+/// the same way.
+fn heard_at(state: &AppState, now: f64, delay: Option<&SoundDelay>) -> Option<f64> {
     let shared = state.shared().ok().filter(|s| s.is_playing() && !s.counting_in())?;
     let (rate, latency) = recorder::engine_clock(state)?;
-    let now = Instant::now();
-    Some((now, (shared.position() as f64 - latency) / f64::from(rate)))
+    let frame = match delay {
+        // Sound and pictures have the same clock on the iPhone.
+        Some(delay) => shared.song_at(((now - delay.output) * 1e9) as i64)? as f64,
+        None => shared.position() as f64 - latency,
+    };
+    Some(frame / f64::from(rate))
 }
 
 /// Finds where film and song meet from many comparisons: each one is off by

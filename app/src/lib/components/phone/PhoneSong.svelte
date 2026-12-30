@@ -2,7 +2,7 @@
   import { confirm } from "@tauri-apps/plugin-dialog";
   import { app } from "../../app.svelte";
   import { camera } from "../../camera.svelte";
-  import { dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime } from "../../format";
+  import { MAX_CLICK_DB, MAX_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { STEM_COLORS, stemLabelKey } from "../../stems";
@@ -47,6 +47,7 @@
   solo?: { on: boolean; toggle: () => void },
 )}
   {@const color = kind === "take" ? "var(--accent)" : STEM_COLORS[kind]}
+  {@const max = kind === "metronome" ? MAX_CLICK_DB : MAX_DB}
   <li class:off={muted || silenced} style={`--c:${color}`}>
     <span class="stem"><StemIcon {kind} size={20} /></span>
     <div class="level">
@@ -56,11 +57,11 @@
         min="0"
         max="1"
         step="0.005"
-        value={dbToFader(gainDb)}
+        value={dbToFader(gainDb, max)}
         aria-label={`${name} · ${i18n.t("track.volume")}`}
         aria-valuetext={`${formatDb(gainDb)} dB`}
-        style={`--fill:${color};--pct:${dbToFader(gainDb) * 100}%`}
-        oninput={(e) => onchange({ gainDb: faderToDb(Number(e.currentTarget.value)) })}
+        style={`--fill:${color};--pct:${dbToFader(gainDb, max) * 100}%`}
+        oninput={(e) => onchange({ gainDb: faderToDb(Number(e.currentTarget.value), max) })}
       />
     </div>
     <button class="toggle" class:muted aria-pressed={muted} aria-label={`${name} · ${i18n.t("track.mute")}`} onclick={() => onchange({ muted: !muted })}>

@@ -15,7 +15,7 @@ use tauri::AppHandle;
 
 use super::{
     AudioInput, CameraView, FilmCount, FilmRange, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying,
-    PickedFolder, RemoteCommand, max_bytes, unavailable,
+    PickedFolder, RemoteCommand, SoundDelay, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::lock;
@@ -86,6 +86,10 @@ pub fn stop_filming(_app: &AppHandle) -> ApiResult<FilmCount> {
 
 pub fn camera_stopped() -> bool {
     false
+}
+
+pub fn sound_delay(_app: &AppHandle) -> Option<SoundDelay> {
+    None
 }
 
 pub fn host_time(_app: &AppHandle) -> ApiResult<f64> {

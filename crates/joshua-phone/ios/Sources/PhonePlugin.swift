@@ -75,6 +75,11 @@ final class PhonePlugin: Plugin {
     answer(invoke, on: soundQueue) { [sound] in try sound.setRecording(args.on, from: args.input) }
   }
 
+  /// How long the sound devices take: recordings are lined up with it.
+  @objc func soundDelay(_ invoke: Invoke) {
+    soundQueue.async { [sound] in invoke.resolve(sound.delay()) }
+  }
+
   @objc func audioInputs(_ invoke: Invoke) {
     soundQueue.async { [sound] in invoke.resolve(sound.inputs()) }
   }

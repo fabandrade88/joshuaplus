@@ -25,8 +25,10 @@ use joshua_core::security::random_suffix;
 use joshua_core::takes::next_take_number;
 use joshua_core::wav::StereoWavWriter;
 use joshua_engine::input::{InputControls, RecordRx};
+use tauri::AppHandle;
 
 use crate::error::{ApiError, ApiResult};
+use crate::native;
 use crate::state::{AppState, lock};
 
 /// Longest take (safety net against a recording left running).
@@ -277,7 +279,7 @@ pub fn progress(state: &AppState, capture: &str) -> Option<Progress> {
 /// Writes the latency down with the phone app's recording, so that it can be
 /// aligned even if the app is closed. The devices report it once the sound
 /// flows. Changes after that belong to another device and are not followed.
-pub fn note_latency(state: &AppState) {
+pub fn note_latency(app: &AppHandle, state: &AppState) {
     let Some((song_rate, output)) = engine_clock(state) else { return };
     for input in lock(&state.recording).iter().flat_map(|r| &r.inputs) {
         let Some(capture) = &input.capture else { continue };
@@ -285,7 +287,16 @@ pub fn note_latency(state: &AppState) {
         if info.latency_frames != 0.0 {
             continue;
         }
-        let latency_frames = output + input_latency(&input.controls, song_rate);
+        let latency_frames = match native::sound_delay(app) {
+            // The markers say what left the phone while each block came in:
+            // only the devices themselves are missing.
+            Some(delay) => {
+                let ahead = input.controls.playhead_ahead() as f64 * 1000.0 / f64::from(song_rate);
+                log::info!("recording with {delay:?}; the playhead was {ahead:.1} ms ahead of the sound");
+                (delay.input + delay.output) * f64::from(song_rate)
+            }
+            None => output + input_latency(&input.controls, song_rate),
+        };
         if let Err(e) = capture.set_info(&CaptureInfo { latency_frames, ..info }) {
             log::warn!("could not note the latency of the recording: {e}");
         }

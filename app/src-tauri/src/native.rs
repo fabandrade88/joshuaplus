@@ -292,6 +292,23 @@ pub fn camera_stopped() -> bool {
     system::camera_stopped()
 }
 
+/// How long the sound devices themselves take, in seconds.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SoundDelay {
+    pub input: f64,
+    pub output: f64,
+    /// Length of a block of sound. For the log, like the names.
+    pub block: f64,
+    pub from: String,
+    pub to: String,
+}
+
+/// The delay of the devices in use, where recordings are lined up by the
+/// times the system gives ([`joshua_engine::HOST_TIMES`]).
+pub fn sound_delay(app: &AppHandle) -> Option<SoundDelay> {
+    system::sound_delay(app).filter(|d| [d.input, d.output].iter().all(|secs| (0.0..2.0).contains(secs)))
+}
+
 /// Now, in seconds, on the clock that says when a picture was taken.
 pub fn host_time(app: &AppHandle) -> ApiResult<f64> {
     system::host_time(app)

@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager, Wry};
 
 use super::{
     AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES,
-    NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, known_code, max_bytes, unavailable,
+    NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, known_code, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 
@@ -119,6 +119,10 @@ pub fn stop_filming(app: &AppHandle) -> ApiResult<FilmCount> {
 
 pub fn camera_stopped() -> bool {
     CAMERA_STOPPED.load(Ordering::Relaxed)
+}
+
+pub fn sound_delay(app: &AppHandle) -> Option<SoundDelay> {
+    call(app, "soundDelay", json!({})).inspect_err(|e| log::warn!("no delay of the sound devices: {e}")).ok()
 }
 
 pub fn host_time(app: &AppHandle) -> ApiResult<f64> {

@@ -9,7 +9,7 @@
 //! also feeds a second ring read by the take writer, plus a [`Marker`] per
 //! callback that ties input frames to the song position for alignment.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -80,6 +80,10 @@ pub struct InputControls {
     pub overflowed: AtomicBool,
     /// Capture → callback latency reported by the device, in microseconds.
     pub latency_us: AtomicU64,
+    /// How far the playhead was ahead of the song frame that left the device
+    /// while the last block was captured. For the log, see
+    /// [`crate::HOST_TIMES`].
+    ahead: AtomicI64,
     /// Frames delivered since the input was opened: shows whether it is alive.
     frames: AtomicU64,
     /// The system changed or took away the device behind the stream.
@@ -95,6 +99,7 @@ impl Default for InputControls {
             recording: AtomicBool::new(false),
             overflowed: AtomicBool::new(false),
             latency_us: AtomicU64::new(0),
+            ahead: AtomicI64::new(0),
             frames: AtomicU64::new(0),
             device_changed: AtomicBool::new(false),
         }
@@ -121,6 +126,12 @@ impl InputControls {
     #[must_use]
     pub fn frames(&self) -> u64 {
         self.frames.load(Ordering::Relaxed)
+    }
+
+    /// Song frames between what is rendered and what leaves the device.
+    #[must_use]
+    pub fn playhead_ahead(&self) -> i64 {
+        self.ahead.load(Ordering::Relaxed)
     }
 
     /// Whether the system changed the device since the last call.
@@ -214,6 +225,15 @@ impl InputTap {
     where
         f32: FromSample<T>,
     {
+        self.process_captured(data, channels, None);
+    }
+
+    /// The same, for a buffer whose last frame was captured at `until`, on
+    /// the clock that [`SharedState::note_output`] uses.
+    pub fn process_captured<T: Sample>(&mut self, data: &[T], channels: usize, until: Option<i64>)
+    where
+        f32: FromSample<T>,
+    {
         let channels = channels.max(1);
         let first = (self.controls.first_channel.load(Ordering::Relaxed) as usize).min(channels - 1);
         let stereo = self.controls.stereo.load(Ordering::Relaxed) && first + 1 < channels;
@@ -251,7 +271,16 @@ impl InputTap {
             }
         }
         if recording && let Some(rec) = self.record.as_mut() {
-            let marker = Marker { input_frames: rec.frames, song_pos: rec.clock.position() };
+            let playhead = rec.clock.position();
+            let song_pos = match until {
+                None => playhead,
+                Some(at) => rec
+                    .clock
+                    .song_at(at)
+                    .inspect(|p| self.controls.ahead.store(playhead - p, Ordering::Relaxed))
+                    .unwrap_or(Marker::STILL),
+            };
+            let marker = Marker { input_frames: rec.frames, song_pos };
             if rec.markers.push(marker).is_err() {
                 self.controls.overflowed.store(true, Ordering::Relaxed);
             }
@@ -373,6 +402,7 @@ where
 {
     let channels = usize::from(config.channels);
     let controls = Arc::clone(&tap.controls);
+    let rate = config.sample_rate;
     device
         .build_input_stream(
             config,
@@ -381,7 +411,11 @@ where
                 if let Some(lat) = ts.callback.checked_duration_since(ts.capture) {
                     tap.controls.latency_us.store(u64::try_from(lat.as_micros()).unwrap_or(0), Ordering::Relaxed);
                 }
-                tap.process(data, channels);
+                let until = crate::HOST_TIMES.then(|| {
+                    let frames = (data.len() / channels.max(1)) as i64;
+                    crate::host_nanos(ts.callback) + frames * 1_000_000_000 / i64::from(rate.max(1))
+                });
+                tap.process_captured(data, channels, until);
             },
             move |err| {
                 use cpal::ErrorKind::{DeviceChanged, DeviceNotAvailable, StreamInvalidated};
@@ -476,6 +510,25 @@ mod tests {
         let (tx, _rx) = rtrb::RingBuffer::new(4);
         let mut tap = InputTap::new(controls, Some(tx));
         tap.process(&vec![0.5f32; 2_000], 2); // far more than the ring holds
+    }
+
+    #[test]
+    fn a_block_with_a_time_is_marked_with_the_song_that_left_the_device_then() {
+        let clock = Arc::new(SharedState::default());
+        let controls = Arc::new(InputControls::default());
+        let (mut tap, mut rx) = InputTap::new(Arc::clone(&controls), None).with_recorder(Arc::clone(&clock));
+        controls.set_recording(true);
+        let block = [0.0f32; 480];
+        tap.process_captured(&block, 1, Some(1_000_000_000));
+        // Two blocks of 10 ms are rendered ahead of what leaves the device.
+        clock.play();
+        clock.seek(960);
+        clock.note_output(480, 480, 1_020_000_000, 48_000);
+        tap.process_captured(&block, 1, Some(1_010_000_000));
+        let marks: Vec<_> =
+            std::iter::from_fn(|| rx.markers.pop().ok()).map(|m| (m.input_frames, m.song_pos)).collect();
+        assert_eq!(marks, [(480, Marker::STILL), (960, 0)]);
+        assert_eq!(controls.playhead_ahead(), 960);
     }
 
     #[test]

@@ -19,6 +19,13 @@ pub const MAX_TRACKS: usize = 16;
 /// Index of the metronome inside [`SharedState::channels`].
 pub const METRONOME: usize = MAX_TRACKS;
 const NO_SEEK: i64 = i64::MIN;
+/// No time: see [`SharedState::note_output`].
+const UNKNOWN: i64 = i64::MIN;
+
+/// How long `frames` frames take, in nanoseconds.
+fn nanos(frames: i64, rate: u32) -> i64 {
+    (i128::from(frames) * 1_000_000_000 / i128::from(rate.max(1))) as i64
+}
 
 /// Lock-free `f32` cell.
 #[derive(Debug, Default)]
@@ -164,6 +171,12 @@ pub struct SharedState {
     pub master_meter: [AtomicF32; 2],
     playing: AtomicBool,
     position: AtomicI64,
+    /// When the song's first frame would have left the device (nanoseconds on
+    /// the clock of the sound hardware), [`UNKNOWN`] while the song does not
+    /// advance steadily. Only where that clock can be trusted, see
+    /// [`SharedState::note_output`].
+    song_zero: AtomicI64,
+    song_rate: AtomicU32,
     seek_request: AtomicI64,
     loop_enabled: AtomicBool,
     loop_start: AtomicI64,
@@ -197,6 +210,8 @@ impl Default for SharedState {
             master_meter: [AtomicF32::new(0.0), AtomicF32::new(0.0)],
             playing: AtomicBool::new(false),
             position: AtomicI64::new(0),
+            song_zero: AtomicI64::new(UNKNOWN),
+            song_rate: AtomicU32::new(0),
             seek_request: AtomicI64::new(NO_SEEK),
             loop_enabled: AtomicBool::new(false),
             loop_start: AtomicI64::new(0),
@@ -234,6 +249,26 @@ impl SharedState {
     #[must_use]
     pub fn position(&self) -> i64 {
         self.position.load(Ordering::Relaxed)
+    }
+
+    /// The audio thread notes that it rendered `frames` frames, from song
+    /// frame `from` on, and that the device plays the first one at `at`.
+    pub fn note_output(&self, from: i64, frames: usize, at: i64, rate: u32) {
+        let steady = self.is_playing() && self.position() - from == frames as i64;
+        let zero = if steady && rate > 0 { at - nanos(from, rate) } else { UNKNOWN };
+        self.song_rate.store(rate, Ordering::Relaxed);
+        self.song_zero.store(zero, Ordering::Relaxed);
+    }
+
+    /// The song frame that leaves the device at `at` (see
+    /// [`SharedState::note_output`]). `None` while nothing plays steadily.
+    #[must_use]
+    pub fn song_at(&self, at: i64) -> Option<i64> {
+        let (zero, rate) = (self.song_zero.load(Ordering::Relaxed), self.song_rate.load(Ordering::Relaxed));
+        if zero == UNKNOWN {
+            return None;
+        }
+        Some((i128::from(at - zero) * i128::from(rate) / 1_000_000_000) as i64)
     }
 
     /// Requests a seek; applied by the audio thread at the next block.
@@ -851,6 +886,22 @@ mod disk_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_song_is_found_on_the_clock_of_the_device_only_while_it_advances() {
+        let shared = SharedState::default();
+        shared.position.store(48_512, Ordering::Relaxed);
+        shared.note_output(48_000, 512, 5_000_000_000, 48_000);
+        assert_eq!(shared.song_at(5_000_000_000), None, "paused");
+        shared.playing.store(true, Ordering::Relaxed);
+        shared.note_output(48_000, 512, 5_000_000_000, 48_000);
+        assert_eq!(shared.song_at(5_000_000_000), Some(48_000));
+        assert_eq!(shared.song_at(5_010_000_000), Some(48_480), "ten milliseconds later");
+        assert_eq!(shared.song_at(3_990_000_000), Some(-480), "before the song began");
+        // The disk was late, or the song jumped: the next block tells again.
+        shared.note_output(48_100, 512, 5_000_000_000, 48_000);
+        assert_eq!(shared.song_at(5_000_000_000), None);
+    }
     use crate::tempo::BeatAnalysis;
 
     const SR: u32 = 8_000;

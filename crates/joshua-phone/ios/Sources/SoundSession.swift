@@ -42,6 +42,22 @@ final class SoundSession {
     let active: Bool
   }
 
+  /// How long the devices themselves take, in seconds, and which they are.
+  struct Delay: Encodable {
+    let input: Double
+    let output: Double
+    let block: Double
+    let from: String
+    let to: String
+  }
+
+  func delay() -> Delay {
+    let route = session.currentRoute
+    return Delay(
+      input: session.inputLatency, output: session.outputLatency, block: session.ioBufferDuration,
+      from: route.inputs.first?.portName ?? "", to: route.outputs.first?.portName ?? "")
+  }
+
   /// What can be recorded from: iOS lists it only in a recording session.
   func inputs() -> [Input] {
     let current = session.currentRoute.inputs.first

@@ -259,7 +259,7 @@ fn marker_from(bytes: &[u8]) -> Option<Marker> {
     let input_frames = u64::from_le_bytes(frames.try_into().ok()?);
     let song_pos = i64::from_le_bytes(pos.try_into().ok()?);
     // Counts no recording can reach would overflow the alignment.
-    let sane = i64::try_from(input_frames).is_ok_and(|f| f < 1 << 48) && (0..1 << 48).contains(&song_pos);
+    let sane = i64::try_from(input_frames).is_ok_and(|f| f < 1 << 48) && (Marker::STILL..1 << 48).contains(&song_pos);
     sane.then_some(Marker { input_frames, song_pos })
 }
 
@@ -317,6 +317,12 @@ mod tests {
             .write(&[Marker { input_frames: 512, song_pos: 0 }, Marker { input_frames: 1_024, song_pos: 1_536 }])
             .unwrap();
         markers.write(&[]).unwrap();
+        markers
+            .write(&[
+                Marker { input_frames: 1_536, song_pos: Marker::STILL },
+                Marker { input_frames: 2_048, song_pos: -300 },
+            ])
+            .unwrap();
         audio.checkpoint().unwrap();
         // Closed here: no destructor runs, and the last marker is cut short.
         std::mem::forget(audio);
@@ -329,7 +335,7 @@ mod tests {
         assert_eq!(found[0].audio(ws.limits()).unwrap().frames(), 4_000);
         assert_eq!(found[0].audio(ws.limits()).unwrap().sample_rate(), 16_000, "read twice");
         let positions: Vec<_> = found[0].markers().unwrap().iter().map(|m| m.song_pos).collect();
-        assert_eq!(positions, [0, 1_536]);
+        assert_eq!(positions, [0, 1_536, Marker::STILL, -300]);
         assert!(found[0].bytes() > 24_000);
 
         assert!(capture.first_try());

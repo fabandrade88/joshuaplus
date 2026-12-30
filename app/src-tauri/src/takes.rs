@@ -195,7 +195,7 @@ fn waits(state: &AppState) -> u64 {
 /// over: the user and the phone can end it at the same moment.
 fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     let _busy = lock(&state.takes.busy);
-    recorder::note_latency(state);
+    recorder::note_latency(app, state);
     let Some(ended) = recorder::stop_capture(state, capture) else { return };
     // The phone may be locked, and nothing plays any more.
     let _awake = native::stay_awake(app);
@@ -266,7 +266,7 @@ fn watch_over(app: AppHandle, capture: String) {
                 return finish(&app, &state, &capture, ending);
             }
             if elapsed > STARTING {
-                recorder::note_latency(&state);
+                recorder::note_latency(&app, &state);
             }
             std::thread::sleep(LOOK_EVERY);
         }

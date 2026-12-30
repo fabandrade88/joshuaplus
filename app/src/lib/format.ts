@@ -11,22 +11,25 @@ export function formatTime(secs: number, tenths = false): string {
 
 export const MIN_DB = -60;
 export const MAX_DB = 6;
+/** The phone's click goes further: a loud record leaves it little room. */
+export const MAX_CLICK_DB = 12;
 
 /**
  * Fader law: slider position `0..1` ↔ dB. The upper 75 % of travel covers
  * −30…+6 dB (where musicians actually mix); the rest fades to silence.
+ * `max` replaces the +6 dB.
  */
-export function faderToDb(pos: number): number {
+export function faderToDb(pos: number, max = MAX_DB): number {
   const p = Math.min(1, Math.max(0, pos));
   if (p <= 0) return -96;
-  if (p >= 0.25) return -30 + ((p - 0.25) / 0.75) * (MAX_DB + 30);
+  if (p >= 0.25) return -30 + ((p - 0.25) / 0.75) * (max + 30);
   return MIN_DB + (p / 0.25) * (-30 - MIN_DB);
 }
 
-export function dbToFader(db: number): number {
+export function dbToFader(db: number, max = MAX_DB): number {
   if (!Number.isFinite(db) || db <= MIN_DB) return 0;
-  if (db >= MAX_DB) return 1;
-  if (db >= -30) return 0.25 + ((db + 30) / (MAX_DB + 30)) * 0.75;
+  if (db >= max) return 1;
+  if (db >= -30) return 0.25 + ((db + 30) / (max + 30)) * 0.75;
   return ((db - MIN_DB) / (-30 - MIN_DB)) * 0.25;
 }
 

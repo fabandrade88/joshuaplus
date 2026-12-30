@@ -495,6 +495,18 @@ impl Drop for Engine {
     }
 }
 
+/// Whether the system says when each block of sound is played and was
+/// captured, on one clock for output and input. iOS does. There a recording
+/// is lined up with the song by these times, and what is left to add is the
+/// delay of the device itself. Elsewhere the playhead and the delays reported
+/// with the blocks are used.
+pub const HOST_TIMES: bool = cfg!(target_os = "ios");
+
+/// The time of a block on the clock of the sound hardware, in nanoseconds.
+fn host_nanos(at: cpal::StreamInstant) -> i64 {
+    i64::try_from(at.as_nanos()).unwrap_or(0)
+}
+
 /// Output timing measured in the audio callback.
 #[derive(Debug, Default)]
 struct OutputTiming {
@@ -527,6 +539,7 @@ struct Output {
     config: StreamConfig,
     device_error: Arc<AtomicBool>,
     timing: Arc<OutputTiming>,
+    shared: Arc<SharedState>,
     stream: Option<cpal::Stream>,
     /// Here while no stream is open.
     processor: Option<Processor>,
@@ -561,6 +574,7 @@ impl Output {
             config,
             device_error,
             timing,
+            shared: Arc::clone(controller.shared()),
             stream: None,
             processor: Some(processor),
             home: mpsc::channel(),
@@ -632,6 +646,7 @@ impl Output {
         let channels = usize::from(self.config.channels);
         let err_flag = Arc::clone(&self.device_error);
         let timing = Arc::clone(&self.timing);
+        let (shared, rate) = (Arc::clone(&self.shared), self.config.sample_rate);
         self.device
             .build_output_stream(
                 self.config,
@@ -642,8 +657,12 @@ impl Output {
                     }
                     timing.blocks.fetch_add(1, Ordering::Relaxed);
                     timing.block_frames.store((data.len() / channels.max(1)) as u64, Ordering::Relaxed);
+                    let from = shared.position();
                     if let Some(processor) = &mut lent.processor {
                         processor.process(data, channels);
+                    }
+                    if HOST_TIMES {
+                        shared.note_output(from, data.len() / channels.max(1), host_nanos(ts.callback), rate);
                     }
                 },
                 move |_err| err_flag.store(true, Ordering::Relaxed),
