@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and earlier: see backup.xml. -->
+<full-backup-content>
+    <include
+        domain="root"
+        path="settings.json" />
+    <include
+        domain="file"
+        path="library/"
+        requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app is always dark, and so are the questions it asks. -->
+    <style name="Theme.Joshua" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorSurface">@color/app_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/app_surface</item>
+        <item name="elevationOverlayEnabled">false</item>
+    </style>
+
+    <!-- What is shown before the app is ready; Android 12 draws its icon too. -->
+    <style name="Theme.Joshua.Start" parent="Theme.Joshua" />
+</resources>

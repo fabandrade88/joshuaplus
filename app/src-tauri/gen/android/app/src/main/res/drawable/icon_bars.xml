@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bars of `app/assets/icon-ios.svg`. Android shows the inner two thirds
+     of an icon, and those are the 1024 units of that drawing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group
+        android:translateX="256"
+        android:translateY="256">
+        <path
+            android:pathData="M252,456v112M372,336v352M492,408v208M684,392v240M564,512h240"
+            android:strokeWidth="72"
+            android:strokeColor="#1a1200"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
