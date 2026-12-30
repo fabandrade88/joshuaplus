@@ -4,10 +4,12 @@
 fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let simulator = std::env::var("CARGO_CFG_TARGET_ABI").as_deref() == Ok("sim");
-    let runtime = match os.as_str() {
-        "macos" => "clang_rt.osx",
-        "ios" if simulator => "clang_rt.iossim",
-        "ios" => "clang_rt.ios",
+    // rustc cannot copy the iOS libraries into its own (they hold several
+    // architectures), and it does not have to: Xcode links them into the app.
+    let (kind, runtime) = match os.as_str() {
+        "macos" => ("static", "clang_rt.osx"),
+        "ios" if simulator => ("static:-bundle", "clang_rt.iossim"),
+        "ios" => ("static:-bundle", "clang_rt.ios"),
         _ => return,
     };
     println!("cargo:rustc-link-lib=framework=Foundation");
@@ -21,7 +23,7 @@ fn main() {
         let lib_dir = std::path::Path::new(dir.trim()).join("lib").join("darwin");
         if lib_dir.join(format!("lib{runtime}.a")).is_file() {
             println!("cargo:rustc-link-search=native={}", lib_dir.display());
-            println!("cargo:rustc-link-lib=static={runtime}");
+            println!("cargo:rustc-link-lib={kind}={runtime}");
         }
     }
 }

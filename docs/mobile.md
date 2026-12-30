@@ -2,7 +2,7 @@
 
 The phone app is the same Tauri app as the desktop one, with its own screens (`app/src/lib/components/phone/`) and a small amount of phone-only code in `app/src-tauri/src/phone.rs`. iPhone comes first, Android later.
 
-Status: the prototype (import, separate, play) runs on a computer. It has not been built for or run on a phone yet, so everything under "Building" below is untested.
+Status: the prototype runs on an iPhone 16 Pro Max (iOS 27.3): engine download, import from the file picker and the inbox, and separation. Nothing has been built for Android.
 
 ## Trying it without a phone
 
@@ -16,21 +16,36 @@ pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=
 
 ## What is different on a phone
 
-- **Separation** loads the network with `Footprint::Small`. ONNX Runtime's constant folding would otherwise peak at 4.7 GB. Measured on an M4 Pro with a 4:10 song: 1.49 GB, 60 s. Check with `cargo run --release -p joshua-ai --example bench -- <model-dir> <audio> <out-dir> auto small`. The session is freed once the queue is empty.
+- **Separation** loads the network with `Footprint::Small`. ONNX Runtime's constant folding would otherwise peak at 4.7 GB. Measured with a 4:10 song: 1.49 GB and 60 s on an M4 Pro, 1.67 GB and 128 s on an iPhone 16 Pro Max. Phones with less memory have not been tried. Check with `cargo run --release -p joshua-ai --example bench -- <model-dir> <audio> <out-dir> auto small`. The session is freed once the queue is empty.
 - **The engine is never downloaded without asking** (App Review Guideline 4.2.3). Imports fail with `model_missing`, and songs in the inbox wait.
 - **The library** is the app's documents folder, looked up on every start because iOS moves it. Half-finished imports are cleared at start: phones close apps without warning.
-- **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. Temporary copies are removed after the import; a file the user owns never is.
+- **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song may wait minutes for its turn. Temporary copies are removed after the import; a file the user owns never is.
 - **Sound** starts with the first song, not with the app, so opening Joshua+ does not stop other music.
+- **Memory with a song open:** the player keeps all stems decoded in memory (about 550 MB for 4 minutes). Opening a song while another one is separated peaked at 2.5 GB on the iPhone. Phones with less memory will need stems read from disk.
 - **Left out for now:** MIDI, audio inputs, recording, video, lyrics, cloud separation, update check.
 
 ## Building for iPhone
 
-Needs Xcode 26 or later with the iOS platform, and the phone in Developer Mode.
+Needs Xcode 26 or later with the iOS platform, `xcodegen`, and the phone in Developer Mode. The project in `src-tauri/gen/apple` is committed: do not run `tauri ios init` again unless Tauri asks for it, and then restore the `../../ios` source, the extra frameworks in `project.yml` and the icons.
 
 1. `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
-2. `cd app && pnpm tauri ios init`. This creates `src-tauri/gen/apple`, which is committed.
-3. In `src-tauri/gen/apple/project.yml`, add `- path: ../../ios` to the target's `sources` and run `xcodegen generate` there. That adds `JoshuaPhone.m` (sound with the Silent switch on, iCloud Backup exclusions) and `PrivacyInfo.xcprivacy`.
-4. `APPLE_DEVELOPMENT_TEAM=<team id> pnpm tauri ios dev --release`. Do not commit the team id.
+2. The first time only, let Xcode register the phone in your team: open `gen/apple/joshua-app.xcodeproj`, choose your team and the phone, and press Run. The build stops at "Build Rust Code", which only works through the Tauri command; by then the phone is registered.
+3. Build and install, from `app`:
+
+   ```sh
+   APPLE_DEVELOPMENT_TEAM=<team id> pnpm tauri ios build --export-method debugging \
+     --config '{"identifier":"app.joshuaplus.mobile.dev"}'
+   unzip -q -o src-tauri/gen/apple/build/arm64/Joshua+.ipa -d /tmp/joshua-ipa
+   xcrun devicectl device install app --device <phone> /tmp/joshua-ipa/Payload/Joshua+.app
+   ```
+
+   The `.dev` identifier keeps the final one free for the App Store account.
+4. On the phone, the first time: Settings > General > VPN & Device Management > trust the developer.
+5. The build writes your team and the `.dev` identifier into the Xcode project. Undo that before committing: `git restore src-tauri/gen/apple/joshua-app.xcodeproj/project.pbxproj`.
+
+With a free Apple account the installed app stops opening after 7 days; install it again.
+
+After changing `project.yml`, run `xcodegen generate` in `gen/apple`. The icon comes from `app/assets/icon-ios.svg`: 1024 px, no transparency.
 
 Write down the time and memory shown under "Last separation", whether the phone gets hot, and whether the system closes the app.
 
@@ -59,4 +74,4 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | iCloud Backup | Exclude what can be made again | `ios/JoshuaPhone.m`; check on a device |
 | Export compliance | Encryption questions | TLS comes from rustls, not from iOS: answer accordingly |
 | Upcoming requirements | Xcode 26 and the iOS 26 SDK or later | Needs Xcode |
-| App icon | 1024 × 1024, no transparency | The current source is 512 px with transparency |
+| App icon | 1024 × 1024, no transparency | Done |
