@@ -4,6 +4,8 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.window.OnBackInvokedDispatcher
+import android.window.SystemOnBackInvokedCallbacks
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
@@ -16,10 +18,24 @@ class MainActivity : TauriActivity() {
         // Light signs on the dark app, whatever the phone is set to.
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        // Before Android 12, "back" on the first screen would end the app.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) onBackPressedDispatcher.addCallback { moveTaskToBack(true) }
+        backLeavesTheAppOpen()
         super.onCreate(savedInstanceState)
         keepClearOfTheSystem(findViewById(android.R.id.content))
+    }
+
+    /**
+     * "Back" on the first screen shows the home screen, and the song plays on.
+     * Android does that by itself only if the app was opened there; otherwise,
+     * as after "Share", the app would end.
+     */
+    private fun backLeavesTheAppOpen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            // With the animation of the gesture.
+            val leave = SystemOnBackInvokedCallbacks.moveTaskToBackCallback(this)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, leave)
+        } else {
+            onBackPressedDispatcher.addCallback { moveTaskToBack(true) }
+        }
     }
 
     /**
