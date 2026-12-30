@@ -9,7 +9,9 @@
 //!     project.json
 //!     source.<ext>
 //!     stems/<stem>.flac     (or .wav)
+//!     takes/                ← recordings (see `takes`)
 //!   .joshua/tmp/      ← private scratch space
+//!   .joshua/recordings/     ← recordings not saved as a take yet (see `capture`)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -68,7 +70,7 @@ impl From<&SongProject> for SongSummary {
 }
 
 /// `true` for a real directory (not a symlink to one).
-fn real_dir(path: &Path) -> bool {
+pub(crate) fn real_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
 
@@ -410,7 +412,7 @@ impl Workspace {
         }
     }
 
-    fn private_dir(&self) -> PathBuf {
+    pub(crate) fn private_dir(&self) -> PathBuf {
         self.root.join(PRIVATE_DIR)
     }
 
@@ -725,6 +727,9 @@ mod tests {
         std::fs::create_dir_all(half.join("stems")).unwrap();
         std::fs::write(half.join("stems/drums.wav"), "x").unwrap();
         std::fs::create_dir_all(ws.tmp_dir().join("half-0123abcd")).unwrap();
+        let recording = dir.path().join("ws/.joshua/recordings/0123456789abcdef/audio.wav.part");
+        std::fs::create_dir_all(recording.parent().unwrap()).unwrap();
+        std::fs::write(&recording, "sound").unwrap();
         let outside = dir.path().join("outside");
         std::fs::create_dir_all(&outside).unwrap();
         #[cfg(unix)]
@@ -736,6 +741,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
         assert_eq!(ws.list_songs().unwrap().len(), 1);
         assert!(outside.is_dir(), "links are never followed");
+        assert!(recording.is_file(), "an unsaved recording is not scratch");
     }
 
     #[test]

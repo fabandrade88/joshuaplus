@@ -13,11 +13,14 @@
 //! * [`saturation`] – tells when a take arrived from an overdriven input.
 //! * [`project`] / [`workspace`] / [`import`] – on-disk song projects.
 //! * [`stems`] – separates a song of the library later, or frees its space.
+//! * [`capture`] – a recording on disk while it is being made.
+//! * [`takes`] – every take of a song: the one that is heard and earlier ones.
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod audio;
 pub mod balance;
+pub mod capture;
 pub mod chords;
 pub mod decode;
 pub mod error;
@@ -40,6 +43,7 @@ pub mod security;
 pub mod separation;
 pub mod stems;
 pub mod stft;
+pub mod takes;
 pub mod tempo;
 pub mod tone;
 pub mod wav;
