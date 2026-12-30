@@ -126,6 +126,39 @@ pub fn wav_length(path: &Path) -> Result<(u32, u32)> {
     Ok((reader.spec().sample_rate, reader.duration()))
 }
 
+/// How loud a WAV file of ours is between `from` and `to` seconds, in
+/// `columns` equal steps: 255 is its loudest moment there. Silent where the
+/// file has no sound. Reads the file piece by piece.
+///
+/// # Errors
+/// Not a WAV file with whole numbers, or I/O errors.
+pub fn wav_outline(path: &Path, from: f64, to: f64, columns: usize) -> Result<Vec<u8>> {
+    let columns = columns.clamp(1, crate::peaks::MAX_BUCKETS);
+    let file = crate::security::open_regular(path)?;
+    let mut reader = WavReader::new(BufReader::new(file)).map_err(hound_err)?;
+    let (rate, frames, channels) =
+        (f64::from(reader.spec().sample_rate), reader.duration(), usize::from(reader.spec().channels));
+    let edge = |column: usize| {
+        let secs = from + (to - from) * column as f64 / columns as f64;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let frame = (secs * rate).clamp(0.0, f64::from(frames)) as u32;
+        frame
+    };
+    reader.seek(edge(0)).map_err(CoreError::Io)?;
+    let mut samples = reader.samples::<i32>();
+    let mut loud = vec![0u32; columns];
+    for (column, loudest) in loud.iter_mut().enumerate() {
+        let count = edge(column + 1).saturating_sub(edge(column)) as usize * channels;
+        for sample in samples.by_ref().take(count) {
+            *loudest = (*loudest).max(sample.map_err(hound_err)?.unsigned_abs());
+        }
+    }
+    let loudest = loud.iter().copied().max().unwrap_or(0).max(1);
+    #[allow(clippy::cast_possible_truncation)]
+    let outline = loud.into_iter().map(|l| (u64::from(l) * 255 / u64::from(loudest)) as u8).collect();
+    Ok(outline)
+}
+
 fn to_i24(sample: f32) -> i32 {
     // Truncation is intended: the value is clamped to the 24-bit range first.
     #[allow(clippy::cast_possible_truncation)]
@@ -184,6 +217,24 @@ mod tests {
         w.write(&[0.25; 100], &[0.25; 100]).unwrap();
         w.leave();
         assert_eq!(wav_length(&dir.path().join("take.wav.part")).unwrap(), (44_100, 100));
+    }
+
+    #[test]
+    fn the_outline_shows_where_a_recording_is_loud() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("take.wav");
+        // Silence, quiet, loud, silence: a second each.
+        let sound: Vec<f32> = [0.0, 0.1, -0.4, 0.0].iter().flat_map(|v| vec![*v; 8_000]).collect();
+        write_stereo_wav(&path, &StereoBuffer::from_mono(8_000, sound).unwrap()).unwrap();
+        assert_eq!(wav_outline(&path, 0.0, 4.0, 4).unwrap(), [0, 63, 255, 0]);
+        assert_eq!(wav_outline(&path, 1.0, 3.0, 2).unwrap(), [63, 255]);
+        // Before and after the file nothing sounds.
+        assert_eq!(wav_outline(&path, -2.0, 6.0, 8).unwrap(), [0, 0, 0, 63, 255, 0, 0, 0]);
+        for (from, to) in [(f64::NAN, 1.0), (3.0, 1.0), (50.0, 60.0), (0.0, f64::INFINITY)] {
+            assert_eq!(wav_outline(&path, from, to, 3).unwrap().len(), 3, "{from}..{to}");
+        }
+        std::fs::write(&path, "no sound").unwrap();
+        assert!(wav_outline(&path, 0.0, 1.0, 3).is_err());
     }
 
     #[test]

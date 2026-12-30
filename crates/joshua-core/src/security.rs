@@ -268,7 +268,7 @@ pub fn flush_to_disk(path: &Path) -> std::io::Result<()> {
 /// Characters that must never reach the UI or a file name: C0/C1 controls
 /// and Unicode bidi / invisible formatting characters (Trojan-Source style
 /// spoofing such as `song\u{202E}3pm.exe`).
-fn is_dangerous_char(c: char) -> bool {
+pub(crate) fn is_dangerous_char(c: char) -> bool {
     c.is_control()
         || matches!(c,
             '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
@@ -407,7 +407,7 @@ pub fn ensure_inside(root: &Path, candidate: &Path) -> Result<()> {
 ///
 /// # Errors
 /// A missing, special or oversized file.
-pub(crate) fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>> {
+pub fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     open_regular(path)?.take(max + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max { Err(RejectReason::TooLarge.into()) } else { Ok(bytes) }

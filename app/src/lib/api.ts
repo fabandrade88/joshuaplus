@@ -42,8 +42,10 @@ import type {
   ClipTiming,
   SavedClip,
   Lyrics,
+  OpenFilm,
   TrackPatch,
   TransportTick,
+  VideoEdit,
   WavStems,
 } from "./types";
 
@@ -125,7 +127,10 @@ export const api = {
   chooseChannels: (firstChannel: number, stereo: boolean) => invoke<Listening>("choose_channels", { firstChannel, stereo }),
   openCamera: (front: boolean) => invoke<CameraView>("open_camera", { front }),
   closeCamera: () => invoke<void>("close_camera"),
-  exportTakeVideo: (id: string) => invoke<string>("export_take_video", { id }),
+  openFilm: (id: string) => invoke<OpenFilm>("open_film", { id }),
+  filmStill: (id: string, edit: VideoEdit, at: number) => invoke<string>("film_still", { id, edit, at }),
+  exportTakeVideo: (id: string, edit: VideoEdit) => invoke<string>("export_take_video", { id, edit }),
+  cancelTakeVideo: () => invoke<void>("cancel_take_video"),
   watchExport: (path: string) => invoke<void>("watch_export", { path }),
   removeTakeFilm: (id: string) => invoke<TakeList>("remove_take_film", { id }),
   startTake: (film: boolean) => invoke<TakeStarted>("start_take", { film }),

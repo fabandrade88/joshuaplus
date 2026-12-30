@@ -6,34 +6,27 @@
 //! film stays with its take (`joshua_core::take_video`), and a video to share
 //! is made from it with the mix as it is then.
 
-use std::io::BufWriter;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use joshua_core::capture::Capture;
-use joshua_core::security::random_suffix;
 use joshua_core::take_video::FilmTiming;
 use joshua_core::takes::TakeHistory;
-use joshua_core::workspace::new_export_path_in;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
-use crate::commands::{export_file, flush_and_project};
+use crate::commands::export_file;
 use crate::error::{ApiError, ApiResult};
 use crate::native::{self, CameraView, SoundDelay};
 use crate::recorder;
 use crate::state::{AppState, lock};
 use crate::takes::{TakeList, blocking, refuse_while_recording, take_list};
-use crate::video::{ClipSound, render_clip};
 
 const COMPARE_EVERY: Duration = Duration::from_millis(50);
 /// Comparisons before the timing is written down for the first time, and
 /// between the times after that, in case the app is closed.
 const WRITE_EVERY: usize = 40;
-/// Part of the work of an export that is making its sound.
-const SOUND_SHARE: f32 = 0.9;
 
 #[derive(Debug, Default)]
 pub struct Camera {
@@ -205,58 +198,6 @@ pub async fn close_camera(app: AppHandle) -> ApiResult<()> {
         native::close_camera(app)
     })
     .await
-}
-
-/// Makes a video to share from the film of a take that plays with the song:
-/// the pictures as they were filmed, and the mix as it is now, mastered and
-/// without the click. Returns its path in the exports folder. Progress:
-/// `export-progress` (0..1).
-#[tauri::command]
-pub async fn export_take_video(app: AppHandle, id: String) -> ApiResult<String> {
-    blocking(app, move |app, state| {
-        let _awake = native::stay_awake(app);
-        let (ws, project, rate) = flush_and_project(state)?;
-        let take = project.takes.iter().find(|t| t.id == id);
-        let take = take.ok_or_else(|| ApiError::invalid("the take does not play with the song"))?;
-        let film = TakeHistory::open(&ws, &project.id)?.film(&id)?;
-        let timing = film.timing;
-        let range = native::film_range(app, &film.path, timing.song_from - timing.song_at_start)?;
-
-        let sound = Temporary(ws.tmp_dir().join(format!("video-{}.wav", random_suffix())));
-        let clip = ClipSound {
-            start_secs: timing.song_at_start + range.from,
-            duration_secs: range.to - range.from,
-            song_from: timing.song_from,
-        };
-        let last = std::cell::Cell::new(-1.0f32);
-        let report = |p: f32| {
-            if p - last.get() >= 0.02 {
-                last.set(p);
-                let _ = app.emit("export-progress", p * SOUND_SHARE);
-            }
-        };
-        let file = BufWriter::new(joshua_core::security::create_exclusive(&sound.0, false)?);
-        render_clip(&ws, &project, rate, state.phone, clip, &report, file)?;
-
-        let path = new_export_path_in(&state.export_dir()?, &project.title, &take.name, "mp4")?;
-        let part = Temporary(PathBuf::from(format!("{}.part", path.display())));
-        let _ = std::fs::remove_file(&part.0);
-        native::join_video(app, &film.path, range.from, &sound.0, &part.0)?;
-        let io = |e: std::io::Error| ApiError::new("io", e.kind().to_string());
-        joshua_core::security::flush_to_disk(&part.0).map_err(io)?;
-        std::fs::rename(&part.0, &path).map_err(io)?;
-        Ok(path.to_string_lossy().into_owned())
-    })
-    .await
-}
-
-/// A file that is gone when it is not needed any more.
-struct Temporary(PathBuf);
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 /// Plays an exported video in the system's player.

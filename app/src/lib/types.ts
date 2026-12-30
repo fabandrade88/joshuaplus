@@ -1,4 +1,5 @@
 // Mirrors of the Rust IPC types (serde camelCase).
+import type { FormatId } from "./video/formats";
 
 export type StemKind = "vocals" | "drums" | "bass" | "guitar" | "acoustic" | "piano" | "other";
 export type SeparatorChoice = "studio" | "quick" | "cloud";
@@ -209,6 +210,42 @@ export interface SavedTake {
 export interface CameraView {
   front: boolean;
   canFlip: boolean;
+}
+
+/** What a video of a take looks like; the next one begins with it again. */
+export interface VideoChoices {
+  /** `filmed`: as the phone was held. */
+  format: "filmed" | FormatId;
+  cover: boolean;
+  title: boolean;
+  artist: boolean;
+  /** A line of the user's own; empty for none. */
+  line: string;
+}
+
+/** A part of the song, in seconds. */
+export interface SongPart {
+  from: number;
+  to: number;
+}
+
+export interface VideoEdit {
+  choices: VideoChoices;
+  /** What stays of a picture that is too wide or too high: 0 is its left or
+   *  top end, 1 the other one. */
+  focus: number;
+  /** `null` for everything that was filmed. */
+  cut: SongPart | null;
+}
+
+export interface OpenFilm {
+  width: number;
+  height: number;
+  /** What was filmed. */
+  part: SongPart;
+  /** How loud the take is over that part (0..255). */
+  outline: number[];
+  choices: VideoChoices;
 }
 
 /** A phone recording is over, whoever ended it. */

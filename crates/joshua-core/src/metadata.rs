@@ -193,7 +193,6 @@ pub fn write_cover(picture: &[u8], dir: &Path) -> Result<bool> {
 /// # Errors
 /// I/O errors, or files larger than 2 MiB.
 pub fn jpeg_data_url(path: &Path) -> Result<String> {
-    use base64::Engine as _;
     use std::io::Read as _;
     let mut bytes = Vec::new();
     crate::security::open_regular(path)?.take(2 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
@@ -203,11 +202,16 @@ pub fn jpeg_data_url(path: &Path) -> Result<String> {
     // Re-encode on every read: a cover swapped in a shared folder is never
     // handed raw to the webview's image decoder.
     let img = decode_limited(&bytes).ok_or(crate::error::RejectReason::UnrecognizedSignature)?;
-    let mut clean = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut clean, 85)
-        .encode_image(&img.to_rgb8())
+    rgb_data_url(&img.to_rgb8())
+}
+
+pub(crate) fn rgb_data_url(img: &image::RgbImage) -> Result<String> {
+    use base64::Engine as _;
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
+        .encode_image(img)
         .map_err(|e| CoreError::InvalidAudio(e.to_string()))?;
-    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(clean)))
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
 }
 
 #[cfg(test)]

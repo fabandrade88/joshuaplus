@@ -60,8 +60,10 @@ pub struct AppState {
     pub recording: Mutex<Option<crate::recorder::ActiveRecording>>,
     /// Recording and takes in the phone app.
     pub takes: crate::takes::PhoneTakes,
-    /// Video clips being saved by the video studio.
     pub camera: crate::camera::Camera,
+    /// The video that is made from the film of a take (phone app).
+    pub film_video: crate::film_video::Making,
+    /// Video clips being saved by the video studio.
     pub videos: crate::video::VideoSaves,
     /// Songs on their way from the user's folders (phone app).
     pub catalog: crate::catalog::FolderImports,
@@ -101,6 +103,7 @@ impl AppState {
             recording: Mutex::new(None),
             takes: crate::takes::PhoneTakes::default(),
             camera: crate::camera::Camera::default(),
+            film_video: crate::film_video::Making::default(),
             videos: crate::video::VideoSaves::default(),
             catalog: crate::catalog::FolderImports::default(),
             player: crate::phone_player::PhonePlayer::default(),

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SongView, TakeEntry, TakeFinished } from "./types";
+import type { SongView, TakeEntry, TakeFinished, VideoChoices } from "./types";
 
 const backend = vi.hoisted(() => ({
   finished: null as ((f: unknown) => void) | null,
@@ -25,6 +25,7 @@ const { i18n } = await import("./i18n/index.svelte");
 const { takes } = await import("./phoneTakes.svelte");
 const { camera } = await import("./camera.svelte");
 const { takeVideo } = await import("./takeVideo.svelte");
+const { videoEditor } = await import("./videoEditor.svelte");
 
 function take(n: number, active: boolean): TakeEntry {
   return {
@@ -34,13 +35,16 @@ function take(n: number, active: boolean): TakeEntry {
 }
 
 function song(heard: number[]): SongView {
-  const project = { id: "song-1", title: "Song", durationSecs: 60, tracks: [], takes: heard.map((n) => take(n, true)) };
+  const analysis = { bpm: 120, beatsPerBar: 4, downbeatPhase: 0, beats: Array.from({ length: 120 }, (_, i) => i / 2) };
+  const project = { id: "song-1", title: "Song", durationSecs: 60, tracks: [], analysis, takes: heard.map((n) => take(n, true)) };
   return { project, peaks: [], audioReady: true } as unknown as SongView;
 }
 
 const finished = (f: Partial<TakeFinished>) =>
   backend.finished?.({ ending: "stopped", take: null, error: null, overflowed: false, waited: false, filmLost: false, song: null, ...f });
 const saved = (n: number) => ({ id: `take-${n}`, name: `Take ${n}`, songId: "song-1", title: "Song", saturatedDb: null, film: false });
+
+const PLAIN: VideoChoices = { format: "filmed", cover: false, title: false, artist: false, line: "" };
 
 const microphone = {
   inputs: [{ id: "phone", name: "iPhone", active: false }, { id: "usb", name: "AG06", active: true }],
@@ -55,6 +59,9 @@ beforeEach(async () => {
     closeCamera: vi.fn(async () => undefined),
     openCamera: vi.fn(async (front: boolean) => ({ front, canFlip: true })),
     exportTakeVideo: vi.fn(async () => "/Exports/Song.mp4"),
+    openFilm: vi.fn(async () => ({ width: 1920, height: 1080, part: { from: 10, to: 50 }, outline: [0, 255], choices: { ...PLAIN, title: true } })),
+    filmStill: vi.fn(async () => "data:image/jpeg;base64,AA=="),
+    cancelTakeVideo: vi.fn(async () => undefined),
     stopTake: vi.fn(async () => undefined),
     listTakes: vi.fn(async () => ({ takes: [take(2, true), take(1, false)], newShiftMs: 0, input: null })),
     useTake: vi.fn(async (id: string) => song([Number(id.slice(5))])),
@@ -133,19 +140,6 @@ describe("recording on the phone", () => {
     expect(takes.notice).toBe(i18n.t("phone.record.filmLost", { name: "Take 4" }));
   });
 
-  it("makes the video of a take after putting the take into the song", async () => {
-    await takes.refresh();
-    takes.filmed = { ...saved(1), film: true };
-    const earlier = takes.list[1];
-    if (!earlier) throw new Error("no earlier take");
-    await takeVideo.make(earlier);
-    expect(backend.api.useTake).toHaveBeenCalledWith("take-1");
-    expect(backend.api.exportTakeVideo).toHaveBeenCalledWith("take-1");
-    expect([takeVideo.ready, takeVideo.making, takes.filmed, app.exportProgress]).toEqual(["/Exports/Song.mp4", null, null, null]);
-    app.song = { ...song([1]), project: { ...song([1]).project, id: "song-2" } };
-    expect(takeVideo.ready).toBeNull();
-  });
-
   it("explains a refused camera, and closes one that opens too late", async () => {
     backend.api.openCamera = vi.fn(async () => Promise.reject({ code: "camera_denied", message: "" }));
     await camera.show();
@@ -164,6 +158,77 @@ describe("recording on the phone", () => {
   it("does not put a saved take into another song", async () => {
     finished({ take: saved(3), song: { ...song([3]), project: { ...song([3]).project, id: "song-2" } } });
     expect(app.song?.project.takes).toEqual([]);
+  });
+});
+
+describe("the video of a take", () => {
+  async function openEarlier(): Promise<void> {
+    await takes.refresh();
+    takes.filmed = { ...saved(1), film: true };
+    const earlier = takes.list[1];
+    if (!earlier) throw new Error("no earlier take");
+    await videoEditor.open(earlier);
+    await vi.waitFor(() => expect(videoEditor.still).not.toBeNull());
+  }
+
+  it("begins with the choices of the last one, once the take is in the song", async () => {
+    await openEarlier();
+    expect(backend.api.useTake).toHaveBeenCalledWith("take-1");
+    expect(videoEditor.film?.width).toBe(1920);
+    expect(videoEditor.edit).toEqual({ choices: { ...PLAIN, title: true }, focus: 0.5, cut: null });
+    await videoEditor.make();
+    expect(backend.api.exportTakeVideo).toHaveBeenCalledWith("take-1", videoEditor.edit);
+    expect([takeVideo.ready, takeVideo.making, takes.filmed, app.exportProgress]).toEqual(["/Exports/Song.mp4", null, null, null]);
+    expect(videoEditor.upToDate).toBe(true);
+    videoEditor.set({ format: "square" });
+    expect(videoEditor.upToDate).toBe(false);
+    app.song = { ...song([1]), project: { ...song([1]).project, id: "song-2" } };
+    expect([takeVideo.ready, videoEditor.film]).toEqual([null, null]);
+  });
+
+  it("shows the picture at the end that is moved, and asks for one at a time", async () => {
+    await openEarlier();
+    videoEditor.snapping = false;
+    const answers: (() => void)[] = [];
+    backend.api.filmStill = vi.fn(() => new Promise((done) => answers.push(() => done("data:image/jpeg;base64,BB=="))));
+    for (const secs of [20, 21, 22]) videoEditor.move("from", secs);
+    videoEditor.move("to", 40);
+    expect(backend.api.filmStill).toHaveBeenCalledTimes(1);
+    answers[0]?.();
+    await vi.waitFor(() => expect(answers.length).toBe(2));
+    answers[1]?.();
+    expect(backend.api.filmStill?.mock.calls.map((c) => c[2])).toEqual([20, 39.95]);
+    expect(videoEditor.edit.cut).toEqual({ from: 22, to: 40 });
+    videoEditor.uncut();
+    expect(videoEditor.edit.cut).toBeNull();
+    await vi.waitFor(() => expect(answers.length).toBe(3));
+    answers[2]?.();
+    await vi.waitFor(() => expect(videoEditor.still).toContain("BB"));
+  });
+
+  it("knows when a part of the picture is lost, and when nothing is drawn", async () => {
+    await openEarlier();
+    videoEditor.set({ title: false });
+    expect([videoEditor.drawn, videoEditor.cropped]).toEqual([false, null]);
+    videoEditor.set({ artist: true }); // the song has none
+    expect(videoEditor.drawn).toBe(false);
+    videoEditor.set({ format: "vertical" });
+    expect([videoEditor.drawn, videoEditor.cropped]).toEqual([true, "sides"]);
+    videoEditor.set({ format: "youtube" });
+    expect(videoEditor.cropped).toBeNull();
+  });
+
+  it("can be cancelled without a message, and offers the film again", async () => {
+    await openEarlier();
+    backend.api.exportTakeVideo = vi.fn(async () => Promise.reject({ code: "cancelled", message: "" }));
+    const making = videoEditor.make();
+    await takeVideo.cancel();
+    await making;
+    expect(backend.api.cancelTakeVideo).toHaveBeenCalled();
+    expect([app.toast, takeVideo.ready, takes.filmed?.id, videoEditor.upToDate]).toEqual([null, null, "take-1", false]);
+    backend.api.exportTakeVideo = vi.fn(async () => Promise.reject({ code: "interrupted", message: "" }));
+    await videoEditor.make();
+    expect(app.toast).toBe(i18n.t("error.interrupted"));
   });
 });
 
