@@ -146,6 +146,7 @@ internal class SoundSession(
     fun setRecording(on: Boolean, chosen: String?): Map<String, Any?> {
         if (on != recording) dropFocus() // to ask for it in the other way
         recording = on
+        interrupted = false // a take that a call ended does not go on
         examined = false
         input = if (on) inputs.pick(chosen) else null
         input?.let { events.note("recording from ${it.productName} [${it.type}], id ${it.id}") }
