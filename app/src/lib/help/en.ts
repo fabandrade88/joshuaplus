@@ -150,10 +150,10 @@ export const helpEn: HelpSection[] = [
     id: "keys",
     title: "Keyboard shortcuts",
     items: [
-      { term: "Space", text: "Play / pause. Tab moves through the controls; Space and Enter then press the marked one." },
+      { term: "Space", text: "Play / pause. Tab moves through the controls (on a Mac, with \"Keyboard navigation\" on in System Settings); Space and Enter then press the marked one." },
       { term: "Home or Enter", text: "Back to the start (or of the loop)." },
       { term: "← →", text: "Previous and next bar." },
-      { term: "L", text: "Loop on/off." },
+      { term: "L", text: "Loop on/off. Not while you record: the song then plays straight through." },
       { term: "Alt + ↑/↓", text: "Move a song in the playlist (handle focused)." },
       { term: "Esc", text: "Cancels edits and closes windows." },
     ],

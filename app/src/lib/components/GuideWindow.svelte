@@ -66,10 +66,10 @@
   /** Over the faders: the names of the strips above, their dB, mute and solo
    *  below, and the metronome and master at the right stay in sight. */
   function defaultBox(): Box {
-    const w = Math.min(900, Math.round(window.innerWidth * 0.6));
-    const h = Math.min(340, Math.round(window.innerHeight * 0.36));
     const left = desk.menuOpen ? 280 : 64;
     const right = window.innerWidth - (desk.tempoOpen ? 470 : 212);
+    const w = Math.max(MIN_W, Math.min(900, Math.round(window.innerWidth * 0.6), right - left - 24));
+    const h = Math.min(340, Math.round(window.innerHeight * 0.36));
     return { x: Math.round(Math.max(left + 12, (left + right - w) / 2)), y: window.innerHeight - h - 92, w, h };
   }
   function fit(b: Box): Box {
@@ -158,7 +158,7 @@
   const both = $derived(app.chordsOn && app.lyricsOn);
 </script>
 
-<svelte:window onresize={() => (box = fit(box))} />
+<svelte:window onresize={() => (box = fit(placed ? box : defaultBox()))} />
 
 <section
   bind:this={win}

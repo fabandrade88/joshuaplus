@@ -28,11 +28,13 @@
     [mutedNames && i18n.t("console.muted", { list: mutedNames }), soloNames && i18n.t("console.soloed", { list: soloNames })].filter(Boolean),
   );
 
-  // Inputs and takes need room too: when a song opens with them, or they
-  // appear (first take, an interface plugged in), and not all of it fits, the
-  // song's tracks fold into one strip. Once the user folds or unfolds them
-  // here, that choice is kept.
+  // Inputs and takes need room too: when not all of it fits, the song's
+  // tracks fold into one strip, and unfold when it fits again. Measured when
+  // something appears or goes (a take, an interface) and when the room
+  // changes (window, menu, tempo controls). Once the user folds or unfolds
+  // them here, that choice is kept.
   const hasExtra = $derived(app.liveInputs.length > 0 || !!app.drums?.connected || takes.length > 0);
+  const fits = $derived([project?.id, app.liveInputs.length, !!app.drums?.connected, takes.length, desk.width, desk.menuOpen, desk.tempoOpen].join());
   // The song with other takes, or another song.
   $effect(() => {
     void app.song;
@@ -40,11 +42,17 @@
   });
 
   let scroller: HTMLDivElement | undefined = $state();
+  let songGroup: HTMLDivElement | undefined = $state();
+  /** The button that was pressed goes away: its counterpart gets the focus. */
+  async function fold(): Promise<void> {
+    app.toggleSongCollapsed();
+    await tick();
+    songGroup?.querySelector<HTMLElement>(".fold")?.focus();
+  }
   let seen = "";
   $effect(() => {
-    const key = `${project?.id ?? ""}:${hasExtra}`;
-    if (key === seen) return;
-    seen = key;
+    if (fits === seen) return;
+    seen = fits;
     if (app.songFoldChosen) return;
     app.songCollapsed = false;
     if (hasExtra) void tick().then(() => (app.songCollapsed = !!scroller && scroller.scrollWidth > scroller.clientWidth + 1));
@@ -54,11 +62,11 @@
 {#if project}
   <section class="console">
     <div class="scroller" bind:this={scroller}>
-      <div class="group" class:collapsed={app.songCollapsed}>
+      <div class="group" class:collapsed={app.songCollapsed} bind:this={songGroup}>
         <header>
           <span class="group-name">{i18n.t("console.song")}</span>
           {#if !app.songCollapsed}
-            <button class="toggle" onclick={() => app.toggleSongCollapsed()}>
+            <button class="toggle fold" onclick={fold}>
               <Icon name="back" size={13} />
               <span class="toggle-text">{i18n.t("console.collapse")}</span>
             </button>
@@ -80,7 +88,7 @@
             onchange={(p) => app.updateSongBus(p.gainDb ?? null, p.muted ?? null)}
           />
           {#if app.songCollapsed}
-            <button class="unfold" title={hidden.join(" · ") || undefined} aria-label={[i18n.t("console.expand"), ...hidden].join(". ")} onclick={() => app.toggleSongCollapsed()}>
+            <button class="unfold fold" title={hidden.join(" · ") || undefined} aria-label={[i18n.t("console.expand"), ...hidden].join(". ")} onclick={fold}>
               <Icon name="plus" size={14} />
               <span class="upright">{i18n.t("console.expand")}</span>
               {#if mutedNames}<b class="muted">M</b>{/if}
@@ -162,7 +170,7 @@
               <span class="tabular">{i18n.t("record.takes")} ({keptTakes.recordings})</span>
             </button>
             <button
-              class="toggle last"
+              class="toggle"
               class:busy={app.balancing}
               title={`${i18n.t("mix.balance")} — ${i18n.t("mix.balanceHint")}`}
               aria-label={i18n.t("mix.balance")}
@@ -170,6 +178,7 @@
               onclick={() => app.autoBalance()}
             >
               <Icon name="spark" size={15} />
+              {#if takes.length > 2}<span class="toggle-text">{i18n.t("mix.balanceShort")}</span>{/if}
             </button>
           </header>
           <div class="strips">
@@ -288,16 +297,15 @@
   }
   .toggle {
     height: 24px;
+    min-width: 24px;
     margin: -4px 0;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
     font-size: var(--fs-small);
     color: var(--text-faint);
     white-space: nowrap;
-  }
-  .toggle {
-    min-width: 0;
   }
   .toggle-text {
     min-width: 0;

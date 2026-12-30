@@ -52,7 +52,7 @@
     <button class="note" title={noteTitle} onclick={() => onnote?.()}>{note}</button>
   {/if}
   {#if armed !== undefined}
-    <button class="arm" class:on={armed} aria-pressed={armed} title={armTitle} onclick={() => onarm?.()}>●</button>
+    <button class="arm" class:on={armed} aria-pressed={armed} title={armTitle} aria-label={`${name} · ${armTitle}`} onclick={() => onarm?.()}>●</button>
   {/if}
 </div>
 

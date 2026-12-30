@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import ExportsCard from "./ExportsCard.svelte";
   import UpdateCard from "./UpdateCard.svelte";
   import FolderGlyph from "./FolderGlyph.svelte";
@@ -19,6 +20,14 @@
   const failed = $derived(app.jobs.some((j) => j.status === "failed"));
   const jobsNow = $derived(running ? `${Math.round(running.progress * 100)}%` : failed ? "!" : "✓");
 
+  let foldButton: HTMLButtonElement | undefined = $state();
+  /** The queue shows in the open menu; the button that led there is gone. */
+  async function showJobs(): Promise<void> {
+    desk.showMenu();
+    await tick();
+    foldButton?.focus();
+  }
+
   const glyphs = $derived(glyphsFor(app.folders));
   const unfiledCount = $derived(app.songsIn(null).length);
   const dropTarget = $derived(app.folderById(app.dropFolder)?.name ?? null);
@@ -36,7 +45,7 @@
   <header class="brand">
     <Logo compact={narrow} />
     {#if onSong}
-      <button class="fold" aria-expanded={!narrow} title={i18n.t(narrow ? "nav.unfold" : "nav.fold")} aria-label={i18n.t(narrow ? "nav.unfold" : "nav.fold")} onclick={() => desk.toggleMenu()}>
+      <button bind:this={foldButton} class="fold" aria-expanded={!narrow} title={i18n.t(narrow ? "nav.unfold" : "nav.fold")} aria-label={i18n.t(narrow ? "nav.unfold" : "nav.fold")} onclick={() => desk.toggleMenu()}>
         <Icon name="back" size={16} />
       </button>
     {/if}
@@ -98,7 +107,7 @@
   <UpdateCard compact={narrow} />
   <ExportsCard compact={narrow} />
   {#if app.jobs.length > 0 && narrow}
-    <button class="nav-item jobs-now" class:failed={!running && failed} onclick={() => desk.showMenu()}>
+    <button class="nav-item jobs-now" class:failed={!running && failed} onclick={showJobs}>
       <span class="pct tabular">{jobsNow}</span>
       {#if running}<span class="progress"><span style={`width:${running.progress * 100}%`}></span></span>{/if}
       <span class="label">{i18n.t("jobs.title")}: {(running ?? app.jobs[0])?.fileName}{app.jobs.length > 1 ? ` (+${app.jobs.length - 1})` : ""}</span>
@@ -156,7 +165,7 @@
       <span class="label">{i18n.t("nav.help")}</span>
     </button>
     <button class="nav-item" class:active={app.view.kind === "about"} onclick={() => (app.view = { kind: "about" })}>
-      <Icon name="music" size={16} />
+      <Icon name="info" size={16} />
       <span class="label">{i18n.t("nav.about")}</span>
     </button>
   </footer>
@@ -407,6 +416,11 @@
   }
   .narrow .nav-item {
     position: relative;
+  }
+  /* The names of its icons, too, go above the chords and lyrics window. */
+  .narrow .foot:hover,
+  .narrow .foot:focus-within {
+    z-index: 46;
   }
   .narrow .live-dot {
     position: absolute;

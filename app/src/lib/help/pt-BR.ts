@@ -150,10 +150,10 @@ export const helpPtBR: HelpSection[] = [
     id: "keys",
     title: "Atalhos de teclado",
     items: [
-      { term: "Espaço", text: "Tocar / pausar. Com Tab você passa pelos controles; aí Espaço e Enter apertam o que está marcado." },
+      { term: "Espaço", text: "Tocar / pausar. Com Tab você passa pelos controles (no Mac, com a \"Navegação por teclado\" ligada nos Ajustes do Sistema); aí Espaço e Enter apertam o que está marcado." },
       { term: "Home ou Enter", text: "Voltar ao início (ou do loop)." },
       { term: "← →", text: "Compasso anterior e próximo." },
-      { term: "L", text: "Liga/desliga o loop." },
+      { term: "L", text: "Liga/desliga o loop. Durante a gravação não: a música toca direto." },
       { term: "Alt + ↑/↓", text: "Move a música na playlist (com a alça selecionada)." },
       { term: "Esc", text: "Cancela edições e fecha janelas." },
     ],

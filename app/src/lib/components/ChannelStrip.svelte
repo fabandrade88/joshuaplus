@@ -76,7 +76,7 @@
     <span class="icon"><StemIcon {kind} size={17} /></span>
     <span class="name" title={name}>{name}</span>
     {#if ondelete}
-      <button class="del" title={i18n.t("record.deleteTake")} aria-label={i18n.t("record.deleteTake")} onclick={() => ondelete?.()}>×</button>
+      <button class="del" title={i18n.t("record.deleteTake")} aria-label={`${name} · ${i18n.t("record.deleteTake")}`} onclick={() => ondelete?.()}>×</button>
     {/if}
   </div>
   <div class="pan">

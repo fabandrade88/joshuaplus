@@ -39,8 +39,9 @@
     document.documentElement.lang = i18n.locale;
   });
 
-  /** The song screen on a computer, which shows messages over its bar map. */
-  const onDesk = $derived(!app.phone && app.view.kind === "song" && !!app.song);
+  /** The song screen on a computer shows messages over its bar map, unless
+   *  the video studio covers it. */
+  const onDesk = $derived(!app.phone && app.view.kind === "song" && !!app.song && !app.videoOpen);
 
   /** The focus came from the keyboard and not from a click. */
   let byKeyboard = false;
@@ -136,9 +137,11 @@
     background: var(--bg-active);
     border: 1px solid var(--line-strong);
     font-weight: 600;
+    z-index: 60; /* above the video studio */
     animation: rise 0.2s ease-out;
   }
   .toast.phone {
+    z-index: auto;
     /* Clear of the transport at the bottom. */
     bottom: auto;
     top: calc(env(safe-area-inset-top) + 12px);

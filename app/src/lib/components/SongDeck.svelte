@@ -171,10 +171,10 @@
     </div>
 
     <div class="transport">
-      <button class="round small" title={i18n.t("playlist.prev")} aria-label={i18n.t("playlist.prev")} onclick={() => app.playPrev()} disabled={!app.prevSong}>
+      <button class="round small" title={i18n.t("playlist.prev")} aria-label={i18n.t("playlist.prev")} onclick={() => app.playPrev()} disabled={!app.prevSong || app.recording}>
         <Icon name="prev" size={16} />
       </button>
-      <button class="round" title={i18n.t("transport.toStart")} onclick={() => app.seek(app.loop && app.loopEnabled ? app.loop.start : 0)} disabled={!app.canPlay}>
+      <button class="round" title={i18n.t("transport.toStart")} onclick={() => app.seek(app.loop && app.loopEnabled ? app.loop.start : 0)} disabled={!app.canPlay || app.recording}>
         <Icon name="toStart" />
       </button>
       <button
@@ -192,11 +192,12 @@
         class:lit={app.loopEnabled}
         aria-pressed={app.loopEnabled}
         title={i18n.t("transport.loopHint")}
+        disabled={app.recording}
         onclick={() => app.toggleLoop()}
       >
         <Icon name="loop" />
       </button>
-      <button class="round small" title={i18n.t("playlist.nextBtn")} aria-label={i18n.t("playlist.nextBtn")} onclick={() => app.playNext(app.transport.playing)} disabled={!app.nextSong}>
+      <button class="round small" title={i18n.t("playlist.nextBtn")} aria-label={i18n.t("playlist.nextBtn")} onclick={() => app.playNext(app.transport.playing)} disabled={!app.nextSong || app.recording}>
         <Icon name="next" size={16} />
       </button>
       <span class="sep"></span>

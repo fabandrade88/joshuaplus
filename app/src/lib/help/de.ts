@@ -150,10 +150,10 @@ export const helpDe: HelpSection[] = [
     id: "keys",
     title: "Tastenkürzel",
     items: [
-      { term: "Leertaste", text: "Abspielen / Pause. Mit Tab gehst du durch die Bedienelemente; Leertaste und Enter drücken dann das markierte." },
+      { term: "Leertaste", text: "Abspielen / Pause. Mit Tab gehst du durch die Bedienelemente (am Mac mit eingeschalteter „Tastaturnavigation“ in den Systemeinstellungen); Leertaste und Enter drücken dann das markierte." },
       { term: "Pos1 oder Enter", text: "Zum Anfang (oder zum Loop-Anfang)." },
       { term: "← →", text: "Voriger und nächster Takt." },
-      { term: "L", text: "Loop ein/aus." },
+      { term: "L", text: "Loop ein/aus. Nicht während der Aufnahme: Dann läuft der Song durch." },
       { term: "Alt + ↑/↓", text: "Song in der Playlist verschieben (Griff ausgewählt)." },
       { term: "Esc", text: "Bricht Bearbeitungen ab und schließt Fenster." },
     ],

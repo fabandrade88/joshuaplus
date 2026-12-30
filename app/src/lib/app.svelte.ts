@@ -39,6 +39,9 @@ import type {
 } from "./types";
 
 const DONE_JOB_TTL_MS = 6000;
+/** Not "joshua.songCollapsed": up to 0.5.8 the app folded the instruments on
+ *  every song, so what is stored there says nothing about now. */
+const SONG_FOLD = "joshua.songFold";
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
 
 function readFlag(key: string): boolean {
@@ -106,9 +109,9 @@ class AppStore {
   masterMeter = $state<[number, number]>([0, 0]);
   songMeter = $state(0);
   /** Song stems shown as one strip (per-viewer preference). */
-  songCollapsed = $state(readFlag("joshua.songCollapsed"));
+  songCollapsed = $state(readFlag(SONG_FOLD));
   /** The user folded or unfolded the instruments: no longer done for them. */
-  songFoldChosen = readChoice("joshua.songCollapsed") !== null;
+  songFoldChosen = readChoice(SONG_FOLD) !== null;
   /** Play the next song of the folder when one ends. Default on. */
   autoAdvance = $state(!readFlag("joshua.noAutoAdvance"));
   loop = $state<{ start: number; end: number } | null>(null);
@@ -838,8 +841,15 @@ class AppStore {
     await this.guard(() => (this.transport.playing || this.transport.countingIn ? api.pause() : api.play()));
   }
 
+  /** A take is lined up with one straight pass through the song, so nothing
+   *  jumps while one is recorded. Says so, and returns whether it is held. */
+  private heldByRecording(): boolean {
+    if (this.recording) this.notify(i18n.t("record.straight"));
+    return this.recording;
+  }
+
   async seek(seconds: number): Promise<void> {
-    if (!this.canPlay) return;
+    if (!this.canPlay || this.heldByRecording()) return;
     const dur = this.song?.project.durationSecs ?? 0;
     const s = Math.min(Math.max(0, seconds), dur);
     this.transport.positionSecs = s;
@@ -847,6 +857,7 @@ class AppStore {
   }
 
   async setLoopRegion(start: number, end: number): Promise<void> {
+    if (this.heldByRecording()) return;
     const [a, b] = start < end ? [start, end] : [end, start];
     if (b - a < 0.1) return;
     this.loop = { start: a, end: b };
@@ -866,6 +877,7 @@ class AppStore {
   }
 
   async toggleLoop(): Promise<void> {
+    if (this.heldByRecording()) return;
     if (!this.loop) return this.notify(i18n.t("transport.loopHint"));
     this.loopEnabled = !this.loopEnabled;
     const { start, end } = this.loop;
@@ -1263,7 +1275,7 @@ class AppStore {
   toggleSongCollapsed(): void {
     this.songCollapsed = !this.songCollapsed;
     this.songFoldChosen = true;
-    writeFlag("joshua.songCollapsed", this.songCollapsed);
+    writeFlag(SONG_FOLD, this.songCollapsed);
   }
 
   async updateSongBus(gainDb: number | null, muted: boolean | null): Promise<void> {

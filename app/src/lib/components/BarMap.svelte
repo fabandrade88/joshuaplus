@@ -163,16 +163,17 @@
             class:on={loopBarsCount === n}
             title={i18n.t("loop.barsHint", { n })}
             aria-pressed={loopBarsCount === n}
+            disabled={app.recording}
             onclick={() => repeatBars(n)}>{n}</button
           >
         {/each}
-        <button class="off" disabled={!app.loop} onclick={() => app.clearLoop()}>{i18n.t("loop.off")}</button>
+        <button class="off" disabled={!app.loop || app.recording} onclick={() => app.clearLoop()}>{i18n.t("loop.off")}</button>
       </div>
       {#if loopLabel}<span class="status"><Icon name="loop" size={12} /> {loopLabel}</span>{/if}
       <div class="notes">
         <span class="hint" title={i18n.t("barmap.hint")}>{i18n.t("barmap.hint")}</span>
         <!-- Here and not at the bottom, where the mute and solo buttons are. -->
-        {#if app.toast}<div class="toast" role="status">{app.toast}</div>{/if}
+        {#if app.toast && !app.videoOpen}<div class="toast" role="status">{app.toast}</div>{/if}
       </div>
       {#if app.chordsOn}
         <span class="key tabular">

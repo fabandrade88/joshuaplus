@@ -195,6 +195,7 @@ export const en = {
   "console.direct": "Direct",
   "record.start": "Record (armed inputs)",
   "record.stop": "Stop recording",
+  "record.straight": "The song plays straight through while you record. Stop the recording to jump or repeat.",
   "record.openVideo": "Open the video studio",
   "record.mode": "Recording mode",
   "record.audio": "Audio only",

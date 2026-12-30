@@ -1,6 +1,7 @@
 <script lang="ts">
   // The tempo, the sound of the click and its count-in, beside the
   // metronome's strip.
+  import { tick } from "svelte";
   import { app } from "../app.svelte";
   import { desk } from "../desk.svelte";
   import { formatBpm } from "../format";
@@ -40,6 +41,13 @@
     node.select();
   }
 
+  /** The metronome's button that opened this gets the focus back. */
+  async function close(): Promise<void> {
+    desk.toggleTempo();
+    await tick();
+    document.getElementById("tempo-open")?.focus();
+  }
+
   function setCountIn(bars: number): void {
     void app.updateMetronome(bars === 0 ? { countIn: false } : { countIn: true, countInBars: bars });
   }
@@ -53,7 +61,7 @@
       <button class="redetect" title={i18n.t("tempo.redetectHint")} aria-label={i18n.t("tempo.redetectHint")} disabled={app.analyzing} onclick={() => app.reanalyzeTempo("auto")}>
         {app.analyzing ? "…" : "↻"}
       </button>
-      <button class="redetect" title={i18n.t("tempo.close")} aria-label={i18n.t("tempo.close")} onclick={() => desk.toggleTempo()}>
+      <button class="redetect" title={i18n.t("tempo.close")} aria-label={i18n.t("tempo.close")} onclick={close}>
         <Icon name="close" size={13} />
       </button>
     </header>

@@ -1,10 +1,11 @@
-// How the song screen is laid out on a computer. Below about 1800 px the
+// How the song screen is laid out on a computer. Below 1920 px the
 // mixer needs the room, so the menu shrinks to its icons and the tempo
 // controls wait behind the metronome's strip. What the user opens or closes
 // stays that way, whatever the size of the window.
 
-/** From this width on, everything fits side by side. */
-export const ROOMY_PX = 1800;
+/** From this width on, the six instruments, two inputs and two recordings fit
+ *  beside the whole menu and the tempo controls (1903 px). */
+export const ROOMY_PX = 1920;
 
 const TEMPO = "joshua.tempoOpen";
 const MENU = "joshua.songMenuOpen";

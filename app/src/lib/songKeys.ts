@@ -17,11 +17,12 @@ export function controlTakes(target: Element | null, code: string, byKeyboard: b
 }
 
 /** Where ← or → leads from `pos`: ← goes to the start of the bar that plays
- *  first, and to the one before it when pressed again. */
+ *  first, and to the one before it when pressed again. Nothing comes after
+ *  the last bar. */
 export function barStep(cells: readonly { start: number }[], current: number, pos: number, step: 1 | -1): number | null {
   if (cells.length === 0) return null;
   const at = Math.max(0, current);
   const here = cells[at]?.start ?? 0;
-  const to = step === 1 ? at + 1 : pos - here > 0.4 ? at : at - 1;
-  return cells[Math.min(cells.length - 1, Math.max(0, to))]?.start ?? null;
+  if (step === 1) return cells[at + 1]?.start ?? null;
+  return cells[pos - here > 0.4 ? at : Math.max(0, at - 1)]?.start ?? null;
 }

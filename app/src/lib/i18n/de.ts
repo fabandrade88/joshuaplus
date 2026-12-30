@@ -197,6 +197,7 @@ export const de: Messages = {
   "console.direct": "Direkt",
   "record.start": "Aufnehmen (scharfe Eingänge)",
   "record.stop": "Aufnahme stoppen",
+  "record.straight": "Während der Aufnahme läuft der Song durch. Stoppe sie, um zu springen oder zu wiederholen.",
   "record.openVideo": "Video-Studio öffnen",
   "record.mode": "Aufnahmemodus",
   "record.audio": "Nur Audio",

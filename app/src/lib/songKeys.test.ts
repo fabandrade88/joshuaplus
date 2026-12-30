@@ -31,7 +31,7 @@ describe("keys of the song screen", () => {
     expect(barStep(bars, 1, 2.1, 1)).toBe(4);
     expect(barStep(bars, 1, 3, -1)).toBe(2);
     expect(barStep(bars, 1, 2.1, -1)).toBe(0);
-    expect(barStep(bars, 2, 5, 1)).toBe(4);
+    expect(barStep(bars, 2, 5, 1)).toBeNull();
     expect(barStep(bars, 0, 0, -1)).toBe(0);
     expect(barStep(bars, -1, 0, 1)).toBe(2);
     expect(barStep([], -1, 0, 1)).toBeNull();

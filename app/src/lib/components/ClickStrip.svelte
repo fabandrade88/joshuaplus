@@ -31,6 +31,7 @@
   >
     {#snippet top()}
       <button
+        id="tempo-open"
         class="tempo"
         class:open={desk.tempoOpen}
         class:ask={app.typedBpmReminder && !desk.tempoOpen}
