@@ -113,7 +113,8 @@ impl Song {
             StereoBuffer::new(OUT, pad(left), pad(right)).unwrap()
         });
         let takes = placed.collect();
-        Box::new(Session::with_takes(OUT, stems, takes, ClickTrack::from_analysis(&beats(), OUT)))
+        let session = Session::with_takes(OUT, stems, takes, ClickTrack::from_analysis(&beats(), OUT));
+        Box::new(session.for_practice(keeps_its_key))
     }
 
     fn on_disk(&self) -> Box<Session> {
@@ -127,7 +128,13 @@ impl Song {
 
 fn from_tracks(tracks: Vec<StreamTrack>, stems: usize, length: u64) -> Box<Session> {
     let stream = Stream::start(tracks, length).unwrap();
-    Box::new(Session::from_disk(OUT, stream, stems, ClickTrack::from_analysis(&beats(), OUT)))
+    let session = Session::from_disk(OUT, stream, stems, ClickTrack::from_analysis(&beats(), OUT));
+    Box::new(session.for_practice(keeps_its_key))
+}
+
+/// An instrument and a recording are drums.
+fn keeps_its_key(track: usize) -> bool {
+    track == 1 || track == 4
 }
 
 struct Player {
@@ -172,21 +179,40 @@ impl Player {
         session.follow(position, region);
         let region = region.map(|(a, b)| (a, b.min(length))).filter(|(a, b)| a < b);
         let start = Instant::now();
-        let mut at = position;
-        // A little more than asked for: playback does not start with less.
-        for _ in 0..frames + 4_096 {
+        // A little more than asked for: playback does not start with less, and
+        // practising reads ahead.
+        let (mut at, mut left) = (position, frames * 3 / 2 + 12_000);
+        while left > 0 {
             if let Some((a, _)) = region.filter(|(_, b)| at >= *b) {
                 at = a;
             }
-            while at < length && session.part(at, 1).is_none() {
-                assert!(start.elapsed() < Duration::from_secs(20), "frame {at} never arrives");
-                std::thread::sleep(Duration::from_micros(200));
-                let Sound::Disk(stream) = &mut session.sound else { return };
-                stream.receive();
+            if at >= length {
+                break;
             }
-            at += 1;
+            let end = region.map_or(length, |(_, b)| b);
+            if let Some((_, n)) = session.part(at, left.min((end - at) as usize)) {
+                at += n as i64;
+                left -= n;
+                continue;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "frame {at} never arrives");
+            std::thread::sleep(Duration::from_micros(200));
+            let Sound::Disk(stream) = &mut session.sound else { return };
+            stream.receive();
+            // What arrived may have taken the place of what was there.
+            (at, left) = (position, frames * 3 / 2 + 12_000);
         }
         self.hold_pages(true);
+    }
+
+    /// What would play next stays, wherever the song jumps to.
+    fn keep_what_plays(&mut self) {
+        self.let_it_read(1_000);
+        let (position, region) = (self.shared.position(), self.shared.loop_region());
+        let Some(Sound::Disk(stream)) = self.mixer.session.as_deref_mut().map(|s| &mut s.sound) else { return };
+        // Practising has read ahead, around the loop if there is one.
+        let from = region.filter(|(_, b)| position + 12_000 >= *b).map_or(position, |(a, _)| a.min(position));
+        stream.keep(from.max(0) as u64, (position.max(0) as u64 + 13_500).min(stream.length()));
     }
 }
 
@@ -207,7 +233,9 @@ fn whatever_the_player_does_it_sounds_like_the_song_in_memory() {
         let mut rng = Rng(77 + k as u64);
         for step in 0..500 {
             let (action, a, b) =
-                (rng.below(16), rng.below(length as usize + 100) as i64, 2_400 + rng.below(BAR as usize) as i64);
+                (rng.below(18), rng.below(length as usize + 100) as i64, 2_400 + rng.below(BAR as usize) as i64);
+            // A practised song fades out where it was when it jumps.
+            players[1].keep_what_plays();
             for player in &mut players {
                 let shared = &player.shared;
                 match action {
@@ -220,6 +248,8 @@ fn whatever_the_player_does_it_sounds_like_the_song_in_memory() {
                     7 => shared.channels[(a % 7) as usize].set_gain_db(-(b as f32) / 5_000.0),
                     8 => shared.channels[(a % 7) as usize].set_solo(b % 2 == 0),
                     9 => shared.arm_count_in(&plan_count_in(&beats(), OUT, shared.position(), 1).unwrap()),
+                    10 => shared.set_speed([1.0, 1.0, 0.5, 0.7, 0.95, 1.3, 1.5][(a % 7) as usize]),
+                    11 => shared.set_key([0, 0, -6, 3, 6][(a % 5) as usize]),
                     _ => shared.play(),
                 }
             }
@@ -377,6 +407,44 @@ fn when_the_disk_is_late_the_whole_song_waits_and_nothing_is_lost() {
     let differ = played.iter().zip(expected.right()).filter(|((s, fades), e)| !fades && (s - *e).abs() > 1e-4).count();
     assert_eq!(differ, 0);
     assert!(played.iter().filter(|(_, fades)| !fades).count() > 100_000);
+}
+
+#[test]
+fn a_practised_song_waits_for_a_late_disk_and_goes_on_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.wav");
+    let steady = StereoBuffer::new(OUT, vec![0.25; 300_000], vec![0.25; 300_000]).unwrap();
+    write(&path, &steady);
+    let gate = Arc::new(AtomicU64::new(300_000));
+    let closed = Arc::clone(&gate);
+    let hold: Hold = Arc::new(move |at| {
+        let start = Instant::now();
+        while at >= closed.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    });
+    let disk = SlowDisk { file: Cursor::new(std::fs::read(&path).unwrap()), hold };
+    let track = StreamTrack::from_media(&|| Box::new(disk.clone()), "wav", OUT).unwrap();
+    let mut player = Player::new(from_tracks(vec![track], 1, 300_000));
+    player.shared.channels[METRONOME].set_mute(true);
+    player.shared.set_speed(1.5);
+    player.shared.play();
+    let (mut heard, mut waits) = (0i64, 0);
+    while player.shared.is_playing() {
+        assert!(waits < 100_000, "stuck at {}", player.shared.position());
+        let from = player.shared.position();
+        let out = player.render(480);
+        heard += out.chunks(2).filter(|f| f[0] != 0.0).count() as i64;
+        if player.shared.position() == from {
+            waits += 1;
+            std::thread::sleep(Duration::from_micros(100));
+            if waits % 100 == 0 {
+                gate.fetch_add(200_000, Ordering::Relaxed);
+            }
+        }
+    }
+    assert!(player.shared.underruns() > 1, "the disk was never late");
+    assert!((200_000 - heard).abs() < 50, "every frame is heard once: {heard}");
 }
 
 #[test]

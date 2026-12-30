@@ -8,8 +8,10 @@
   import { inputText, microphone } from "../../microphone.svelte";
   import { takeExtras } from "../../phoneMix";
   import { MAX_SHIFT_MS, SHIFT_STEP_MS, takes } from "../../phoneTakes.svelte";
+  import { practice } from "../../practice.svelte";
   import { takeVideo } from "../../takeVideo.svelte";
   import type { TakeEntry } from "../../types";
+  import { videoEditor } from "../../videoEditor.svelte";
   import Icon from "../Icon.svelte";
   import LeftRecordings from "./LeftRecordings.svelte";
   import PhoneChannel from "./PhoneChannel.svelte";
@@ -56,6 +58,7 @@
 <section aria-labelledby="takes-title">
   <h2 id="takes-title">{i18n.t("phone.record.title")}</h2>
   <PhoneVideo />
+  {#if practice.on}<p class="hint">{i18n.t("phone.speed.recordings")}</p>{/if}
   {#if takes.unsaved.length > 0}<div class="left"><LeftRecordings /></div>{/if}
 
   {#if takes.list.length === 0 && heard.length === 0}
@@ -166,7 +169,7 @@
               <div class="options">
                 {#if !take.active}<button class="option" disabled={locked} onclick={() => takes.use(take)}>{i18n.t("phone.takes.use")}</button>{/if}
                 {#if take.filmBytes !== null}
-                  <button class="option" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.make(take)}>{i18n.t("phone.video.make")}</button>
+                  <button class="option" disabled={locked || app.exportProgress !== null} onclick={() => videoEditor.open(take)}>{i18n.t("phone.video.make")}</button>
                   <button class="option delete" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.remove(take)}>{i18n.t("phone.video.delete")}</button>
                 {/if}
                 <button class="option" disabled={locked} onclick={() => (newName = take.name)}>{i18n.t("phone.takes.rename")}</button>

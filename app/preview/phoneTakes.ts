@@ -7,10 +7,31 @@
 //   &count=1 keeps the count-in running; &ending=interrupted|saturated|waited|full ends a
 //   recording that way; &left=1 shows recordings left by a closed app
 import { emit } from "@tauri-apps/api/event";
-import type { LeftRecordings, Listening, PhoneInput, SongProject, TakeEntry, TransportTick } from "../src/lib/types";
+import type { LeftRecordings, Listening, PhoneInput, SongProject, TakeEntry, TransportTick, VideoEdit } from "../src/lib/types";
+import { FORMATS, coverCrop } from "../src/lib/video/formats";
 
 const DAY = 86_400;
 const NOW = Date.UTC(2026, 11, 30, 19, 5) / 1000;
+
+/** Roughly what native code draws: a musician at a drum kit, the crop and the texts. */
+function still(project: SongProject, { choices, focus }: VideoEdit, at: number): string {
+  const [w, h] = [1920, 1080];
+  const format = FORMATS.find((f) => f.id === choices.format) ?? { width: w, height: h };
+  const { sw, sh } = coverCrop(w, h, format.width, format.height);
+  const [x, y] = [(w - sw) * focus, (h - sh) * focus];
+  const escape = (s: string) => s.replace(/[<&]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const lines = [choices.title && project.title, choices.artist && project.metadata?.artist, choices.line].filter((l) => !!l) as string[];
+  const [unit, high] = [sw / 1000, sh > sw * 1.6];
+  const top = y + (high ? sh * 0.17 : sh - 40 * unit - lines.length * 34 * unit);
+  const left = x + (high ? sw * 0.06 : 40 * unit) + (choices.cover ? 120 * unit : 0);
+  const texts = lines.map((l, i) => `<text x="${left}" y="${top + (i + 1) * 34 * unit}" font-size="${(i ? 22 : 32) * unit}" font-weight="${i ? 400 : 700}" fill="#fff" fill-opacity="${i ? 0.75 : 1}">${escape(l)}</text>`).join("");
+  const cover = choices.cover ? `<rect x="${left - 120 * unit}" y="${top}" width="${100 * unit}" height="${100 * unit}" rx="${8 * unit}" fill="#7a5ea8"/>` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${format.width / 2}" height="${format.height / 2}" viewBox="${x} ${y} ${sw} ${sh}" font-family="sans-serif">
+    <defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#c9a27a"/><stop offset="1" stop-color="#27394a"/></linearGradient></defs>
+    <rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${900 + 60 * Math.sin(at)}" cy="380" r="110" fill="#3a2a20"/><rect x="760" y="500" width="300" height="400" rx="90" fill="#8b3b3b"/>
+    <circle cx="960" cy="900" r="200" fill="#ddd"/><circle cx="560" cy="780" r="120" fill="#bbb"/><circle cx="1360" cy="780" r="130" fill="#bbb"/><ellipse cx="420" cy="420" rx="170" ry="26" fill="#d9b64a"/><ellipse cx="1520" cy="400" rx="190" ry="28" fill="#d9b64a"/>${cover}${texts}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
 export function mockTakes(project: SongProject, params: URLSearchParams) {
   const entry = (n: number, name: string, daysAgo: number, offsetSecs: number, lengthSecs: number): TakeEntry => ({
@@ -36,6 +57,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   }
   let recordingSince: number | null = null;
   let filming = false;
+  let cancelled = false;
   const mic = params.get("mic");
   const connected = [
     ...(mic === "refused" ? [{ id: "cam", name: "HD Pro Webcam C920", channels: 2 }, { id: "usb", name: "Scarlett 2i2 USB", channels: 2 }] : []),
@@ -78,11 +100,17 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     void emit("take-finished", { ending: ending === "interrupted" ? ending : "stopped", take, error: null, overflowed: false, waited: ending === "waited", filmLost: false, song: view() });
   }
 
+  /** Speed and key while practising. */
+  let practice = { speed: 1, key: 0 };
+
   view();
   return {
     /** Answers a command, or returns `undefined` if it is not one of these. */
-    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean; film: boolean; front: boolean }): unknown {
+    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean; film: boolean; front: boolean; edit: VideoEdit; at: number; speed: number; key: number }): unknown {
       switch (cmd) {
+        case "set_practice":
+          practice = { speed: args.speed, key: args.key };
+          return null;
         case "open_microphone":
           return listen();
         case "close_microphone":
@@ -109,9 +137,18 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
         case "remove_take_film":
           takes = takes.map((t) => (t.id === args.id ? { ...t, filmBytes: null } : t));
           return { takes: structuredClone(takes), newShiftMs, input };
+        case "open_film":
+          return { width: 1920, height: 1080, part: { from: 0, to: 214.4 }, outline: Array.from({ length: 160 }, (_, i) => (i < 6 || i > 150 ? 4 : 150 + 100 * Math.sin(i / 9) * Math.sin(i * 1.7))), choices: { format: "filmed", cover: false, title: false, artist: false, line: "" } };
+        case "film_still":
+          return still(project, args.edit, args.at);
+        case "cancel_take_video":
+          cancelled = true;
+          return null;
         case "export_take_video":
+          cancelled = false;
           return (async () => {
             for (let p = 0.02; p <= 1; p += 0.02) {
+              if (cancelled) throw { code: "cancelled", message: "" };
               void emit("export-progress", p);
               await new Promise((r) => setTimeout(r, params.get("slow") === "1" ? 1000 : 20));
             }
@@ -121,6 +158,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
           const microphone = listen();
           clearInterval(levels);
           recordingSince = performance.now();
+          practice = { speed: 1, key: 0 };
           filming = args.film;
           return { fromSecs: 0, microphone };
         }
@@ -161,7 +199,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     },
     /** What differs from a song that plays, while recording. */
     transport(): Partial<TransportTick> {
-      if (recordingSince === null) return params.get("paused") === "1" ? { playing: false, positionSecs: 0 } : {};
+      if (recordingSince === null) return { ...practice, ...(params.get("paused") === "1" ? { playing: false, positionSecs: 0 } : {}) };
       const countingIn = params.get("count") === "1";
       return { recording: true, countingIn, positionSecs: countingIn ? 0 : (performance.now() - recordingSince) / 1000 + 71 };
     },

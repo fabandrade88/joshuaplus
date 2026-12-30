@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use joshua_core::import::take_copy;
+use joshua_core::peaks::{MAX_BUCKETS, loudness_of_file};
+use joshua_core::security::resolve_within;
 use joshua_core::stems::free_stems;
 use joshua_core::workspace::Workspace;
 use tauri::{AppHandle, Manager};
@@ -12,6 +14,9 @@ use tauri::{AppHandle, Manager};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
 use crate::state::{AppState, lock};
+
+/// Steps per second of a song's loudness: a few for every beat.
+const LOUDNESS_RATE: f64 = 10.0;
 
 /// Bundle identifier of the phone app.
 const IDENTIFIER: &str = "app.joshuaplus.mobile";
@@ -150,6 +155,23 @@ pub async fn free_song_space(app: AppHandle, id: String) -> ApiResult<()> {
     .map_err(|_| ApiError::new("internal", "freeing space crashed"))?
 }
 
+/// How loud a song is from its start to its end, in equal steps, for the
+/// chart of its bars. It describes the imported file, whatever the mixer is
+/// set to: that one is there for every song and has to be read only once.
+#[tauri::command]
+pub async fn song_loudness(app: AppHandle, id: String) -> ApiResult<Vec<u8>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ws = phone_state(&app)?.workspace()?;
+        let song = ws.load_project(&id)?;
+        let source = resolve_within(&ws.song_dir(&id)?, &song.source_file)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let steps = (song.duration_secs * LOUDNESS_RATE).ceil() as usize;
+        Ok(loudness_of_file(&source, ws.limits(), song.duration_secs, steps.min(MAX_BUCKETS))?)
+    })
+    .await
+    .map_err(|_| ApiError::new("internal", "reading the song crashed"))?
+}
+
 /// Opens the system's share sheet for an exported file.
 #[tauri::command]
 pub async fn share_export(app: AppHandle, path: String) -> ApiResult<()> {
@@ -198,13 +220,14 @@ fn is_picker_copy(app: &AppHandle, path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{delete_older, file_path};
-    use std::path::Path;
+    use super::delete_older;
     use std::time::Duration;
 
     #[cfg(unix)]
     #[test]
     fn picked_files_are_recognised_as_paths_or_addresses() {
+        use super::file_path;
+        use std::path::Path;
         let song = Some(Path::new("/tmp/Minha Canção.mp3"));
         assert_eq!(file_path("/tmp/Minha Canção.mp3").as_deref(), song);
         assert_eq!(file_path("file:///tmp/Minha%20Can%C3%A7%C3%A3o.mp3").as_deref(), song);

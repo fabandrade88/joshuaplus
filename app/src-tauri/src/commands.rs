@@ -19,7 +19,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
+use crate::library;
 use crate::player::{apply_mix, open_session};
+use crate::practice::play_as_it_is;
 use crate::settings::{LOCALES, SeparatorChoice};
 use crate::state::{AppState, LoadedSong, lock};
 use crate::ticker::flush_dirty;
@@ -271,12 +273,7 @@ pub fn rename_song(state: State<'_, AppState>, id: String, title: String) -> Api
         return Err(ApiError::invalid("title too long"));
     }
     flush_dirty(&state);
-    let project = state.workspace()?.rename_song(&id, &title)?;
-    if let Some(song) = lock(&state.current).as_mut().filter(|s| s.project.id == id) {
-        song.project.title.clone_from(&project.title);
-        song.project.title_edited = true;
-    }
-    Ok(project.title)
+    library::rename_song(&state, &id, &title)
 }
 
 #[tauri::command]
@@ -310,47 +307,44 @@ pub fn list_folders(state: State<'_, AppState>) -> ApiResult<Vec<Folder>> {
     Ok(state.workspace()?.list_folders()?)
 }
 
-#[tauri::command]
+// Changing folders writes a file for every song they hold. That happens off
+// the main thread, which draws the interface.
+
+#[tauri::command(async)]
 pub fn create_folder(state: State<'_, AppState>, name: String, color: String) -> ApiResult<Folder> {
+    let _changing = lock(&state.folder_lock);
     Ok(state.workspace()?.create_folder(&name, &color)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_folder(
     state: State<'_, AppState>,
     id: String,
     name: Option<String>,
     color: Option<String>,
 ) -> ApiResult<Folder> {
+    let _changing = lock(&state.folder_lock);
     Ok(state.workspace()?.update_folder(&id, name.as_deref(), color.as_deref())?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_folder(state: State<'_, AppState>, id: String) -> ApiResult<()> {
-    state.workspace()?.delete_folder(&id)?;
-    // Keep the open song consistent, or autosave would write the dead id back.
-    if let Some(song) = lock(&state.current).as_mut().filter(|s| s.project.folder.as_deref() == Some(id.as_str())) {
-        song.project.folder = None;
-    }
-    Ok(())
+    library::delete_folder(&state, &id)
 }
 
 /// Saves the playlist order of a folder; returns the order actually stored.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reorder_folder(state: State<'_, AppState>, id: String, order: Vec<String>) -> ApiResult<Vec<String>> {
     if order.len() > joshua_core::folders::MAX_PLAYLIST {
         return Err(ApiError::invalid("playlist too long"));
     }
+    let _changing = lock(&state.folder_lock);
     Ok(state.workspace()?.reorder_folder(&id, &order)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn move_song(state: State<'_, AppState>, id: String, folder: Option<String>) -> ApiResult<()> {
-    let project = state.workspace()?.move_song(&id, folder.as_deref())?;
-    if let Some(song) = lock(&state.current).as_mut().filter(|s| s.project.id == id) {
-        song.project.folder = project.folder;
-    }
-    Ok(())
+    library::move_song(&state, &id, folder.as_deref())
 }
 
 // ── Engines ─────────────────────────────────────────────────────────────────
@@ -440,7 +434,7 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     let _loading = lock(&state.load_lock);
     flush_dirty(&state);
     let ws = state.workspace()?;
-    let project = ws.load_project(id)?;
+    let mut project = ws.load_project(id)?;
     if state.phone {
         state.ensure_engine();
     }
@@ -448,7 +442,11 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     let (session, peaks) = open_session(&ws, &project, rate, state.phone)?;
 
     let mut audio_ready = false;
+    let another = lock(&state.current).as_ref().is_none_or(|open| open.project.id != id);
     if let Some(engine) = lock(&state.engine).as_mut() {
+        if another {
+            play_as_it_is(engine.shared());
+        }
         apply_mix(engine.shared(), &project);
         engine.shared().set_loop(None);
         engine.shared().seek(0);
@@ -462,6 +460,10 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
         && let Err(e) = crate::ticker::save(&ws, old)
     {
         log::warn!("could not save previous song: {e}");
+    }
+    // Renamed or moved to another folder while it was being opened.
+    if let Ok(saved) = ws.load_project(id) {
+        (project.title, project.title_edited, project.folder) = (saved.title, saved.title_edited, saved.folder);
     }
     *current = Some(LoadedSong { project: project.clone(), dirty: false, superseded: false, session_rate: rate });
     Ok(song_view(&ws, project, peaks, audio_ready))

@@ -4,6 +4,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use joshua_core::separation::StemFormat;
+use joshua_core::video_edit::VideoChoices;
 use serde::{Deserialize, Serialize};
 
 pub const LOCALES: &[&str] = &["en", "pt-BR", "de"];
@@ -84,7 +85,7 @@ pub struct Settings {
     pub separator: SeparatorChoice,
     /// How the instruments of new separations are stored. Written only if it
     /// is not the default, so that older versions can still read the file.
-    #[serde(skip_serializing_if = "is_default_format")]
+    #[serde(skip_serializing_if = "is_default")]
     pub stem_format: StemFormat,
     pub output_device: Option<String>,
     /// LALAL.AI license key. Never sent to the UI.
@@ -101,6 +102,9 @@ pub struct Settings {
     /// Phone app: inputs that were used, the last one first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phone_inputs: Vec<PhoneInput>,
+    /// Phone app: format and texts of the last video.
+    #[serde(skip_serializing_if = "is_default")]
+    pub phone_video: VideoChoices,
     /// Where exports go; `None` = `<workspace>/Exports`.
     pub export_dir: Option<PathBuf>,
     /// Linux AppImage: menu entry wanted (`None` = not asked yet).
@@ -130,6 +134,7 @@ impl Default for Settings {
             record_offset_ms: 0.0,
             phone_input: None,
             phone_inputs: Vec::new(),
+            phone_video: VideoChoices::default(),
             export_dir: None,
             desktop_entry: None,
             update_check: true,
@@ -140,10 +145,8 @@ impl Default for Settings {
     }
 }
 
-// serde passes a reference.
-#[allow(clippy::trivially_copy_pass_by_ref)]
-fn is_default_format(format: &StemFormat) -> bool {
-    *format == StemFormat::default()
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Settings {
@@ -205,6 +208,7 @@ impl Settings {
         }
         self.phone_inputs.retain(|i| i.id.len() <= 512 && i.name.len() <= 512);
         self.phone_inputs.truncate(MAX_PHONE_INPUTS);
+        self.phone_video = std::mem::take(&mut self.phone_video).cleaned();
         if self.drums.port_id.as_deref().is_some_and(|p| p.len() > 512) {
             self.drums.port_id = None;
         }
@@ -214,6 +218,8 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use joshua_core::video_edit::VideoFormat;
+
     use super::*;
 
     #[test]
@@ -265,6 +271,25 @@ mod tests {
         // Desktop files stay readable for older versions.
         Settings::default().save(&path).unwrap();
         assert!(!std::fs::read_to_string(&path).unwrap().contains("phoneInput"));
+    }
+
+    #[test]
+    fn the_last_video_is_remembered_only_once_there_was_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        Settings::default().save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("phoneVideo"), "older versions can read it");
+        let phone_video = VideoChoices {
+            format: VideoFormat::Vertical,
+            title: true,
+            line: "Bateria 🥁".into(),
+            ..Default::default()
+        };
+        let s = Settings { phone_video, ..Default::default() };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        std::fs::write(&path, r#"{"phoneVideo":{"line":"a\nb\u202ec"}}"#).unwrap();
+        assert_eq!(Settings::load(&path).phone_video.line, "a bc");
     }
 
     #[cfg(unix)]

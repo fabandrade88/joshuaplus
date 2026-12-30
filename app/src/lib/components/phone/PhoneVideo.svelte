@@ -1,28 +1,25 @@
 <script lang="ts">
-  // What can be done with a film: join it with the song, watch the result and
-  // share it.
+  // What can be done with a film: make a video of it with the song, watch the
+  // result and share it.
   import { app } from "../../app.svelte";
   import { i18n } from "../../i18n/index.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { takeVideo } from "../../takeVideo.svelte";
+  import { videoEditor } from "../../videoEditor.svelte";
+  import VideoProgress from "./VideoProgress.svelte";
 
-  const percent = $derived(Math.round((app.exportProgress ?? 0) * 100));
   const filmed = $derived(takes.list.find((t) => t.id === takes.filmed?.id && takes.filmed?.songId === app.song?.project.id));
 </script>
 
 {#if takeVideo.making}
   <div class="card">
-    <p class="tabular">{i18n.t("phone.video.making")} · {percent}%</p>
-    <div class="bar" role="progressbar" aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100" aria-label={i18n.t("phone.video.making")}>
-      <span style={`width:${percent}%`}></span>
-    </div>
-    <p class="sub">{i18n.t("phone.keepOpen")}</p>
+    <VideoProgress />
   </div>
 {:else if filmed}
   <div class="card">
     <p>{i18n.t("phone.video.filmed", { name: filmed.name })}</p>
     <p class="sub">{i18n.t("phone.video.what")}</p>
-    <button class="action" disabled={!takes.canRecord || app.exportProgress !== null} onclick={() => takeVideo.make(filmed)}>{i18n.t("phone.video.make")}</button>
+    <button class="action" disabled={!takes.canRecord || app.exportProgress !== null} onclick={() => videoEditor.open(filmed)}>{i18n.t("phone.video.make")}</button>
   </div>
 {:else if takeVideo.ready}
   <div class="card">
@@ -51,15 +48,6 @@
   .sub {
     color: var(--text-dim);
     font-size: var(--fs-small);
-  }
-  .bar {
-    height: 6px;
-    background: var(--line-strong);
-  }
-  .bar span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
   }
   .buttons {
     display: grid;

@@ -32,6 +32,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::error::{CoreError, Result};
+use crate::practice::are_drums;
 use crate::resample::StreamResampler;
 use crate::security::Limits;
 use source::Source;
@@ -125,6 +126,14 @@ impl StreamTrack {
         self
     }
 
+    /// Whether it is a recording of drums, worked out from a few places in it
+    /// (a few hundredths of a second).
+    #[must_use]
+    pub fn are_drums(&mut self, rate: u32) -> bool {
+        let start = self.start;
+        self.source.is_some() && are_drums(rate, self.frames, |at, left, right| self.read(start + at, left, right))
+    }
+
     /// Fills `left` and `right` with the timeline from frame `at` on.
     fn read(&mut self, at: u64, left: &mut [f32], right: &mut [f32]) {
         left.fill(0.0);
@@ -190,6 +199,9 @@ pub struct Stream {
     /// An offline render: pages arrive in [`wait`](Self::wait) only.
     offline: bool,
     reader: Option<JoinHandle<()>>,
+    /// See [`keep`](Self::keep).
+    #[cfg(test)]
+    kept: Vec<Page>,
 }
 
 impl std::fmt::Debug for Stream {
@@ -236,6 +248,8 @@ impl Stream {
             length,
             offline: false,
             reader: Some(reader),
+            #[cfg(test)]
+            kept: Vec::new(),
         })
     }
 
@@ -275,7 +289,10 @@ impl Stream {
     /// the frames left in it from there. `None` while it has not arrived.
     pub(crate) fn page(&self, position: u64) -> Option<(&Page, usize, usize)> {
         let number = position / PAGE as u64;
-        let page = self.slots.iter().flatten().find(|p| p.number == number)?;
+        let here = self.slots.iter().flatten();
+        #[cfg(test)]
+        let here = here.chain(&self.kept);
+        let page = here.into_iter().find(|p| p.number == number)?;
         #[allow(clippy::cast_possible_truncation)] // less than a page
         let from = (position % PAGE as u64) as usize;
         Some((page, from, PAGE - from))
@@ -308,6 +325,17 @@ impl Stream {
     #[cfg(test)]
     pub(crate) fn hold(&mut self, hold: bool) {
         self.offline = hold;
+    }
+
+    /// Holds on to the pages with the frames `from..to`, and to no others. A
+    /// jump reaches the reader when it is rendered, so what played before it
+    /// is still there then. A test that waits for the new place first would
+    /// lose it.
+    #[cfg(test)]
+    pub(crate) fn keep(&mut self, from: u64, to: u64) {
+        let copy = |p: &Page| Page { number: p.number, samples: p.samples.clone() };
+        let here = |number: u64| self.slots.iter().flatten().find(|p| p.number == number).map(copy);
+        self.kept = pages(from, to).filter_map(here).collect();
     }
 
     /// Waits until the `frames` from `position` on are here, for a render

@@ -3,19 +3,21 @@
 //! one, and its path is the bookmark.
 
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, UNIX_EPOCH};
 
 use joshua_core::CoreError;
-use joshua_core::security::{allowed_extension, create_exclusive, ensure_inside, open_regular};
+use joshua_core::security::{allowed_extension, create_exclusive, ensure_inside, open_regular, read_limited};
+use joshua_core::test_card::test_card;
+use joshua_core::video_edit::Look;
 use joshua_engine::input::{InputDeviceInfo, list_input_devices};
 use tauri::AppHandle;
 
 use super::{
-    AudioInput, CameraView, FilmCount, FilmRange, FolderFile, InputChange, MAX_DEPTH, MAX_ENTRIES, MAX_FILES,
-    NowPlaying, PickedFolder, RemoteCommand, SoundDelay, max_bytes, unavailable,
+    AudioInput, CameraView, FilmCount, FilmRange, FilmShape, FolderFile, InputChange, MAX_DEPTH, MAX_ENTRIES,
+    MAX_FILES, NowPlaying, PickedFolder, RemoteCommand, SoundDelay, VideoParts, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::lock;
@@ -68,22 +70,54 @@ pub fn take_inputs_changed() -> bool {
     false
 }
 
-// A computer films in the desktop app.
+// A computer films in the desktop app. Here the camera is a stand-in as well:
+// it shows nothing, and its film only says how long it is. Its pictures are a
+// test card, which is enough to try the screens of a filmed take.
 
-pub fn open_camera(_app: &AppHandle, _front: bool) -> ApiResult<CameraView> {
-    Err(ApiError::new("no_camera", "no camera on this system"))
+const PICTURES_PER_SEC: f64 = 30.0;
+/// As far apart as the moments where a film of the iPhone can be cut.
+const COPIED_FROM_EVERY: f64 = 0.5;
+
+/// The film that is being made, and when it began.
+static FILMING: Mutex<Option<(PathBuf, f64)>> = Mutex::new(None);
+
+fn no_camera() -> ApiError {
+    ApiError::new("no_camera", "no camera on this system")
+}
+
+pub fn open_camera(_app: &AppHandle, front: bool) -> ApiResult<CameraView> {
+    if cfg!(mobile) { Err(no_camera()) } else { Ok(CameraView { front, can_flip: true }) }
 }
 
 pub fn close_camera(_app: &AppHandle) -> ApiResult<()> {
     Ok(())
 }
 
-pub fn start_filming(_app: &AppHandle, _to: &Path) -> ApiResult<f64> {
-    Err(unavailable())
+pub fn start_filming(app: &AppHandle, to: &Path) -> ApiResult<f64> {
+    if cfg!(mobile) {
+        return Err(no_camera());
+    }
+    let now = host_time(app)?;
+    *lock(&FILMING) = Some((to.to_path_buf(), now));
+    Ok(now)
 }
 
-pub fn stop_filming(_app: &AppHandle) -> ApiResult<FilmCount> {
-    Err(unavailable())
+pub fn stop_filming(app: &AppHandle) -> ApiResult<FilmCount> {
+    let (to, since) = lock(&FILMING).take().ok_or_else(unavailable)?;
+    let secs = host_time(app)? - since;
+    write_film(&to, secs)?;
+    Ok(FilmCount { pictures: (secs * PICTURES_PER_SEC) as u32, left_out: 0 })
+}
+
+fn write_film(to: &Path, secs: f64) -> ApiResult<()> {
+    create_exclusive(to, false)?.write_all(secs.to_string().as_bytes()).map_err(CoreError::from)?;
+    Ok(())
+}
+
+fn read_film(film: &Path) -> ApiResult<f64> {
+    let text = read_limited(film, 64)?;
+    let secs = std::str::from_utf8(&text).ok().and_then(|t| t.parse().ok());
+    secs.ok_or_else(|| ApiError::new("io", "not a film of this stand-in"))
 }
 
 pub fn camera_stopped() -> bool {
@@ -95,15 +129,36 @@ pub fn sound_delay(_app: &AppHandle) -> Option<SoundDelay> {
 }
 
 pub fn host_time(_app: &AppHandle) -> ApiResult<f64> {
+    static START: OnceLock<Instant> = OnceLock::new();
+    Ok(START.get_or_init(Instant::now).elapsed().as_secs_f64())
+}
+
+pub fn film_shape(_app: &AppHandle, film: &Path) -> ApiResult<FilmShape> {
+    Ok(FilmShape { width: 1_920, height: 1_080, secs: read_film(film)? })
+}
+
+pub fn film_range(_app: &AppHandle, film: &Path, at: f64, copied: bool) -> ApiResult<FilmRange> {
+    let to = read_film(film)?;
+    let step = if copied { COPIED_FROM_EVERY } else { 1.0 / PICTURES_PER_SEC };
+    Ok(FilmRange { from: (at.clamp(0.0, to) / step).floor() * step, to })
+}
+
+pub fn film_still(app: &AppHandle, film: &Path, at: f64, look: Option<&Look>, side: u32) -> ApiResult<String> {
+    let FilmShape { width, height, secs } = film_shape(app, film)?;
+    Ok(test_card((width, height), at / secs, look, side)?)
+}
+
+pub fn make_video(
+    _app: &AppHandle,
+    _parts: &VideoParts<'_>,
+    _to: &Path,
+    _progress: impl Fn(f32) + Send + Sync + 'static,
+) -> ApiResult<()> {
     Err(unavailable())
 }
 
-pub fn film_range(_app: &AppHandle, _film: &Path, _at: f64) -> ApiResult<FilmRange> {
-    Err(unavailable())
-}
-
-pub fn join_video(_app: &AppHandle, _film: &Path, _from: f64, _sound: &Path, _to: &Path) -> ApiResult<()> {
-    Err(unavailable())
+pub fn cancel_video(_app: &AppHandle) -> ApiResult<()> {
+    Ok(())
 }
 
 pub fn play_video(_app: &AppHandle, _path: &Path) -> ApiResult<()> {

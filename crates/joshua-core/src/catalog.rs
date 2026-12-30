@@ -780,9 +780,11 @@ mod tests {
         assert_eq!(catalog.song_in_library(&ws, &id, "a/01 Tune.mp3"), imported);
         assert_eq!(catalog.song_in_library(&ws, &id, "b.mp3"), None);
 
-        // Another title does not matter.
+        // Another title does not matter, nor the user's own folder it is in.
         let project = crate::project::SongProject { title: "Mine".into(), ..ws.load_project("tune-1").unwrap() };
         ws.save_project(&project).unwrap();
+        let list = ws.create_folder("Sunday", "amber").unwrap();
+        ws.move_song("tune-1", Some(&list.id)).unwrap();
         assert_eq!(catalog.song_in_library(&ws, &id, "a/01 Tune.mp3"), imported);
 
         // Nor does moving the file, or a new date with the same size.
@@ -946,7 +948,8 @@ mod tests {
             let read = Catalog::load(&ws).unwrap();
             prop_assert_eq!(&read, &catalog);
             for song in &read.folders[0].songs {
-                prop_assert!(Path::new(&song.path).components().all(|c| matches!(c, std::path::Component::Normal(_))));
+                // As a phone sees it, wherever this runs: to Windows, "a:" is a drive.
+                prop_assert!(song.path.split('/').all(|part| !matches!(part, "" | "." | "..")), "{}", song.path);
             }
             prop_assert_eq!(read.list(&ws)[0].songs.len(), read.folders[0].songs.len());
         }

@@ -2,14 +2,15 @@
   import { onMount, tick } from "svelte";
   import { app } from "../../app.svelte";
   import { catalog } from "../../catalog.svelte";
-  import { formatBpm, formatSize, formatTime } from "../../format";
+  import { formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
-  import type { MessageKey } from "../../i18n/en";
-  import type { JobUpdate, SongSummary } from "../../types";
+  import { lists } from "../../lists.svelte";
+  import { jobText, songText } from "../../songText";
   import Icon from "../Icon.svelte";
   import CatalogFolder from "./CatalogFolder.svelte";
   import EngineDownload from "./EngineDownload.svelte";
   import LeftRecordings from "./LeftRecordings.svelte";
+  import PhoneLists from "./PhoneLists.svelte";
   import WavStems from "../WavStems.svelte";
   import Logo from "../Logo.svelte";
 
@@ -47,22 +48,6 @@
   /** The results start right below the search field. */
   function showResults(): void {
     if (scroller && searchTop) scroller.scrollTop = Math.min(scroller.scrollTop, searchTop.offsetTop);
-  }
-
-  function jobText(job: JobUpdate): string {
-    if (job.status === "failed") return i18n.error(job.error?.code);
-    if (job.status === "cancelled") return i18n.t("jobs.cancelled");
-    if (job.status === "done") return i18n.t("jobs.done");
-    if (!job.stage || job.status === "queued") return i18n.t("jobs.queued");
-    const stage = i18n.t(`stage.${job.stage}` as MessageKey);
-    return job.stage === "separating" ? `${stage} · ${Math.round(job.progress * 100)}%` : stage;
-  }
-
-  function songText(song: SongSummary, separation: JobUpdate | undefined): string {
-    if (app.loadingId === song.id) return i18n.t("song.loading");
-    if (separation) return jobText(separation);
-    if (app.isAwaitingEngine(song.id)) return i18n.t("jobs.queued");
-    return [song.artist, formatTime(song.durationSecs), `${formatBpm(song.bpm)} BPM`].filter(Boolean).join(" · ");
   }
 </script>
 
@@ -140,6 +125,7 @@
     {/if}
 
     {#if !searching}
+      {#if app.songs.length > 0 || app.folders.length > 0}<PhoneLists />{/if}
       <div class="list-title">
         <h2>{i18n.t("phone.songs")}</h2>
         {#if stemsBytes > 0}
@@ -157,7 +143,7 @@
         {#each catalog.songs as song (song.id)}
           {@const separation = app.separationOf(song.id)}
           <li>
-            <button class="song" disabled={app.loadingId !== null} aria-busy={app.loadingId === song.id} onclick={() => app.openSong(song.id)}>
+            <button class="song" disabled={app.loadingId !== null} aria-busy={app.loadingId === song.id} onclick={() => lists.open(song.id)}>
               <span class="art">{#if song.cover}<img src={song.cover} alt="" />{:else}<Icon name="music" size={20} />{/if}</span>
               <span class="text">
                 <span class="name">{song.title}</span>

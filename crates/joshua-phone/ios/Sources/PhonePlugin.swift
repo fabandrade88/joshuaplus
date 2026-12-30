@@ -36,7 +36,10 @@ final class PhonePlugin: Plugin {
       player.start(send)
       camera.onStopped = { send(.cameraStopped) }
       sound.note = { send(.note($0)) }
-      Visibility.start(send) { [sound, soundQueue] in soundQueue.async { try? sound.settle() } }
+      Visibility.start(send) { [weak self, sound, soundQueue] in
+        self?.stopDrawing()
+        soundQueue.async { try? sound.settle() }
+      }
       invoke.resolve()
     }
   }
@@ -118,30 +121,71 @@ final class PhonePlugin: Plugin {
     invoke.resolve(["value": Camera.hostTime()])
   }
 
+  // MARK: Videos to share
+
+  private let videoLock = NSLock()
+  /// Ends the video that is being made, and whether its pictures are drawn.
+  private var making: (stop: Stop, drawn: Bool)?
+
+  private struct FilmArgs: Decodable { let film: String }
+
+  @objc func filmShape(_ invoke: Invoke) throws {
+    let film = URL(fileURLWithPath: try invoke.parseArgs(FilmArgs.self).film)
+    answer(invoke) { try await Video.shape(of: film) }
+  }
+
   private struct RangeArgs: Decodable {
     let film: String
     let at: Double
+    let copied: Bool
   }
 
   @objc func filmRange(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(RangeArgs.self)
-    answer(invoke) { try await Video.range(of: URL(fileURLWithPath: args.film), at: args.at) }
+    answer(invoke) { try await Video.range(of: URL(fileURLWithPath: args.film), at: args.at, copied: args.copied) }
   }
 
-  private struct JoinArgs: Decodable {
+  private struct StillArgs: Decodable {
     let film: String
-    let from: Double
-    let sound: String
-    let to: String
+    let at: Double
+    let look: Look?
+    let side: Double
   }
 
-  @objc func joinVideo(_ invoke: Invoke) throws {
-    let args = try invoke.parseArgs(JoinArgs.self)
+  @objc func filmStill(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(StillArgs.self)
     answer(invoke) {
-      let (film, sound) = (URL(fileURLWithPath: args.film), URL(fileURLWithPath: args.sound))
-      try await Video.join(film: film, from: args.from, sound: sound, to: URL(fileURLWithPath: args.to))
+      let film = URL(fileURLWithPath: args.film)
+      let jpeg = try await Painter.still(of: film, at: args.at, look: args.look, side: args.side)
+      return ["value": jpeg.base64EncodedString()]
+    }
+  }
+
+  private struct MakeArgs: Decodable {
+    let parts: Video.Parts
+    let to: String
+    let progress: Channel
+  }
+
+  @objc func makeVideo(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(MakeArgs.self)
+    let stop = Stop()
+    videoLock.withLock { making = (stop, args.parts.look != nil) }
+    answer(invoke) {
+      try await Video.make(args.parts, URL(fileURLWithPath: args.to), stop) { try? args.progress.send(["value": $0]) }
       return Nothing()
     }
+  }
+
+  @objc func cancelVideo(_ invoke: Invoke) {
+    videoLock.withLock { making?.stop.now(PhoneError(code: "cancelled", text: "cancelled")) }
+    invoke.resolve()
+  }
+
+  /// iOS takes the graphics chip and the encoder from an app that nobody
+  /// sees. Ends what needs them; Rust begins again when the app is back.
+  private func stopDrawing() {
+    videoLock.withLock { if let making, making.drawn { making.stop.now(PhoneError.interrupted) } }
   }
 
   @objc func playVideo(_ invoke: Invoke) throws {

@@ -193,6 +193,18 @@ impl ClickTrack {
         &self.voices[index.min(self.voices.len() - 1)]
     }
 
+    /// Position and accent of the clicks in `from..to`.
+    pub(crate) fn between(&self, from: i64, to: i64) -> impl Iterator<Item = (i64, bool)> + '_ {
+        let first = self.positions.partition_point(|p| *p < from);
+        let clicks = self.positions[first..].iter().zip(&self.accents[first..]);
+        clicks.map(|(p, a)| (*p, *a)).take_while(move |(p, _)| *p < to)
+    }
+
+    /// Length of the longest click of all voices.
+    pub(crate) fn longest(&self) -> i64 {
+        self.voices.iter().map(ClickSounds::longest).max().unwrap_or(0) as i64
+    }
+
     /// Adds clicks overlapping `[start, start + left.len())` into the buffers.
     pub fn render_add(&self, start: i64, left: &mut [f32], right: &mut [f32], gains: [f32; 2], voice: usize) {
         let sounds = self.voice(voice);

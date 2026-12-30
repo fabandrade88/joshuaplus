@@ -1,11 +1,17 @@
 // Videos of the phone app: a take that was filmed, joined with the mix of
 // the song. The file stays in the library's Exports folder.
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { api } from "./api";
+import { api, isApiError } from "./api";
 import { app } from "./app.svelte";
 import { i18n } from "./i18n/index.svelte";
 import { takes } from "./phoneTakes.svelte";
-import type { TakeEntry } from "./types";
+import type { TakeEntry, VideoEdit } from "./types";
+
+/** The user knows that they cancelled. */
+function unlessCancelled(e: unknown): null {
+  if (isApiError(e) && e.code === "cancelled") return null;
+  throw e;
+}
 
 class TakeVideo {
   /** The take whose video is being made. */
@@ -18,18 +24,25 @@ class TakeVideo {
     return this.made?.songId === app.song?.project.id ? (this.made?.path ?? null) : null;
   }
 
-  async make(take: TakeEntry): Promise<void> {
-    if (this.making || app.exportProgress !== null || !(await takes.use(take))) return;
+  /** Says whether there is a video now. */
+  async make(take: TakeEntry, edit: VideoEdit): Promise<boolean> {
+    if (this.making || app.exportProgress !== null || !(await takes.use(take))) return false;
     const songId = app.song?.project.id;
-    if (!songId) return;
+    if (!songId) return false;
     this.made = null;
-    takes.filmed = null;
     this.making = take.id;
     app.exportProgress = 0;
-    const path = await app.guard(() => api.exportTakeVideo(take.id));
+    const path = await app.guard(() => api.exportTakeVideo(take.id, edit).catch(unlessCancelled));
     app.exportProgress = null;
     this.making = null;
-    if (path) this.made = { songId, path };
+    if (!path) return false;
+    this.made = { songId, path };
+    takes.filmed = null;
+    return true;
+  }
+
+  async cancel(): Promise<void> {
+    await app.guard(() => api.cancelTakeVideo());
   }
 
   async watch(): Promise<void> {

@@ -5,6 +5,7 @@
   import { camera } from "../../camera.svelte";
   import { inputText } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
+  import { practice } from "../../practice.svelte";
   import Icon from "../Icon.svelte";
   import PhoneRecorder from "./PhoneRecorder.svelte";
 
@@ -47,6 +48,7 @@
     {:else if camera.view}
       <footer>
         <p>{i18n.t("phone.camera.sound", { input })}</p>
+        {#if practice.on}<p>{i18n.t("phone.speed.recordings")}</p>{/if}
         <button class="record" aria-label={i18n.t("phone.camera.start")} disabled={!takes.canRecord} onclick={() => takes.start(true)}><span></span></button>
       </footer>
     {/if}

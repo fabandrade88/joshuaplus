@@ -5,11 +5,12 @@
 //! exclusively through the lock-free atomics in [`SharedState`]; sessions are
 //! swapped by the engine through a wait-free queue.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::audio::{StereoBuffer, db_to_gain};
 use crate::error::Result;
 use crate::metronome::{ClickTrack, CountIn, MAX_COUNT_IN_CLICKS, mix_sound};
+use crate::practice::{MAX_KEY, Practice, SPEEDS};
 use crate::project::MAX_TAKE_DB;
 use crate::room::Room;
 use crate::stream::{Page, Stream};
@@ -192,6 +193,10 @@ pub struct SharedState {
     count_in_len: AtomicUsize,
     /// Selected click voice (`ClickSound::index`).
     click_voice: AtomicU32,
+    /// Speed (1 is the song's own) and key in semitones, for practising. Only
+    /// a session made [for it](Session::for_practice) listens to them.
+    speed: AtomicF32,
+    key: AtomicI32,
     /// Set when playback reached the end of the song (playlist advance).
     ended: AtomicBool,
     underruns: AtomicU64,
@@ -224,6 +229,8 @@ impl Default for SharedState {
             count_in_accents: AtomicU64::new(0),
             count_in_len: AtomicUsize::new(0),
             click_voice: AtomicU32::new(0),
+            speed: AtomicF32::new(1.0),
+            key: AtomicI32::new(0),
             ended: AtomicBool::new(false),
             underruns: AtomicU64::new(0),
             monitor_gain: std::array::from_fn(|_| AtomicF32::new(0.0)),
@@ -247,6 +254,33 @@ impl SharedState {
         self.playing.load(Ordering::Acquire)
     }
 
+    /// Sets the speed the song is practised at, clamped to [`SPEEDS`].
+    pub fn set_speed(&self, speed: f32) {
+        self.speed.store(if speed.is_finite() { speed.clamp(*SPEEDS.start(), *SPEEDS.end()) } else { 1.0 });
+    }
+
+    #[must_use]
+    pub fn speed(&self) -> f32 {
+        self.speed.load()
+    }
+
+    /// Sets the key the song is practised in, in semitones from its own,
+    /// clamped to `-`[`MAX_KEY`]`..=`[`MAX_KEY`].
+    pub fn set_key(&self, semitones: i32) {
+        self.key.store(semitones.clamp(-MAX_KEY, MAX_KEY), Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn key(&self) -> i32 {
+        self.key.load(Ordering::Relaxed)
+    }
+
+    /// Whether the song is asked for as it is, at its own speed and key.
+    #[must_use]
+    pub fn is_original(&self) -> bool {
+        self.speed() == 1.0 && self.key() == 0
+    }
+
     /// Current playhead in session frames.
     #[must_use]
     pub fn position(&self) -> i64 {
@@ -256,7 +290,7 @@ impl SharedState {
     /// The audio thread notes that it rendered `frames` frames, from song
     /// frame `from` on, and that the device plays the first one at `at`.
     pub fn note_output(&self, from: i64, frames: usize, at: i64, rate: u32) {
-        let steady = self.is_playing() && self.position() - from == frames as i64;
+        let steady = self.is_playing() && self.is_original() && self.position() - from == frames as i64;
         let zero = if steady && rate > 0 { at - nanos(from, rate) } else { UNKNOWN };
         self.song_rate.store(rate, Ordering::Relaxed);
         self.song_zero.store(zero, Ordering::Relaxed);
@@ -377,6 +411,8 @@ pub struct Session {
     pub stems: usize,
     pub click: Box<ClickTrack>,
     pub length: i64,
+    /// Plays it at another speed or in another key. Lent to the mixer.
+    practice: Option<Box<Practice>>,
 }
 
 impl Session {
@@ -406,6 +442,7 @@ impl Session {
             stems: n_stems,
             click: Box::new(click),
             length: i64::try_from(length).unwrap_or(i64::MAX),
+            practice: None,
         }
     }
 
@@ -414,7 +451,15 @@ impl Session {
     #[must_use]
     pub fn from_disk(sample_rate: u32, stream: Stream, stems: usize, click: ClickTrack) -> Self {
         let length = i64::try_from(stream.length()).unwrap_or(i64::MAX);
-        Self { sample_rate, stems, click: Box::new(click), length, sound: Sound::Disk(stream) }
+        Self { sample_rate, stems, click: Box::new(click), length, sound: Sound::Disk(stream), practice: None }
+    }
+
+    /// Makes the speed and the key of [`SharedState`] count for this song.
+    /// Track `i` keeps its key if `steady(i)`: drums, which have none.
+    #[must_use]
+    pub fn for_practice(mut self, steady: impl Fn(usize) -> bool) -> Self {
+        self.practice = Some(Box::new(Practice::new(self.sample_rate, self.tracks(), steady)));
+        self
     }
 
     /// Number of tracks, stems and takes.
@@ -478,6 +523,8 @@ pub struct Mixer {
     /// The song is playing. Not after a jump, until its next frames have been
     /// read from disk.
     flowing: bool,
+    /// The song's [`Practice`] is playing it.
+    practising: bool,
 }
 
 impl Default for Mixer {
@@ -492,6 +539,7 @@ impl Default for Mixer {
             tone: [ToneEq::default(); MAX_TRACKS],
             tone_seen: [u32::MAX; MAX_TRACKS],
             flowing: false,
+            practising: false,
         }
     }
 }
@@ -511,6 +559,7 @@ impl Mixer {
         self.tone = [ToneEq::default(); MAX_TRACKS];
         self.tone_seen = [u32::MAX; MAX_TRACKS];
         self.flowing = false;
+        self.practising = false;
         if let Some(s) = session.as_deref() {
             if s.sample_rate != self.room.rate() {
                 self.room.tune(s.sample_rate);
@@ -584,30 +633,51 @@ impl Mixer {
             shared.position.store(pos, Ordering::Relaxed);
             session.follow(pos, shared.loop_region());
             self.flowing = false;
+            self.practising = false;
             // A paused song has no room tail (nor filter memory) to resume into.
             self.room.clear();
             self.tone.iter_mut().for_each(ToneEq::reset);
             return;
         }
 
-        // Target gains (solo applies to stems only; the click is never soloed out).
-        let any_solo = shared.channels[..tracks].iter().any(ChannelControl::is_solo);
-        let [bus_l, bus_r] = shared.song_bus.target(false);
-        let mut targets = [[0.0f32; 2]; MAX_TRACKS + 1];
-        for (i, t) in targets.iter_mut().enumerate().take(tracks) {
-            let ch = &shared.channels[i];
-            let [l, r] = ch.target(any_solo && !ch.is_solo());
-            // Stems go through the song bus; recorded takes do not.
-            *t = if i < session.stems { [l * bus_l, r * bus_r] } else { [l, r] };
+        let frames = if self.practising || !shared.is_original() {
+            self.render_practice(shared, pos, seek != NO_SEEK, out, channels)
+        } else {
+            self.render_song(shared, pos, out, channels)
+        };
+
+        // Master gain, soft safety limiter and meters.
+        let master = shared.master_gain.load();
+        let clip = shared.safety_clip.load(Ordering::Relaxed);
+        let mut peak = [0.0f32; 2];
+        for frame in out[..frames * channels].chunks_exact_mut(channels) {
+            for (c, s) in frame.iter_mut().enumerate() {
+                let x = *s * master;
+                *s = if clip {
+                    crate::audio::soft_clip(x)
+                } else if x.is_finite() {
+                    x
+                } else {
+                    0.0
+                };
+                if c < 2 {
+                    peak[c] = peak[c].max(s.abs());
+                }
+            }
         }
-        targets[METRONOME] = shared.channels[METRONOME].target(false);
+        shared.master_meter[0].fetch_max(peak[0]);
+        shared.master_meter[1].fetch_max(if channels > 1 { peak[1] } else { peak[0] });
+    }
+
+    /// Adds the song from frame `pos` on, at its own speed and key, with the
+    /// click and the room. Returns the frames it got to: fewer if it ended or
+    /// has to wait for the disk.
+    fn render_song(&mut self, shared: &SharedState, mut pos: i64, out: &mut [f32], channels: usize) -> usize {
+        let Some(session) = self.session.as_deref() else { return 0 };
+        let frames = out.len() / channels;
+        let Levels { gains: targets, sends: send_targets } = Levels::asked(shared, session);
         let start_gains = self.gains;
         let ramp = Ramp { start: &start_gains, end: &targets, frames };
-        // Room sends (post-fader) of the recorded takes.
-        let mut send_targets = [0.0f32; MAX_TRACKS];
-        for (i, t) in send_targets.iter_mut().enumerate().take(tracks).skip(session.stems) {
-            *t = shared.channels[i].send();
-        }
         let start_sends = self.sends;
         let any_send = start_sends.iter().chain(&send_targets).any(|s| *s > 0.0);
         let mut sends = Sends {
@@ -698,28 +768,36 @@ impl Mixer {
                 write_frame(out, channels, f, *l, *r);
             }
         }
+        frames
+    }
+}
 
-        // Master gain, soft safety limiter and meters.
-        let master = shared.master_gain.load();
-        let clip = shared.safety_clip.load(Ordering::Relaxed);
-        let mut peak = [0.0f32; 2];
-        for frame in out.chunks_exact_mut(channels) {
-            for (c, s) in frame.iter_mut().enumerate() {
-                let x = *s * master;
-                *s = if clip {
-                    crate::audio::soft_clip(x)
-                } else if x.is_finite() {
-                    x
-                } else {
-                    0.0
-                };
-                if c < 2 {
-                    peak[c] = peak[c].max(s.abs());
-                }
-            }
+/// The levels the controls ask for.
+struct Levels {
+    gains: [[f32; 2]; MAX_TRACKS + 1],
+    /// Room sends (post-fader) of the recorded takes.
+    sends: [f32; MAX_TRACKS],
+}
+
+impl Levels {
+    fn asked(shared: &SharedState, session: &Session) -> Self {
+        let tracks = session.tracks();
+        // Solo applies to stems only; the click is never soloed out.
+        let any_solo = shared.channels[..tracks].iter().any(ChannelControl::is_solo);
+        let [bus_l, bus_r] = shared.song_bus.target(false);
+        let mut gains = [[0.0f32; 2]; MAX_TRACKS + 1];
+        for (i, t) in gains.iter_mut().enumerate().take(tracks) {
+            let ch = &shared.channels[i];
+            let [l, r] = ch.target(any_solo && !ch.is_solo());
+            // Stems go through the song bus; recorded takes do not.
+            *t = if i < session.stems { [l * bus_l, r * bus_r] } else { [l, r] };
         }
-        shared.master_meter[0].fetch_max(peak[0]);
-        shared.master_meter[1].fetch_max(if channels > 1 { peak[1] } else { peak[0] });
+        gains[METRONOME] = shared.channels[METRONOME].target(false);
+        let mut sends = [0.0f32; MAX_TRACKS];
+        for (i, t) in sends.iter_mut().enumerate().take(tracks).skip(session.stems) {
+            *t = shared.channels[i].send();
+        }
+        Self { gains, sends }
     }
 }
 
@@ -782,6 +860,37 @@ fn render_segment(
     out: &mut [f32],
     channels: usize,
 ) {
+    mix_tracks(shared, session, part, ramp, sends, tone, offset, n, |_, frame, l, r| {
+        write_frame(out, channels, frame, l, r);
+    });
+    // Click: render into a small stack buffer chunk by chunk (no allocation).
+    let gains = ramp.end[METRONOME];
+    let voice = shared.click_voice.load(Ordering::Relaxed) as usize;
+    if gains[0] > 0.0 || gains[1] > 0.0 {
+        render_click_chunks(n, out, channels, offset, |l, r, at| {
+            session.click.render_add(pos + at as i64, l, r, gains, voice);
+        });
+    }
+    // Count-in clicks that fall after the start (intro before the first beat).
+    if shared.count_in_active.load(Ordering::Acquire) {
+        render_count_in(shared, session, ramp, pos, offset, n, out, channels);
+    }
+}
+
+/// Hands every frame of every track to `write(track, frame, left, right)` at
+/// its level, and sends the takes into the room.
+#[allow(clippy::too_many_arguments)]
+fn mix_tracks(
+    shared: &SharedState,
+    session: &Session,
+    part: &Part<'_>,
+    ramp: &Ramp<'_>,
+    sends: &mut Sends<'_>,
+    tone: &mut [ToneEq; MAX_TRACKS],
+    offset: usize,
+    n: usize,
+    mut write: impl FnMut(usize, usize, f32, f32),
+) {
     for i in 0..session.tracks() {
         let (left, right) = part.track(i);
         let to_room = sends.active && i >= session.stems && (sends.start[i] > 0.0 || sends.end[i] > 0.0);
@@ -796,7 +905,7 @@ fn render_segment(
             let (gl, gr) = (ramp.at(i, 0, offset + f), ramp.at(i, 1, offset + f));
             let (l, r) = (l * gl, r * gr);
             peak = peak.max(l.abs()).max(r.abs());
-            write_frame(out, channels, offset + f, l, r);
+            write(i, offset + f, l, r);
             if to_room {
                 let s = sends.at(i, offset + f);
                 sends.l[offset + f] += l * s;
@@ -807,18 +916,6 @@ fn render_segment(
         if i < session.stems {
             shared.song_bus.meter.fetch_max(peak);
         }
-    }
-    // Click: render into a small stack buffer chunk by chunk (no allocation).
-    let gains = ramp.end[METRONOME];
-    let voice = shared.click_voice.load(Ordering::Relaxed) as usize;
-    if gains[0] > 0.0 || gains[1] > 0.0 {
-        render_click_chunks(n, out, channels, offset, |l, r, at| {
-            session.click.render_add(pos + at as i64, l, r, gains, voice);
-        });
-    }
-    // Count-in clicks that fall after the start (intro before the first beat).
-    if shared.count_in_active.load(Ordering::Acquire) {
-        render_count_in(shared, session, ramp, pos, offset, n, out, channels);
     }
 }
 
@@ -882,8 +979,12 @@ fn render_click_chunks(
     }
 }
 
+mod practising;
+
 #[cfg(test)]
 mod disk_tests;
+#[cfg(test)]
+mod practice_tests;
 
 #[cfg(test)]
 mod tests {

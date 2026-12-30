@@ -42,8 +42,10 @@ import type {
   ClipTiming,
   SavedClip,
   Lyrics,
+  OpenFilm,
   TrackPatch,
   TransportTick,
+  VideoEdit,
   WavStems,
 } from "./types";
 
@@ -88,6 +90,8 @@ export const api = {
   loadSong: (id: string) => invoke<SongView>("load_song", { id }),
   /** Phone app: the songs around the open one, for a phone that is locked. */
   setPlayQueue: (songs: string[], autoAdvance: boolean) => invoke<void>("set_play_queue", { songs, autoAdvance }),
+  /** Phone app: the open song at another speed (1 is its own) and `key` semitones higher. */
+  setPractice: (speed: number, key: number) => invoke<void>("set_practice", { speed, key }),
   /** Phone app: the song the backend has open. */
   currentSong: () => invoke<SongView | null>("current_song"),
   play: () => invoke<void>("play"),
@@ -125,7 +129,10 @@ export const api = {
   chooseChannels: (firstChannel: number, stereo: boolean) => invoke<Listening>("choose_channels", { firstChannel, stereo }),
   openCamera: (front: boolean) => invoke<CameraView>("open_camera", { front }),
   closeCamera: () => invoke<void>("close_camera"),
-  exportTakeVideo: (id: string) => invoke<string>("export_take_video", { id }),
+  openFilm: (id: string) => invoke<OpenFilm>("open_film", { id }),
+  filmStill: (id: string, edit: VideoEdit, at: number) => invoke<string>("film_still", { id, edit, at }),
+  exportTakeVideo: (id: string, edit: VideoEdit) => invoke<string>("export_take_video", { id, edit }),
+  cancelTakeVideo: () => invoke<void>("cancel_take_video"),
   watchExport: (path: string) => invoke<void>("watch_export", { path }),
   removeTakeFilm: (id: string) => invoke<TakeList>("remove_take_film", { id }),
   startTake: (film: boolean) => invoke<TakeStarted>("start_take", { film }),
@@ -154,6 +161,7 @@ export const api = {
   setRecordOffset: (ms: number) => invoke<void>("set_record_offset", { ms }),
   exportMix: (includeClick: boolean) => invoke<string>("export_mix", { includeClick }),
   shareExport: (path: string) => invoke<void>("share_export", { path }),
+  songLoudness: (id: string) => invoke<number[]>("song_loudness", { id }),
   revealExport: (path: string) => invoke<void>("reveal_export", { path }),
   listExports: () => invoke<ExportList>("list_exports"),
   openExport: (path: string) => invoke<void>("open_export", { path }),

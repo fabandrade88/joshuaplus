@@ -9,6 +9,7 @@
   import { onDestroy } from "svelte";
   import { app } from "../../app.svelte";
   import { i18n } from "../../i18n/index.svelte";
+  import { practice } from "../../practice.svelte";
   import { takeVideo } from "../../takeVideo.svelte";
   import Icon from "../Icon.svelte";
 
@@ -45,6 +46,7 @@
   <section class="card" aria-labelledby="export-title">
     <h2 id="export-title">{i18n.t("export.audio")}</h2>
     <p>{i18n.t("phone.export.what")}</p>
+    {#if practice.on}<p>{i18n.t("phone.speed.recordings")}</p>{/if}
     <label>
       <input type="checkbox" bind:checked={withClick} />
       <span>{i18n.t("phone.export.click")}</span>

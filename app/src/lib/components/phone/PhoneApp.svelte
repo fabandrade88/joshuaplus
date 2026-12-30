@@ -5,16 +5,22 @@
   import { api } from "../../api";
   import { app } from "../../app.svelte";
   import { followBack } from "../../back";
+  import { bars } from "../../bars.svelte";
   import { camera } from "../../camera.svelte";
   import { catalog } from "../../catalog.svelte";
+  import { lists } from "../../lists.svelte";
   import { microphone } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
+  import { videoEditor } from "../../videoEditor.svelte";
   import PhoneAbout from "./PhoneAbout.svelte";
+  import PhoneBars from "./PhoneBars.svelte";
   import PhoneCamera from "./PhoneCamera.svelte";
   import PhoneInput from "./PhoneInput.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
+  import PhoneList from "./PhoneList.svelte";
   import PhoneSong from "./PhoneSong.svelte";
+  import PhoneVideoEdit from "./PhoneVideoEdit.svelte";
 
   let screens: HTMLElement;
 
@@ -32,13 +38,12 @@
   });
 
   // What comes next is decided while this page sleeps, so the backend has to
-  // know the list. Looking at another folder does not change it.
-  let queue: string[] = [];
+  // know the list. Looking at another list does not change it.
   $effect(() => {
-    const songs = app.playlist.map((s) => s.id);
-    if (songs.includes(app.song?.project.id ?? "")) queue = songs;
+    const queue = lists.follow();
     // A recording ends with its song: it needs the song that is open.
-    void api.setPlayQueue(queue, app.autoAdvance && !app.songHeld).catch(() => {});
+    const goOn = app.autoAdvance && !app.songHeld;
+    if (queue) void api.setPlayQueue(queue, goOn).catch(() => {});
   });
 
   /** Shows what happened while this page slept. */
@@ -49,6 +54,9 @@
     if (app.canPlay || app.songHeld || app.loadingId !== null) return;
     await app.reopenSong(false);
   }
+
+  /** The playlist on the screen. */
+  const list = $derived(app.view.kind === "folder" ? app.folderById(app.view.folder) : undefined);
 
   $effect(() => {
     keepScreenOn(
@@ -69,10 +77,16 @@
     <PhoneCamera />
   {:else if microphone.choosing}
     <PhoneInput />
+  {:else if app.view.kind === "song" && app.song && bars.showing}
+    <PhoneBars />
+  {:else if app.view.kind === "song" && videoEditor.film}
+    <PhoneVideoEdit film={videoEditor.film} />
   {:else if app.view.kind === "song" && app.song}
     <PhoneSong />
   {:else if app.view.kind === "about"}
     <PhoneAbout />
+  {:else if list}
+    {#key list.id}<PhoneList {list} />{/key}
   {:else}
     <PhoneLibrary />
   {/if}

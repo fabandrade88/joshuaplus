@@ -54,12 +54,16 @@ pub struct AppState {
     pub devices: crate::devices::Devices,
     /// Serialises song loads so engine and `current` always match.
     pub load_lock: Mutex<()>,
+    /// Serialises changes to the user's folders.
+    pub folder_lock: Mutex<()>,
     /// The take recording in progress, if any.
     pub recording: Mutex<Option<crate::recorder::ActiveRecording>>,
     /// Recording and takes in the phone app.
     pub takes: crate::takes::PhoneTakes,
-    /// Video clips being saved by the video studio.
     pub camera: crate::camera::Camera,
+    /// The video that is made from the film of a take (phone app).
+    pub film_video: crate::film_video::Making,
+    /// Video clips being saved by the video studio.
     pub videos: crate::video::VideoSaves,
     /// Songs on their way from the user's folders (phone app).
     pub catalog: crate::catalog::FolderImports,
@@ -95,9 +99,11 @@ impl AppState {
             model_lock: Mutex::new(()),
             devices: crate::devices::Devices::default(),
             load_lock: Mutex::new(()),
+            folder_lock: Mutex::new(()),
             recording: Mutex::new(None),
             takes: crate::takes::PhoneTakes::default(),
             camera: crate::camera::Camera::default(),
+            film_video: crate::film_video::Making::default(),
             videos: crate::video::VideoSaves::default(),
             catalog: crate::catalog::FolderImports::default(),
             player: crate::phone_player::PhonePlayer::default(),
@@ -180,6 +186,11 @@ impl AppState {
         match result {
             Ok(e) => {
                 log::info!("audio: {:?}", e.info());
+                // The song that is practised goes on as before.
+                if let Ok(before) = self.shared() {
+                    e.shared().set_speed(before.speed());
+                    e.shared().set_key(before.key());
+                }
                 *self.shared.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(e.shared()));
                 *lock(&self.engine_error) = None;
                 *engine = Some(e);

@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use joshua_core::import::PendingCopy;
 use joshua_core::security::{Limits, allowed_extension, ensure_inside, open_regular};
+use joshua_core::video_edit::Look;
 use joshua_core::workspace::Workspace;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -56,6 +57,8 @@ pub struct NowPlaying {
     pub cover: Option<PathBuf>,
     pub duration_secs: f64,
     pub position_secs: f64,
+    /// Seconds of the song that pass in one second while it plays.
+    pub speed: f32,
     pub playing: bool,
 }
 
@@ -140,7 +143,7 @@ fn unavailable() -> ApiError {
 
 /// The codes a phone may answer with.
 fn known_code(code: Option<&str>) -> &'static str {
-    const CODES: [&str; 9] = [
+    const CODES: [&str; 11] = [
         "camera_denied",
         "no_camera",
         "folder_denied",
@@ -150,6 +153,8 @@ fn known_code(code: Option<&str>) -> &'static str {
         "too_large",
         "nested_workspace",
         "unavailable",
+        "cancelled",
+        "interrupted",
     ];
     CODES.into_iter().find(|known| Some(*known) == code).unwrap_or("io")
 }
@@ -289,13 +294,6 @@ pub struct CameraView {
     pub can_flip: bool,
 }
 
-/// A part of a film, in seconds from its first picture.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-pub struct FilmRange {
-    pub from: f64,
-    pub to: f64,
-}
-
 /// How many pictures a film has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -370,23 +368,77 @@ pub fn host_time(app: &AppHandle) -> ApiResult<f64> {
     system::host_time(app)
 }
 
+/// Shows a video in the system's player.
+pub fn play_video(app: &AppHandle, path: &Path) -> ApiResult<()> {
+    system::play_video(app, path)
+}
+
+// ── Videos of a film ────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct FilmShape {
+    pub width: u32,
+    pub height: u32,
+    pub secs: f64,
+}
+
+/// A part of a film, in seconds from its first picture.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct FilmRange {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// What a video is made of.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct VideoParts<'a> {
+    pub film: &'a Path,
+    /// The part of the film, in seconds. It has to begin where
+    /// [`film_range`] says.
+    pub from: f64,
+    pub to: f64,
+    /// A WAV file that starts with the first picture and is as long as the part.
+    pub sound: &'a Path,
+    /// How to draw the pictures. Without it they are copied as they are.
+    pub look: Option<&'a Look>,
+}
+
+pub fn film_shape(app: &AppHandle, film: &Path) -> ApiResult<FilmShape> {
+    let shape = system::film_shape(app, film)?;
+    let sizes = 16..=8_192;
+    let sane = sizes.contains(&shape.width) && sizes.contains(&shape.height) && shape.secs > 0.0;
+    if sane && shape.secs.is_finite() { Ok(shape) } else { Err(ApiError::new("io", "an empty film")) }
+}
+
 /// The part of a film from the last moment before `at` where a video can
-/// begin.
-pub fn film_range(app: &AppHandle, film: &Path, at: f64) -> ApiResult<FilmRange> {
-    let range = system::film_range(app, film, at)?;
+/// begin: at any picture, or only at some of them if they are to be `copied`.
+pub fn film_range(app: &AppHandle, film: &Path, at: f64, copied: bool) -> ApiResult<FilmRange> {
+    let range = system::film_range(app, film, at, copied)?;
     let sane = range.from >= 0.0 && range.to > range.from && range.to.is_finite();
     if sane { Ok(range) } else { Err(ApiError::new("io", "an empty film")) }
 }
 
-/// Makes an MP4 file of a film from `from` seconds on, which has to come from
-/// [`film_range`], and a WAV file that starts there.
-pub fn join_video(app: &AppHandle, film: &Path, from: f64, sound: &Path, to: &Path) -> ApiResult<()> {
-    system::join_video(app, film, from, sound, to)
+/// What a video shows at `at` seconds of the film, as a `data:` address of a
+/// JPEG picture with `side` pixels at most.
+pub fn film_still(app: &AppHandle, film: &Path, at: f64, look: Option<&Look>, side: u32) -> ApiResult<String> {
+    system::film_still(app, film, at, look, side)
 }
 
-/// Shows a video in the system's player.
-pub fn play_video(app: &AppHandle, path: &Path) -> ApiResult<()> {
-    system::play_video(app, path)
+/// Makes an MP4 file. After an error there is none: `interrupted` if the
+/// system took away what it needs because nobody sees the app. `progress`
+/// goes from 0 to 1.
+pub fn make_video(
+    app: &AppHandle,
+    parts: &VideoParts<'_>,
+    to: &Path,
+    progress: impl Fn(f32) + Send + Sync + 'static,
+) -> ApiResult<()> {
+    system::make_video(app, parts, to, progress)
+}
+
+/// Ends the video that is being made with the error `cancelled`.
+pub fn cancel_video(app: &AppHandle) -> ApiResult<()> {
+    system::cancel_video(app)
 }
 
 // ── Folders of other apps ───────────────────────────────────────────────────
@@ -476,6 +528,7 @@ mod tests {
     #[test]
     fn only_codes_the_interface_knows_get_through() {
         assert_eq!(known_code(Some("folder_offline")), "folder_offline");
+        assert_eq!(known_code(Some("interrupted")), "interrupted");
         assert_eq!(known_code(Some("<b>surprise</b>")), "io");
         assert_eq!(known_code(None), "io");
     }
@@ -497,9 +550,11 @@ mod tests {
 
     #[test]
     fn folder_paths_cannot_leave_the_folder() {
-        for good in ["Asa Branca.mp3", "Banda/Ensaio 2/Só Hoje.FLAC", "a:b.wav"] {
+        for good in ["Asa Branca.mp3", "Banda/Ensaio 2/Só Hoje.FLAC"] {
             assert!(check_folder_path(good).is_ok(), "{good}");
         }
+        // A drive on Windows, a name on a phone.
+        assert_eq!(check_folder_path("a:b.wav").is_ok(), cfg!(unix));
         let deep = format!("{}song.mp3", "a/".repeat(MAX_DEPTH + 1));
         for bad in ["", "/etc/song.mp3", "../song.mp3", "a/../b.mp3", "a//b.mp3", ".hidden.mp3", ".git/a.mp3"] {
             assert!(check_folder_path(bad).is_err(), "{bad}");

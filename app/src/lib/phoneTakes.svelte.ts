@@ -7,7 +7,9 @@ import { api, events, isApiError } from "./api";
 import { app } from "./app.svelte";
 import { camera } from "./camera.svelte";
 import { i18n } from "./i18n/index.svelte";
+import { lists } from "./lists.svelte";
 import { inputText, microphone, microphoneProblem } from "./microphone.svelte";
+import { practice } from "./practice.svelte";
 import type { LeftRecording, Listening, PhoneInput, SavedTake, SongView, TakeEntry, TakeFinished } from "./types";
 
 /** Farthest a take can be moved, and by how much a press of a button does. */
@@ -80,6 +82,7 @@ class PhoneTakes {
     this.phase = "starting";
     app.songHeld = true;
     app.forgetLoop(); // a take is one straight pass through the song
+    if (practice.on) app.notify(i18n.t("phone.speed.recordings"));
     try {
       const started = await api.startTake(film);
       this.from = started.fromSecs;
@@ -222,7 +225,7 @@ class PhoneTakes {
 
   async openRecovered(take: SavedTake): Promise<void> {
     this.dismissRecovered(take);
-    await app.openSong(take.songId);
+    await lists.open(take.songId);
   }
 
   dismissRecovered(take: SavedTake): void {

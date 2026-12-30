@@ -38,6 +38,8 @@ enum Op {
     Voice(usize),
     CountIn(u8, i64),
     Monitor(usize, f32),
+    Speed(f32),
+    Key(i32),
     Render(usize, usize),
 }
 
@@ -67,6 +69,8 @@ fn op() -> impl Strategy<Value = Op> {
         any::<usize>().prop_map(Op::Voice),
         (0u8..6, any::<i64>()).prop_map(|(b, s)| Op::CountIn(b, s)),
         (0usize..10, hostile_f32()).prop_map(|(i, g)| Op::Monitor(i, g)),
+        prop_oneof![Just(1.0), 0.3f32..2.0, hostile_f32()].prop_map(Op::Speed),
+        prop_oneof![Just(0), -7..8, any::<i32>()].prop_map(Op::Key),
         (0usize..3000, 0usize..9).prop_map(|(f, c)| Op::Render(f, c)),
     ]
 }
@@ -83,7 +87,8 @@ proptest! {
             .collect();
         let shared = SharedState::default();
         let mut mixer = Mixer::new();
-        mixer.swap_session(Some(Box::new(Session::new(rate, bufs, ClickTrack::from_analysis(&analysis, rate)))));
+        let session = Session::new(rate, bufs, ClickTrack::from_analysis(&analysis, rate));
+        mixer.swap_session(Some(Box::new(session.for_practice(|i| i == 1))));
         for op in ops {
             match op {
                 Op::Play => shared.play(),
@@ -103,6 +108,8 @@ proptest! {
                     }
                 }
                 Op::Monitor(i, g) => { if let Some(m) = shared.monitor_gain.get(i) { m.store(g) } }
+                Op::Speed(speed) => shared.set_speed(speed),
+                Op::Key(key) => shared.set_key(key),
                 Op::Render(frames, channels) => {
                     let mut out = vec![0.0f32; frames * channels.max(1)];
                     mixer.render(&shared, &mut out, channels);

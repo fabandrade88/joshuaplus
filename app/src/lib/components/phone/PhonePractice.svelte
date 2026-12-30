@@ -1,11 +1,20 @@
 <script lang="ts">
-  // What helps while learning a song: a part that repeats, the chords and the
-  // lyrics.
+  // What helps while learning a song: its speed and key, a part that repeats,
+  // the chords and the lyrics.
+  import { onMount } from "svelte";
   import { app } from "../../app.svelte";
+  import { bars } from "../../bars.svelte";
   import { formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { nearestBar, toLrc } from "../../timeline";
   import Icon from "../Icon.svelte";
+  import PhoneSpeed from "./PhoneSpeed.svelte";
+
+  let section = $state<HTMLElement>();
+  onMount(() => {
+    if (bars.left) section?.scrollIntoView({ block: "center" });
+    bars.left = false;
+  });
 
   const project = $derived(app.song?.project);
   const here = $derived(project ? nearestBar(project.analysis, app.transport.positionSecs) : 0);
@@ -55,9 +64,10 @@
   const edit = () => (draft = app.lyrics ? (app.lyrics.synced.length > 0 ? toLrc(app.lyrics.synced) : app.lyrics.plain) : "");
 </script>
 
-<section aria-labelledby="practice-title">
+<section bind:this={section} aria-labelledby="practice-title">
   <h2 id="practice-title">{i18n.t("phone.practice.title")}</h2>
 
+  <PhoneSpeed />
   <button class="line" aria-expanded={looping} onclick={() => (looping = !looping)}>
     <span>{i18n.t("phone.loop.title")}</span><span class="sub tabular">{loopText}</span>
     <span class="arrow" class:open={looping}><Icon name="back" size={18} /></span>
@@ -80,6 +90,9 @@
     </div>
   {/if}
 
+  <button class="line" disabled={app.songHeld} onclick={() => (bars.showing = true)}>
+    <span>{i18n.t("phone.bars.title")}</span><span class="arrow further"><Icon name="back" size={18} /></span>
+  </button>
   <label class="line">
     <span>{i18n.t("guide.chords")}</span>
     <input type="checkbox" checked={app.chordsOn} onchange={() => app.toggleChords()} />
@@ -169,6 +182,9 @@
   }
   .arrow.open {
     transform: rotate(90deg);
+  }
+  .arrow.further {
+    transform: rotate(180deg);
   }
   .panel {
     display: grid;
