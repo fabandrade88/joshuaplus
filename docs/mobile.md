@@ -48,7 +48,7 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - *A take goes up to +30 dB* (`project::MAX_TAKE_DB`), a stem to +6. A record is mastered and a take is not: three real drum takes needed 11.5 to 18.6 dB to be as loud as the record's drums, and 17 to 24 dB to be as loud as the whole record. Its hits are then up to 11 dB above what a device can play, so on phones the output has the look-ahead limiter of the exports (`Processor::with_limiter`) in place of the soft clipper. It delays the sound by 5 ms, which `note_output` adds, so takes stay in time.
   - *Lyrics* are only what the user pastes. The phone app looks nothing up (`guide::get_lyrics`), see Guideline 5.2.2 below.
   - *A loop ends* when the microphone opens or a take is changed: the song is loaded again.
-- **Left out for now:** MIDI, several inputs at once, the video studio (texts, picture formats, cuts), looking up lyrics, cloud separation, update check.
+- **Left out for now:** MIDI, several inputs at once, looking up lyrics, cloud separation, update check.
 
 ## Recording on a phone
 
@@ -76,13 +76,37 @@ The camera screen records a take like any other and films meanwhile (`app/src-ta
 - **The film** is HEVC, 1080p with 30 pictures a second, about 60 MB per minute, without sound (`VideoFile.swift`). It is written to the recording's folder in pieces of a second, so a closed app loses at most the last one, and moves to the song's `video` folder with the take (`joshua_core::take_video`). Deleting the take deletes it; it can also be deleted alone.
 - **Timing.** Pictures carry the time of the phone's clock. While the song plays, that clock is compared 20 times a second with the song time that is heard (from the clock of the sound hardware, as for the take), and the middle of all comparisons says where film and song meet. When the user moves the take, the film moves with it.
 - **The end.** The camera is gone when the app leaves the screen or a call comes in: then the recording ends too, and what there is is saved.
-- **The video to share** is made afterwards, as often as the user likes: the pictures as they were filmed and the mix as it is then, mastered and without the click, as MP4 with AAC in the Exports folder. It starts at the last key frame before the song, at most half a second earlier, because some apps ignore a cut between key frames and would play the sound out of time.
+- **The video to share** is made afterwards, as often as the user likes: the film and the mix as it is then, mastered and without the click, as MP4 with AAC in the Exports folder. What it looks like is the user's choice; see below.
 
 Measured on a Mac with synthetic pictures and sound: 360 of 360 pictures written, sound and picture of the finished video within 0.02 ms, 11 of 12 seconds readable after a kill. Measured in the Simulator with the whole app, a stand-in camera that paints the time into its pictures and a song of clicks: picture and sound within 1 ms over 11 seconds, also after the take was moved by 100 ms. The Simulator left out 49 of 422 pictures; the log says after every film how many were left out (`filmed … pictures, … left out`).
 
 On an iPhone 16 Pro Max, a song of 3:55 with a Yamaha AG06MK2 gave 7056 pictures, none left out, one every 33.3 ms, upright in landscape.
 
 To check on a real phone: that the hands match the sound (built-in speaker, wired headset, USB interface), both cameras upright in every position of the phone, a take of several minutes (heat, dropped pictures), and "Save Video" in the share sheet.
+
+### Format, texts and cut of a video
+
+"Make the video" opens a screen with a picture of the video above and the choices below it (`PhoneVideoEdit.svelte`, `videoEditor.svelte.ts`). Film and take never change: every video starts from them again, and gets a name of its own (`new_export_path_in`), with the format in it.
+
+- **Who does what.** `joshua_core::video_edit` decides everything that can be decided with numbers: the crop, where each text goes and how large it is, the bit rate, and what a cut leaves. It gives a `Look`, in pixels. The system only draws it (`VideoLook.swift`), so a second system draws the same video. `app/src-tauri/src/film_video.rs` has the commands and joins it all.
+- **As filmed, without texts,** the pictures are copied without a new encoding. This is the default, and a cut does not change it. A copy can only begin at a key frame, and the film has one every half second, so it begins up to half a second before the cut, in silence. Hiding those pictures instead would be exact only in apps that respect an edit list; others would play the sound out of time.
+- **Formats** are those of the desktop's studio: 16:9, 9:16, 1:1 and 4:5. The picture fills them without bars, and the user chooses which part stays.
+- **Texts** are the desktop's: cover, song, artist, and a line of the user's own, all off at first. A long one gets smaller, down to three quarters, and is then cut with an ellipsis. Core Text sets every script and finds emoji. A full-screen picture (9:16) has them at the top and larger, because the lower third and the right edge belong to the buttons of Reels, Shorts and TikTok; the limits are the widest that are published for the three, by Google for Shorts and by others for the rest.
+- **Encoding.** H.264 High at 30 pictures a second, 12.4 Mbit/s at 1080p, a key frame every second: a format that YouTube, Instagram and TikTok all take. Without B-frames, or the file would need a hidden start. The times of the pictures are those of the film. Nothing converts colours.
+- **The sound** is 48 or 44.1 kHz whatever the song plays at now. A headset for calls has less, where AAC of this quality does not exist, and an audio interface may have more than the other apps take.
+- **The cut** is made on the outline of the take, which shows where the musician begins and ends (`wav_outline`; a phone keeps no waveforms of the song), from bar to bar if the song has a beat, and leaves at least 3 seconds. Where a video begins or ends within the music, the sound rises in 20 ms just before the cut, so that the beat on it is untouched, and falls in the last 60 ms. This is also true of a film that itself began or ended within the song. Nothing fades where the song begins or ends.
+- **The picture above** is one picture of the film, drawn by the code that draws the video. One is asked for at a time, and only the last place of a moving finger counts. The film never passes through the web view.
+- **What is kept:** format, texts and the user's line (`phone_video` in the settings), not the cut and not the part of the picture.
+- **Leaving the app.** iOS takes the graphics chip and the encoder from an app that nobody sees. A video that is being drawn is stopped, and begins again when the app is back, up to five times; the sound is not made again. A copy goes on for as long as iOS allows. A video is made in a folder of its own among the temporary files and moves to the exports only when it is finished. If iOS closes the app meanwhile, the folder is cleared at the next start, and the exports never hold a broken file.
+
+Measured with a synthetic film that carries its time in every picture and a song of clicks:
+
+- In the whole app in the Simulator, five kinds of video (copied, copied and cut, 9:16 with texts and cut, texts only, 16:9 after leaving the app in the middle): every picture there and at its time, and sound and picture within 0.05 ms from the first second to the last. The sound of a cut is silent up to 20 ms before it and falls to nothing at the end.
+- A 1080p film of 4 minutes, pictures and encoding alone, on a Mac with 14 cores: 1.4 s copied (243 MB) and 33 s drawn (377 MB), with 56 and 120 MB of memory at most. In the Simulator with the debug build, sound included: 5 s copied, 49 s as 1:1, 98 s as 9:16 with all texts.
+- A drawn picture against the film: 43 dB (PSNR), SSIM 0.986. In the Simulator, the picture above takes 50 to 190 ms.
+- The app killed during a video: the exports had only the finished ones, and the next start cleared the rest.
+
+To try on a real phone: how long a video of a whole song takes and how warm the phone gets; leaving the app and locking the phone meanwhile; that the beginning and the end of a cut sound clean; that the texts are clear of the buttons in Reels, Shorts and TikTok; and that these apps accept the files.
 
 ## What the system does for the app
 
