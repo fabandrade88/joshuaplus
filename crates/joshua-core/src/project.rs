@@ -148,6 +148,10 @@ impl Default for MetronomeSettings {
     }
 }
 
+/// [`SongProject::separator`] of a song whose instruments are not separated:
+/// its only track is the imported file.
+pub const NOT_SEPARATED: &str = "none";
+
 /// Everything persisted about a song.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -159,7 +163,8 @@ pub struct SongProject {
     pub source_file: String,
     pub sample_rate: u32,
     pub duration_secs: f64,
-    /// Separator identifier (`spectral`, `demucs:htdemucs_6s`).
+    /// Separator identifier (`spectral`, `demucs:htdemucs_6s`), or
+    /// [`NOT_SEPARATED`].
     pub separator: String,
     pub created_unix: u64,
     pub analysis: BeatAnalysis,
@@ -193,6 +198,10 @@ pub struct SongProject {
     /// so it can be offered back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed_bpm: Option<f64>,
+    /// Mixer settings of instruments that were deleted to free space, for
+    /// when the song is separated again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub freed_tracks: Vec<TrackSettings>,
 }
 
 fn in_range(v: f32, lo: f32, hi: f32) -> bool {
@@ -200,6 +209,12 @@ fn in_range(v: f32, lo: f32, hi: f32) -> bool {
 }
 
 impl SongProject {
+    /// Whether the song has its instruments as separate tracks.
+    #[must_use]
+    pub fn is_separated(&self) -> bool {
+        self.separator != NOT_SEPARATED
+    }
+
     /// Checks every invariant; called on load *and* before save.
     ///
     /// # Errors
@@ -225,10 +240,12 @@ impl SongProject {
             && a.downbeat_phase < a.beats_per_bar
             && a.confidence.is_finite()
             && !self.tracks.is_empty()
-            && self.tracks.len() <= MAX_TRACKS
-            && self.tracks.iter().enumerate().all(|(i, t)| self.tracks[..i].iter().all(|o| o.file != t.file))
-            && self.tracks.iter().all(|t| {
-                is_safe_relative_name(&t.file) && in_range(t.gain_db, -96.0, 12.0) && in_range(t.pan, -1.0, 1.0)
+            && [&self.tracks, &self.freed_tracks].into_iter().all(|tracks| {
+                tracks.len() <= MAX_TRACKS
+                    && tracks.iter().enumerate().all(|(i, t)| tracks[..i].iter().all(|o| o.file != t.file))
+                    && tracks.iter().all(|t| {
+                        is_safe_relative_name(&t.file) && in_range(t.gain_db, -96.0, 12.0) && in_range(t.pan, -1.0, 1.0)
+                    })
             })
             && in_range(self.metronome.gain_db, -96.0, 12.0)
             && (1..=4).contains(&self.metronome.count_in_bars)
@@ -307,6 +324,7 @@ pub(crate) mod tests {
             folder: None,
             takes: Vec::new(),
             typed_bpm: None,
+            freed_tracks: Vec::new(),
         }
     }
 

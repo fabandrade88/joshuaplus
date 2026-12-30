@@ -25,7 +25,7 @@ fn workspace() -> (tempfile::TempDir, Workspace) {
 fn import(ws: &Workspace, path: &Path) -> joshua_core::Result<SongProject> {
     let sep = SpectralSeparator::default();
     let cancel = AtomicBool::new(false);
-    import_song(ws, path, &ImportOptions { separator: &sep, folder: None, progress: &|_, _| {}, cancel: &cancel })
+    import_song(ws, path, &ImportOptions { separator: Some(&sep), folder: None, progress: &|_, _| {}, cancel: &cancel })
 }
 
 /// Minimal PCM WAV header with arbitrary fields.

@@ -1,16 +1,23 @@
 <script lang="ts">
   import { confirm } from "@tauri-apps/plugin-dialog";
   import { app } from "../../app.svelte";
-  import { dbToFader, faderToDb, formatBpm, formatDb, formatTime } from "../../format";
+  import { dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { STEM_COLORS, stemLabelKey } from "../../stems";
   import type { StemKind } from "../../types";
   import Icon from "../Icon.svelte";
   import StemIcon from "../StemIcon.svelte";
+  import EngineDownload from "./EngineDownload.svelte";
 
   const project = $derived(app.song?.project);
   const playing = $derived(app.transport.playing || app.transport.countingIn);
   const anySolo = $derived(!!project?.tracks.some((t) => t.solo));
+
+  const separated = $derived(!!project && app.isSeparated(project));
+  const separation = $derived(project && app.separationOf(project.id));
+  const waiting = $derived(!!project && app.isAwaitingEngine(project.id));
+  const percent = $derived(Math.round((separation?.progress ?? 0) * 100));
+  const stemsBytes = $derived(app.songs.find((s) => s.id === project?.id)?.stemsBytes ?? 0);
 
   /** Where the finger is while it drags the position. */
   let dragged = $state<number | null>(null);
@@ -67,16 +74,46 @@
   </header>
 
   <div class="scroll">
+    {#if app.instrumentsReady}
+      <section class="card">
+        <p>{i18n.t("phone.ready")}</p>
+        <button class="action" disabled={app.loadingId !== null} onclick={() => app.reopenSong(playing)}>{i18n.t("phone.useNow")}</button>
+      </section>
+    {:else if !separated}
+      <EngineDownload />
+      <section class="card">
+        {#if separation?.status === "running"}
+          <div class="row">
+            <p class="tabular">{i18n.t("stage.separating")} · {percent}%</p>
+            <button class="icon" aria-label={i18n.t("jobs.cancel")} onclick={() => app.cancelJob(separation.id)}><Icon name="close" size={20} /></button>
+          </div>
+          <div class="bar" role="progressbar" aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100" aria-label={i18n.t("stage.separating")}>
+            <span style={`width:${percent}%`}></span>
+          </div>
+          <p class="sub">{i18n.t("phone.keepOpen")}</p>
+        {:else if separation}
+          <div class="row">
+            <p>{i18n.t("jobs.queued")}</p>
+            <button class="icon" aria-label={i18n.t("jobs.cancel")} onclick={() => app.cancelJob(separation.id)}><Icon name="close" size={20} /></button>
+          </div>
+        {:else if waiting}
+          <p>{i18n.t("jobs.queued")}</p>
+        {:else}
+          <p>{i18n.t("phone.separateBody")}</p>
+          <button class="action" onclick={() => app.separateSong(project.id)}>{i18n.t("phone.separateAll")}</button>
+        {/if}
+      </section>
+    {/if}
     <ul>
       {#each project.tracks as t, i (t.file)}
         {@render channel(
           t.stem,
-          i18n.t(stemLabelKey(t.stem)),
+          separated ? i18n.t(stemLabelKey(t.stem)) : i18n.t("phone.wholeSong"),
           t.gainDb,
           t.muted,
           anySolo && !t.solo,
           (patch) => void app.updateTrack(i, patch),
-          { on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) },
+          separated ? { on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) } : undefined,
         )}
       {/each}
       {@render channel(
@@ -88,6 +125,11 @@
         (patch) => void app.updateMetronome(patch),
       )}
     </ul>
+    {#if separated && stemsBytes > 0}
+      <button class="free" disabled={app.loadingId !== null} onclick={() => app.freeSongSpace(project.id, project.title)}>
+        <Icon name="folder" size={18} />{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}
+      </button>
+    {/if}
     <button class="delete" onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
   </div>
 
@@ -226,13 +268,56 @@
     display: block;
     width: 100%;
   }
+  .free,
   .delete {
     display: flex;
     align-items: center;
     gap: 10px;
     min-height: 44px;
-    margin-top: 16px;
+    margin-top: 8px;
+  }
+  .delete {
     color: var(--danger);
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 12px 0 8px;
+    padding: 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+  }
+  .card p {
+    margin: 0;
+    line-height: 1.5;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+  .bar {
+    height: 4px;
+    background: var(--line-strong);
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .action {
+    min-height: 48px;
+    padding: 8px 16px;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .action:active {
+    background: var(--accent-strong);
   }
   footer {
     padding: 4px 16px calc(12px + env(safe-area-inset-bottom));

@@ -53,6 +53,7 @@ pub fn run() {
                     log::error!("could not open the library: {e}");
                 }
                 state.jobs.start_worker(handle.clone());
+                state.jobs.start_separation_worker(handle.clone());
                 inbox::start(handle.clone());
                 ticker::start(handle);
                 return Ok(());
@@ -95,6 +96,8 @@ pub fn run() {
             commands::rename_song,
             commands::import_files,
             phone::import_picked,
+            phone::separate_song,
+            phone::free_song_space,
             commands::cancel_job,
             commands::delete_song,
             commands::load_song,

@@ -1,7 +1,8 @@
-//! Import pipeline: validate → copy → decode → analyse tempo → separate →
-//! publish. Work happens in a hidden staging directory that is atomically
-//! renamed into `songs/<id>` only on success, so the library never shows a
-//! half-imported song, and failures clean up after themselves.
+//! Import pipeline: validate → copy → decode → analyse tempo → separate
+//! (unless that is left for later, see [`crate::stems`]) → publish. Work
+//! happens in a hidden staging directory that is atomically renamed into
+//! `songs/<id>` only on success, so the library never shows a half-imported
+//! song, and failures clean up after themselves.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -14,7 +15,7 @@ use serde::Serialize;
 
 use crate::decode::decode_file;
 use crate::error::{CoreError, RejectReason, Result};
-use crate::project::{MetronomeSettings, SCHEMA_VERSION, SongProject, TrackSettings};
+use crate::project::{MetronomeSettings, NOT_SEPARATED, SCHEMA_VERSION, SongProject, TrackSettings};
 use crate::security::{
     Limits, allowed_extension, create_exclusive, open_audio_file, random_suffix, resolve_within, sanitize_title,
     slugify, sniff_container,
@@ -38,7 +39,8 @@ pub enum ImportStage {
 
 /// Collaborators of one import.
 pub struct ImportOptions<'a> {
-    pub separator: &'a dyn Separator,
+    /// `None` adds the song without separating its instruments.
+    pub separator: Option<&'a dyn Separator>,
     /// Folder to file the song into (must exist).
     pub folder: Option<String>,
     pub progress: &'a (dyn Fn(ImportStage, f32) + Sync),
@@ -47,14 +49,14 @@ pub struct ImportOptions<'a> {
 
 impl std::fmt::Debug for ImportOptions<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ImportOptions").field("separator", &self.separator.id()).finish_non_exhaustive()
+        f.debug_struct("ImportOptions").field("separator", &self.separator.map(Separator::id)).finish_non_exhaustive()
     }
 }
 
 /// Removes staging/scratch directories unless the import succeeded.
-struct Cleanup {
-    paths: Vec<PathBuf>,
-    armed: bool,
+pub(crate) struct Cleanup {
+    pub paths: Vec<PathBuf>,
+    pub armed: bool,
 }
 
 impl Drop for Cleanup {
@@ -78,12 +80,12 @@ pub fn new_song_id(title: &str) -> String {
     format!("{}-{:08x}", slugify(title), h.finish() & 0xFFFF_FFFF)
 }
 
-fn check_cancel(cancel: &AtomicBool) -> Result<()> {
+pub(crate) fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) { Err(CoreError::Cancelled) } else { Ok(()) }
 }
 
 /// Tempo analysis of the drums (+ bass) stems, if present.
-fn rhythm_analysis(
+pub(crate) fn rhythm_analysis(
     song_dir: &Path,
     stems: &[StemOutput],
     limits: &Limits,
@@ -119,7 +121,7 @@ pub fn reanalyze_tempo(ws: &Workspace, project: &SongProject, mode: tempo::Tempo
 
 /// Prefers the rhythm-section analysis unless it is clearly worse
 /// (e.g. a song without drums).
-fn better_than(rhythm: &tempo::BeatAnalysis, mix: &tempo::BeatAnalysis) -> bool {
+pub(crate) fn better_than(rhythm: &tempo::BeatAnalysis, mix: &tempo::BeatAnalysis) -> bool {
     rhythm.beats.len() >= 8 && rhythm.confidence >= 0.6 * mix.confidence
 }
 
@@ -182,6 +184,11 @@ fn picked_path(ws: &Workspace, name: &Path, extension: &str) -> Result<(PathBuf,
     Ok((dir.join(format!("{stem}.{extension}")), cleanup))
 }
 
+/// The only track of a song that is not separated: the imported file.
+pub(crate) fn whole_song(source_file: &str) -> TrackSettings {
+    TrackSettings::new(StemKind::Other, source_file.to_owned())
+}
+
 /// Imports one audio file into the workspace.
 ///
 /// # Errors
@@ -232,26 +239,29 @@ pub fn import_song(ws: &Workspace, source: &Path, opts: &ImportOptions<'_>) -> R
     let analysis = tempo::analyze(&audio);
     check_cancel(opts.cancel)?;
 
-    progress(ImportStage::Separating, 0.0);
-    let stems_dir = staging.join("stems");
-    let stem_progress = |p: f32| progress(ImportStage::Separating, p);
-    let job = SeparationJob {
-        source_path: &source_copy,
-        audio: &audio,
-        stems_dir: &stems_dir,
-        scratch_dir: &scratch,
-        progress: &stem_progress,
-        cancel: opts.cancel,
-    };
-    let stems = opts.separator.separate(&job)?;
-    check_cancel(opts.cancel)?;
+    let (analysis, tracks) = if let Some(separator) = opts.separator {
+        progress(ImportStage::Separating, 0.0);
+        let stem_progress = |p: f32| progress(ImportStage::Separating, p);
+        let stems = separator.separate(&SeparationJob {
+            source_path: &source_copy,
+            audio: &audio,
+            stems_dir: &staging.join("stems"),
+            scratch_dir: &scratch,
+            progress: &stem_progress,
+            cancel: opts.cancel,
+        })?;
+        check_cancel(opts.cancel)?;
 
-    // The separated rhythm section gives far cleaner onsets than the full
-    // mix (no vocals or pads smearing the transients): re-analyse on it.
-    progress(ImportStage::AnalyzingTempo, 0.5);
-    let analysis = rhythm_analysis(&staging, &stems, ws.limits(), tempo::TempoMode::Auto)
-        .filter(|r| better_than(r, &analysis))
-        .unwrap_or(analysis);
+        // The separated rhythm section gives far cleaner onsets than the full
+        // mix (no vocals or pads smearing the transients): re-analyse on it.
+        progress(ImportStage::AnalyzingTempo, 0.5);
+        let analysis = rhythm_analysis(&staging, &stems, ws.limits(), tempo::TempoMode::Auto)
+            .filter(|r| better_than(r, &analysis))
+            .unwrap_or(analysis);
+        (analysis, stems.into_iter().map(|s| TrackSettings::new(s.kind, s.relative_path)).collect())
+    } else {
+        (analysis, vec![whole_song(&source_file)])
+    };
 
     progress(ImportStage::Finalizing, 0.0);
     let project = SongProject {
@@ -261,10 +271,10 @@ pub fn import_song(ws: &Workspace, source: &Path, opts: &ImportOptions<'_>) -> R
         source_file,
         sample_rate: audio.sample_rate(),
         duration_secs: audio.duration_secs(),
-        separator: opts.separator.id(),
+        separator: opts.separator.map_or_else(|| NOT_SEPARATED.to_owned(), Separator::id),
         created_unix: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         analysis,
-        tracks: stems.into_iter().map(|s| TrackSettings::new(s.kind, s.relative_path)).collect(),
+        tracks,
         metronome: MetronomeSettings::default(),
         master_gain_db: 0.0,
         song_gain_db: 0.0,
@@ -276,6 +286,7 @@ pub fn import_song(ws: &Workspace, source: &Path, opts: &ImportOptions<'_>) -> R
         folder: opts.folder.clone(),
         takes: Vec::new(),
         typed_bpm: None,
+        freed_tracks: Vec::new(),
     };
     project.save(&staging)?;
     std::fs::rename(&staging, ws.song_dir(&id)?)?;
@@ -314,7 +325,7 @@ mod tests {
     }
 
     fn opts<'a>(sep: &'a SpectralSeparator, cancel: &'a AtomicBool) -> ImportOptions<'a> {
-        ImportOptions { separator: sep, folder: None, progress: &|_, _| {}, cancel }
+        ImportOptions { separator: Some(sep), folder: None, progress: &|_, _| {}, cancel }
     }
 
     #[test]

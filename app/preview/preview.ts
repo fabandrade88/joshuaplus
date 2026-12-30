@@ -3,7 +3,8 @@
 // without the Rust backend.  `pnpm preview:ui` → http://127.0.0.1:1421/
 //
 // URL parameters: ?state=welcome|home|folder|song|away|settings  &lang=en|pt-BR|de
-//   &phone=1 shows the phone app (use a phone-sized window); &engine=0 before its download
+//   &phone=1 shows the phone app (use a phone-sized window); &engine=0 before its download;
+//   &whole=1 opens a song that is not separated, &separating=1 while that runs
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
@@ -87,6 +88,19 @@ const songs: SongSummary[] = [
   song("sweet-child-3", "Sweet Child O' Mine", 125, 356, "spectral", 4, 4, "estudo"),
   song("demo-4", "Ideia nova (demo)", 110, 95, "neural:htdemucs_6s", 6, 3, null),
 ];
+
+// Phone app: some songs whose instruments are not separated.
+if (params.get("phone") === "1") {
+  const whole = params.get("whole") === "1" ? [0, 1, 2, 4] : [1, 2, 4];
+  songs.forEach((s, i) => {
+    if (whole.includes(i)) s.separator = "none";
+    else s.stemsBytes = Math.round(s.durationSecs * 6 * 264_600);
+  });
+  if (params.get("whole") === "1") {
+    project.separator = "none";
+    project.tracks = [{ stem: "other", file: project.sourceFile, gainDb: 0, pan: 0, muted: false, solo: false }];
+  }
+}
 
 mockWindows("main");
 const savedBytes: Record<number, number> = {};
@@ -187,7 +201,7 @@ mockIPC(
           musicDir: "/Users/musician/Music",
         };
       case "list_songs":
-        return songs;
+        return state === "welcome" ? [] : songs;
       case "list_folders":
         return folders;
       case "load_song":
@@ -268,13 +282,16 @@ await import("../src/main");
 const { app } = await import("../src/lib/app.svelte");
 await new Promise((r) => setTimeout(r, 150));
 
-if (state !== "welcome") {
-  await emit("job-update", { id: 1, fileName: "Wonderwall (Remastered).mp3", status: "running", stage: "separating", progress: 0.62, error: null, songId: null, folder: "banda", report: null });
-  await emit("job-update", { id: 2, fileName: "Asa Branca.flac", status: "queued", stage: null, progress: 0, error: null, songId: null, folder: null, report: null });
-  if (params.get("phone") === "1") {
-    const report = { songSecs: 214, separatingSecs: 71, totalSecs: 80, peakMemoryMb: 1290 };
-    await emit("job-update", { id: 3, fileName: "Sunday Groove.mp3", status: "done", stage: "finalizing", progress: 1, error: null, songId: project.id, folder: null, report });
-  }
+const phone = params.get("phone") === "1";
+if (phone && state !== "welcome") {
+  const separation = (id: number, song: SongSummary | undefined, status: string, progress: number) =>
+    emit("job-update", { id, kind: "separation", fileName: song?.title ?? "", status, stage: status === "queued" ? null : "separating", progress, error: null, songId: song?.id ?? null, folder: null, report: null });
+  await separation(1, songs[1], "running", 0.62);
+  await separation(2, songs[2], "queued", 0);
+  if (params.get("separating") === "1") await separation(4, songs[0], "running", 0.38);
+} else if (state !== "welcome") {
+  await emit("job-update", { id: 1, kind: "import", fileName: "Wonderwall (Remastered).mp3", status: "running", stage: "separating", progress: 0.62, error: null, songId: null, folder: "banda", report: null });
+  await emit("job-update", { id: 2, kind: "import", fileName: "Asa Branca.flac", status: "queued", stage: null, progress: 0, error: null, songId: null, folder: null, report: null });
 }
 if (state === "exports") app.openExports();
 if (state === "exportdialog") {

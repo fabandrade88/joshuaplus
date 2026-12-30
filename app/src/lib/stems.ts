@@ -16,6 +16,10 @@ export function stemLabelKey(stem: StemKind): MessageKey {
   return `stem.${stem}` as MessageKey;
 }
 
+/** Separator id of a song whose instruments are not separated: its only
+ *  track is the imported file. */
+export const NOT_SEPARATED = "none";
+
 export type EngineKind = "studio" | "quick" | "cloud";
 
 /** Which engine produced a song (from the separator id stored in the project). */

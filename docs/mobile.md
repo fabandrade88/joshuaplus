@@ -2,7 +2,7 @@
 
 The phone app is the same Tauri app as the desktop one, with its own screens (`app/src/lib/components/phone/`) and a small amount of phone-only code in `app/src-tauri/src/phone.rs`. iPhone comes first, Android later.
 
-Status: the prototype runs on an iPhone 16 Pro Max (iOS 27.3): engine download, import from the file picker and the inbox, and separation. Nothing has been built for Android.
+Status: the prototype runs on an iPhone 16 Pro Max (iOS 27.3): engine download, import from the file picker and the inbox, separation, and playing. The first version is being written. Nothing has been built for Android.
 
 ## Trying it without a phone
 
@@ -10,16 +10,20 @@ Status: the prototype runs on an iPhone 16 Pro Max (iOS 27.3): engine download, 
 cd app
 pnpm phone        # the real app in a phone-sized window, with its own library
 pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=0: before the download)
+                  # &state=song&whole=1: a song that is not separated
 ```
 
 `pnpm phone` uses the identifier `app.joshuaplus.mobile`, which is also what turns the phone behaviour on (`phone::is_phone`). Its library never mixes with the desktop app's.
 
 ## What is different on a phone
 
+- **A song is separated only when the user asks.** An import copies the file and finds the beat; the song then plays as a single track (`separator` is `"none"` in `project.json`). `stems::separate_song` works in the scratch area and `SeparatedStems::publish` puts the result into the song in one short step. If that song is playing, its sound does not change until the next pause or until the user taps the button.
+- **Freeing space** (`stems::free_stems`) deletes the separated instruments, about 90 MB per minute of music, and keeps the imported file, the recordings, the beat and the mixer settings (`freedTracks`), which come back with the next separation. It refuses if the imported file is gone, since the instruments could not be made again.
+- **Two queues:** imports and separations run on their own threads, so adding songs does not wait for a separation. The queue is not saved: after the app closes, the songs are still there and can be separated again.
 - **Separation** loads the network with `Footprint::Small`. ONNX Runtime's constant folding would otherwise peak at 4.7 GB. Measured with a 4:10 song: 1.49 GB and 60 s on an M4 Pro, 1.67 GB and 128 s on an iPhone 16 Pro Max. Phones with less memory have not been tried. Check with `cargo run --release -p joshua-ai --example bench -- <model-dir> <audio> <out-dir> auto small`. The session is freed once the queue is empty.
-- **The engine is never downloaded without asking** (App Review Guideline 4.2.3). Imports fail with `model_missing`, and songs in the inbox wait.
+- **The engine is never downloaded without asking** (App Review Guideline 4.2.3). The app asks at the first separation; until then a separation fails with `model_missing`. Importing and playing do not need it.
 - **The library** is the app's documents folder, looked up on every start because iOS moves it. Half-finished imports are cleared at start: phones close apps without warning.
-- **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song may wait minutes for its turn. Temporary copies are removed after the import; a file the user owns never is.
+- **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song waits for its turn. Temporary copies are removed after the import; a file the user owns never is.
 - **Sound** starts with the first song, not with the app, so opening Joshua+ does not stop other music.
 - **Memory with a song open:** the player keeps all stems decoded in memory (about 550 MB for 4 minutes). Opening a song while another one is separated peaked at 2.5 GB on the iPhone. Phones with less memory will need stems read from disk.
 - **Left out for now:** MIDI, audio inputs, recording, video, lyrics, cloud separation, update check.

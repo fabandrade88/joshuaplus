@@ -18,8 +18,9 @@ use serde::Serialize;
 
 use crate::error::{CoreError, RejectReason, Result};
 use crate::folders::{self, COLORS, Folder};
-use crate::project::SongProject;
+use crate::project::{NOT_SEPARATED, SongProject};
 use crate::security::{Limits, ensure_inside, is_valid_song_id, sanitize_title, slugify};
+use crate::stems::STEMS_DIR;
 
 pub const INBOX_DIR: &str = "inbox";
 pub const PROCESSED_DIR: &str = "processed";
@@ -382,9 +383,9 @@ impl Workspace {
     }
 
     /// Removes what an import left behind when the app was closed in the
-    /// middle of it: half-separated songs and scratch files, never a song of
-    /// the library. Only for an app that is the single user of the workspace
-    /// and has not started importing yet.
+    /// middle of it: half-separated songs, scratch files and instruments no
+    /// song uses, never a song of the library. Only for an app that is the
+    /// single user of the workspace and has not started importing yet.
     pub fn clear_unfinished_imports(&self) {
         let clear = |dir: &Path, unfinished: &dyn Fn(&str) -> bool| {
             if !real_dir(dir) {
@@ -400,6 +401,13 @@ impl Workspace {
         };
         clear(&self.songs_dir(), &|name| name.starts_with(STAGING_PREFIX));
         clear(&self.tmp_dir(), &|_| true);
+        for song in self.list_songs().unwrap_or_default() {
+            if song.separator == NOT_SEPARATED {
+                if let Ok(dir) = self.song_dir(&song.id) {
+                    clear(&dir, &|name| name == STEMS_DIR);
+                }
+            }
+        }
     }
 
     fn private_dir(&self) -> PathBuf {

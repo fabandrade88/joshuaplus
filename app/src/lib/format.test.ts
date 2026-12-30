@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dbToFader, faderToDb, formatBpm, formatDb, formatTime, peakToMeter } from "./format";
+import { dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime, peakToMeter } from "./format";
 
 describe("formatTime", () => {
   it("formats minutes, hours and tenths", () => {
@@ -54,5 +54,11 @@ describe("display helpers", () => {
     expect(formatBpm(120)).toBe("120");
     expect(formatBpm(127.96)).toBe("128");
     expect(formatBpm(NaN)).toBe("–");
+  });
+  it("formats sizes in the user's language", () => {
+    expect(formatSize(379_400_000, "pt-BR")).toBe("379 MB");
+    expect(formatSize(1_840_000_000, "pt-BR")).toBe("1,8 GB");
+    expect(formatSize(1_840_000_000, "en")).toBe("1.8 GB");
+    expect(formatSize(20, "en")).toBe("1 MB");
   });
 });

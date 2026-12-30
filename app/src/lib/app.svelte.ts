@@ -1,12 +1,12 @@
 // Central UI state. Components read from it and call its actions; only this
 // module talks to the backend.
-import { open } from "@tauri-apps/plugin-dialog";
+import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, events, isApiError } from "./api";
 import { hasMatchingAudio } from "./devices";
 import { i18n, matchLocale, type Locale } from "./i18n/index.svelte";
 import { orderSongs } from "./playlist";
-import { stemLabelKey } from "./stems";
+import { NOT_SEPARATED, stemLabelKey } from "./stems";
 import type {
   AppInfo,
   BeatAnalysis,
@@ -78,8 +78,12 @@ class AppStore {
   songs = $state<SongSummary[]>([]);
   folders = $state<Folder[]>([]);
   jobs = $state<JobUpdate[]>([]);
-  /** Time and memory of the last import (phone app). */
+  /** Time and memory of the last separation (phone app). */
   lastReport = $state<{ songId: string; fileName: string; report: JobReport } | null>(null);
+  /** Songs to separate once the engine is downloaded (phone app). */
+  private awaitingEngine = $state<string[]>([]);
+  /** The open song has new instruments, but its old sound is still playing. */
+  instrumentsReady = $state(false);
   view = $state<View>({ kind: "home" });
   /** Folder the user was browsing; new drops are filed there. */
   browsing = $state<FolderKey>("all");
@@ -545,6 +549,81 @@ class AppStore {
     return typeof files === "string" ? [files] : (files ?? []);
   }
 
+  // ── Separating on demand (phone app) ─────────────────────────────────────
+  isSeparated(song: { separator: string }): boolean {
+    return song.separator !== NOT_SEPARATED;
+  }
+
+  /** The separation of a song that is waiting or running. */
+  separationOf(id: string): JobUpdate | undefined {
+    return this.jobs.find((j) => j.kind === "separation" && j.songId === id && (j.status === "queued" || j.status === "running"));
+  }
+
+  isAwaitingEngine(id: string): boolean {
+    return this.awaitingEngine.includes(id);
+  }
+
+  /** Separates a song. The first time, asks before downloading the engine. */
+  async separateSong(id: string): Promise<void> {
+    if (!this.info || this.separationOf(id) || this.isAwaitingEngine(id)) return;
+    if (this.info.modelInstalled) {
+      await this.guard(() => api.separateSong(id));
+      return;
+    }
+    if (this.modelProgress === null) {
+      const mb = this.info.modelSizeMb;
+      const yes = await confirm(i18n.t("phone.engineBody", { mb }), {
+        title: i18n.t("phone.engineTitle"),
+        okLabel: i18n.t("phone.engineGet", { mb }),
+        cancelLabel: i18n.t("common.cancel"),
+      });
+      if (!yes) return;
+      this.awaitingEngine.push(id);
+      await this.downloadModel();
+      const waiting = this.awaitingEngine;
+      this.awaitingEngine = [];
+      if (!this.info.modelInstalled) return;
+      for (const song of waiting) await this.guard(() => api.separateSong(song));
+    } else this.awaitingEngine.push(id);
+  }
+
+  /** Deletes a song's separated instruments, once the user agrees. */
+  async freeSongSpace(id: string, title: string): Promise<void> {
+    const yes = await confirm(i18n.t("phone.freeConfirm", { title }), {
+      title: i18n.t("phone.freeTitle"),
+      kind: "warning",
+      okLabel: i18n.t("phone.freeAction"),
+      cancelLabel: i18n.t("common.cancel"),
+    });
+    if (!yes) return;
+    const freed = await this.guard(async () => {
+      await api.freeSongSpace(id);
+      return true;
+    });
+    await this.refreshLibrary();
+    if (freed && this.song?.project.id === id) await this.reopenSong(false);
+  }
+
+  /** Opens the open song again, with its new tracks, where it was. */
+  async reopenSong(resume: boolean): Promise<void> {
+    const id = this.song?.project.id;
+    if (!id) return;
+    this.instrumentsReady = false;
+    const position = this.transport.positionSecs;
+    await this.openSong(id, false, false, true);
+    if (this.song?.project.id !== id || !this.canPlay) return;
+    await this.seek(position);
+    if (resume) await this.guard(() => api.play());
+  }
+
+  /** New instruments replace the open song's sound, but never while it
+   *  plays: then the screen offers them, and they come in at the next pause. */
+  private useNewInstruments(): void {
+    if (this.instrumentsReady && !this.transport.playing && !this.transport.countingIn && this.loadingId === null) {
+      void this.reopenSong(false);
+    }
+  }
+
   /** Phone app: imports songs picked with the system's file picker. */
   async pickSongs(): Promise<void> {
     const files = await this.askForFiles();
@@ -552,7 +631,13 @@ class AppStore {
   }
 
   private onJob(u: JobUpdate): void {
-    if (u.report && u.songId) this.lastReport = { songId: u.songId, fileName: u.fileName, report: u.report };
+    if (u.report && u.songId && u.report.separatingSecs > 0) {
+      this.lastReport = { songId: u.songId, fileName: u.fileName, report: u.report };
+    }
+    if (u.kind === "separation" && u.status === "done" && u.songId === this.song?.project.id) {
+      this.instrumentsReady = true;
+      this.useNewInstruments();
+    }
     const i = this.jobs.findIndex((j) => j.id === u.id);
     if (i >= 0) this.jobs[i] = u;
     else this.jobs.push(u);
@@ -613,6 +698,7 @@ class AppStore {
     this.loadingId = null;
     if (!view) return;
     this.song = view;
+    this.instrumentsReady = false;
     if (show) this.view = { kind: "song" };
     this.loop = null;
     this.loopEnabled = false;
@@ -635,6 +721,7 @@ class AppStore {
     this.transport = t;
     this.lastTickAt = performance.now();
     if (t.ended && this.autoAdvance && this.nextSong && this.loadingId === null) void this.playNext();
+    this.useNewInstruments();
     this.meters = t.meters.map((m, i) => Math.max(m, (this.meters[i] ?? 0) * METER_DECAY));
     this.songMeter = Math.max(t.songMeter, this.songMeter * METER_DECAY);
     this.masterMeter = [

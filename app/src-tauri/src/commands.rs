@@ -87,6 +87,8 @@ pub struct SongListItem {
     #[serde(flatten)]
     pub summary: SongSummary,
     pub cover: Option<String>,
+    /// Space the separated instruments take (phone app).
+    pub stems_bytes: u64,
 }
 
 fn cover_url(ws: &Workspace, id: &str, thumbnail: bool) -> Option<String> {
@@ -245,7 +247,8 @@ pub fn list_songs(state: State<'_, AppState>) -> ApiResult<Vec<SongListItem>> {
         .into_iter()
         .map(|summary| {
             let cover = if summary.has_cover { cover_url(&ws, &summary.id, true) } else { None };
-            SongListItem { summary, cover }
+            let stems_bytes = if state.phone { joshua_core::stems::stems_bytes(&ws, &summary.id) } else { 0 };
+            SongListItem { summary, cover, stems_bytes }
         })
         .collect())
 }
@@ -384,13 +387,14 @@ pub fn clear_cloud_key(state: State<'_, AppState>) -> ApiResult<()> {
 }
 
 #[tauri::command]
-pub fn cancel_job(state: State<'_, AppState>, id: u64) -> bool {
-    state.jobs.cancel(id)
+pub fn cancel_job(app: AppHandle, state: State<'_, AppState>, id: u64) -> bool {
+    state.jobs.cancel(&app, id)
 }
 
 #[tauri::command]
-pub fn delete_song(state: State<'_, AppState>, id: String) -> ApiResult<()> {
+pub fn delete_song(app: AppHandle, state: State<'_, AppState>, id: String) -> ApiResult<()> {
     let ws = state.workspace()?;
+    state.jobs.cancel_separation(&app, &id);
     {
         let mut current = lock(&state.current);
         if current.as_ref().is_some_and(|s| s.project.id == id) {
@@ -441,11 +445,11 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     let mut current = lock(&state.current);
     // Edits made to the previous song while this one was decoding.
     if let Some(old) = current.as_ref().filter(|s| s.dirty)
-        && let Err(e) = ws.save_project(&old.project)
+        && let Err(e) = crate::ticker::save(&ws, old)
     {
         log::warn!("could not save previous song: {e}");
     }
-    *current = Some(LoadedSong { project: project.clone(), dirty: false, session_rate: rate });
+    *current = Some(LoadedSong { project: project.clone(), dirty: false, superseded: false, session_rate: rate });
     Ok(SongView { project, peaks, audio_ready, cover })
 }
 

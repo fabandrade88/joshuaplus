@@ -1,15 +1,16 @@
 <script lang="ts">
   import { app } from "../../app.svelte";
-  import { formatBpm, formatTime } from "../../format";
+  import { formatBpm, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import type { MessageKey } from "../../i18n/en";
-  import type { JobUpdate } from "../../types";
+  import type { JobUpdate, SongSummary } from "../../types";
   import Icon from "../Icon.svelte";
+  import EngineDownload from "./EngineDownload.svelte";
   import Logo from "../Logo.svelte";
 
-  const needsEngine = $derived(!!app.info && !app.info.modelInstalled);
-  const mb = $derived(app.info?.modelSizeMb ?? 0);
-  const downloading = $derived(app.modelProgress !== null);
+  /** Separations show on their song; only a failed one needs a card. */
+  const cards = $derived(app.jobs.filter((j) => j.kind === "import" || j.status === "failed"));
+  const stemsBytes = $derived(app.songs.reduce((sum, s) => sum + (s.stemsBytes ?? 0), 0));
 
   const report = $derived(app.lastReport?.report);
   const reportTitle = $derived(app.songs.find((s) => s.id === app.lastReport?.songId)?.title ?? app.lastReport?.fileName);
@@ -24,6 +25,13 @@
     const stage = i18n.t(`stage.${job.stage}` as MessageKey);
     return job.stage === "separating" ? `${stage} · ${Math.round(job.progress * 100)}%` : stage;
   }
+
+  function songText(song: SongSummary, separation: JobUpdate | undefined): string {
+    if (app.loadingId === song.id) return i18n.t("song.loading");
+    if (separation) return jobText(separation);
+    if (app.isAwaitingEngine(song.id)) return i18n.t("jobs.queued");
+    return [song.artist, formatTime(song.durationSecs), `${formatBpm(song.bpm)} BPM`].filter(Boolean).join(" · ");
+  }
 </script>
 
 <header>
@@ -34,25 +42,10 @@
 </header>
 
 <div class="scroll">
-  {#if needsEngine}
-    <section class="card" aria-labelledby="engine-title">
-      <h2 id="engine-title">{i18n.t("phone.engineTitle")}</h2>
-      <p>{i18n.t("phone.engineBody", { mb })}</p>
-      {#if downloading}
-        {@const p = Math.round((app.modelProgress ?? 0) * 100)}
-        <div class="bar" role="progressbar" aria-valuenow={p} aria-valuemin="0" aria-valuemax="100" aria-label={i18n.t("phone.engineTitle")}>
-          <div style={`width:${p}%`}></div>
-        </div>
-        <p class="tabular">{i18n.t("phone.engineGetting", { p })}</p>
-      {:else}
-        <button class="action" onclick={() => app.downloadModel()}>{i18n.t("phone.engineGet", { mb })}</button>
-      {/if}
-    </section>
-  {:else}
-    <button class="action" onclick={() => app.pickSongs()}><Icon name="plus" size={20} />{i18n.t("phone.import")}</button>
-  {/if}
+  <button class="action" onclick={() => app.pickSongs()}><Icon name="plus" size={20} />{i18n.t("phone.import")}</button>
+  <EngineDownload />
 
-  {#each app.jobs as job (job.id)}
+  {#each cards as job (job.id)}
     {@const active = job.status === "queued" || job.status === "running"}
     <section class="card" class:failed={job.status === "failed"}>
       <div class="row">
@@ -90,24 +83,38 @@
     </section>
   {/if}
 
-  <h2 class="list-title">{i18n.t("phone.songs")}</h2>
+  <div class="list-title">
+    <h2>{i18n.t("phone.songs")}</h2>
+    {#if stemsBytes > 0}
+      <span class="sub tabular">{i18n.t("phone.stemsSpace", { size: formatSize(stemsBytes, i18n.locale) })}</span>
+    {/if}
+  </div>
   {#if app.songs.length === 0}
     <p class="hint">{i18n.t("phone.empty")}</p>
   {:else}
     <ul>
       {#each app.songs as song (song.id)}
+        {@const separation = app.separationOf(song.id)}
         <li>
           <button class="song" disabled={app.loadingId !== null} aria-busy={app.loadingId === song.id} onclick={() => app.openSong(song.id)}>
             <span class="art">{#if song.cover}<img src={song.cover} alt="" />{:else}<Icon name="music" size={20} />{/if}</span>
             <span class="text">
               <span class="name">{song.title}</span>
-              <span class="sub tabular">
-                {app.loadingId === song.id
-                  ? i18n.t("song.loading")
-                  : [song.artist, formatTime(song.durationSecs), `${formatBpm(song.bpm)} BPM`].filter(Boolean).join(" · ")}
-              </span>
+              <span class="sub tabular">{songText(song, separation)}</span>
+              {#if separation?.status === "running"}
+                <span class="bar"><span style={`width:${separation.progress * 100}%`}></span></span>
+              {/if}
             </span>
           </button>
+          {#if separation}
+            <button class="icon" aria-label={`${song.title} · ${i18n.t("jobs.cancel")}`} onclick={() => app.cancelJob(separation.id)}>
+              <Icon name="close" size={20} />
+            </button>
+          {:else if !app.isSeparated(song) && !app.isAwaitingEngine(song.id)}
+            <button class="separate" aria-label={`${song.title} · ${i18n.t("phone.separateAll")}`} onclick={() => app.separateSong(song.id)}>
+              {i18n.t("phone.separate")}
+            </button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -152,6 +159,11 @@
     font-weight: 600;
   }
   .list-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
     margin-top: 8px;
     color: var(--text-dim);
   }
@@ -210,9 +222,15 @@
     height: 4px;
     background: var(--line-strong);
   }
-  .bar div {
+  .bar div,
+  .bar span {
+    display: block;
     height: 100%;
     background: var(--accent);
+  }
+  .text .bar {
+    display: block;
+    margin-top: 4px;
   }
   ul {
     margin: 0;
@@ -220,13 +238,30 @@
     list-style: none;
   }
   li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     border-top: 1px solid var(--line);
+  }
+  .separate {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .separate:active {
+    background: var(--bg-hover);
   }
   .song {
     display: flex;
     align-items: center;
     gap: 12px;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     min-height: 64px;
     padding: 8px 0;
     text-align: left;

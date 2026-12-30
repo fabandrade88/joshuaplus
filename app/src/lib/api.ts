@@ -51,6 +51,9 @@ export const api = {
   importFiles: (paths: string[], folder: string | null) => invoke<number[]>("import_files", { paths, folder }),
   /** Phone app: what the system's file picker returned (paths or addresses). */
   importPicked: (files: string[]) => invoke<number[]>("import_picked", { files }),
+  /** Phone app: separates the instruments of a song, or deletes them. */
+  separateSong: (id: string) => invoke<void>("separate_song", { id }),
+  freeSongSpace: (id: string) => invoke<void>("free_song_space", { id }),
   listFolders: () => invoke<Folder[]>("list_folders"),
   createFolder: (name: string, color: FolderColor) => invoke<Folder>("create_folder", { name, color }),
   updateFolder: (id: string, name: string | null, color: FolderColor | null) =>

@@ -43,6 +43,14 @@ export function peakToMeter(peak: number): number {
   return Math.min(1, Math.max(0, (db + 48) / 48));
 }
 
+/** "379 MB", "1.8 GB" (decimal units, as phones count them). */
+export function formatSize(bytes: number, locale: string): string {
+  const gb = bytes >= 1e9;
+  const digits = gb ? 1 : 0;
+  const n = new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${n.format(gb ? bytes / 1e9 : Math.max(1, bytes / 1e6))} ${gb ? "GB" : "MB"}`;
+}
+
 export function formatBpm(bpm: number): string {
   return Number.isFinite(bpm) ? (Math.round(bpm * 10) / 10).toString() : "–";
 }

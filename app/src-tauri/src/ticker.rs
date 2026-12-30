@@ -6,8 +6,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use joshua_core::mixer::MAX_TRACKS;
+use joshua_core::workspace::Workspace;
 
-use crate::state::{AppState, lock};
+use crate::state::{AppState, LoadedSong, lock};
 
 const TICK: Duration = Duration::from_millis(33);
 const AUTOSAVE_EVERY: Duration = Duration::from_secs(2);
@@ -76,9 +77,62 @@ pub fn flush_dirty(state: &AppState) {
     let Ok(ws) = state.workspace() else { return };
     let mut current = lock(&state.current);
     if let Some(song) = current.as_mut().filter(|s| s.dirty) {
-        match ws.save_project(&song.project) {
+        match save(&ws, song) {
             Ok(()) => song.dirty = false,
             Err(e) => log::warn!("autosave failed: {e}"),
         }
+    }
+}
+
+/// Writes the open song to disk. Of a superseded one, only what does not
+/// belong to its old tracks.
+pub fn save(ws: &Workspace, song: &LoadedSong) -> joshua_core::Result<()> {
+    if !song.superseded {
+        return ws.save_project(&song.project);
+    }
+    let mut project = ws.load_project(&song.project.id)?;
+    project.metronome = song.project.metronome.clone();
+    project.master_gain_db = song.project.master_gain_db;
+    project.song_gain_db = song.project.song_gain_db;
+    project.song_muted = song.project.song_muted;
+    ws.save_project(&project)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use joshua_core::StereoBuffer;
+    use joshua_core::import::{ImportOptions, import_song};
+    use joshua_core::security::Limits;
+    use joshua_core::separation::spectral::SpectralSeparator;
+    use joshua_core::stems::separate_song;
+    use joshua_core::wav::write_stereo_wav;
+
+    use super::*;
+
+    #[test]
+    fn an_open_song_does_not_lose_instruments_that_arrived_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(&dir.path().join("ws"), Limits::default()).unwrap();
+        let path = dir.path().join("song.wav");
+        let tone = (0..22_050 * 3).map(|i| (i as f32 * 0.06).sin() * 0.4).collect();
+        write_stereo_wav(&path, &StereoBuffer::from_mono(22_050, tone).unwrap()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let opts = ImportOptions { separator: None, folder: None, progress: &|_, _| {}, cancel: &cancel };
+        let project = import_song(&ws, &path, &opts).unwrap();
+        let mut open = LoadedSong { project, dirty: true, superseded: false, session_rate: 22_050 };
+
+        let stems = separate_song(&ws, &open.project.id, &SpectralSeparator::default(), &|_, _| {}, &cancel).unwrap();
+        let separated = stems.publish(&ws).unwrap();
+        open.superseded = true;
+        open.project.metronome.gain_db = -11.0;
+        open.project.master_gain_db = -2.0;
+        save(&ws, &open).unwrap();
+
+        let saved = ws.load_project(&open.project.id).unwrap();
+        assert!(saved.is_separated());
+        assert_eq!(saved.tracks, separated.tracks);
+        assert_eq!((saved.metronome.gain_db, saved.master_gain_db), (-11.0, -2.0));
     }
 }

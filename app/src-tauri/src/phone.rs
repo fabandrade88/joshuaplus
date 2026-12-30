@@ -4,13 +4,14 @@
 use std::path::{Path, PathBuf};
 
 use joshua_core::import::{copy_stream, take_copy};
+use joshua_core::stems::free_stems;
 use joshua_core::workspace::Workspace;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_fs::{FsExt, OpenOptions};
 
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
-use crate::state::AppState;
+use crate::state::{AppState, lock};
 
 /// Bundle identifier of the phone app.
 const IDENTIFIER: &str = "app.joshuaplus.mobile";
@@ -51,6 +52,52 @@ pub async fn import_picked(app: AppHandle, files: Vec<String>) -> ApiResult<Vec<
     })
     .await
     .map_err(|_| ApiError::new("internal", "import crashed"))?
+}
+
+/// Separates the instruments of a song of the library.
+#[tauri::command]
+pub async fn separate_song(app: AppHandle, id: String) -> ApiResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = phone_state(&app)?;
+        if state.needs_model() {
+            return Err(ApiError::new("model_missing", "studio engine not installed"));
+        }
+        let song = state.workspace()?.load_project(&id)?;
+        if !song.is_separated() {
+            state.jobs.enqueue_separation(&app, &song);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new("internal", "separation crashed"))?
+}
+
+/// Deletes the separated instruments of a song to free their space. The
+/// song, its recordings and its mix stay (see [`joshua_core::stems`]).
+#[tauri::command]
+pub async fn free_song_space(app: AppHandle, id: String) -> ApiResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = phone_state(&app)?;
+        let ws = state.workspace()?;
+        // Not while a song is being loaded from those files.
+        let _loading = lock(&state.load_lock);
+        crate::ticker::flush_dirty(&state);
+        let mut current = lock(&state.current);
+        free_stems(&ws, &id)?;
+        if let Some(open) = current.as_mut().filter(|s| s.project.id == id) {
+            open.superseded = true; // the app opens it again
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new("internal", "freeing space crashed"))?
+}
+
+/// The desktop app separates every song it imports and has more ways to
+/// change an open one, so these commands are the phone app's only.
+fn phone_state(app: &AppHandle) -> ApiResult<tauri::State<'_, AppState>> {
+    let state = app.state::<AppState>();
+    if state.phone { Ok(state) } else { Err(ApiError::invalid("only in the phone app")) }
 }
 
 /// A picked song as a file that can be opened by its path.

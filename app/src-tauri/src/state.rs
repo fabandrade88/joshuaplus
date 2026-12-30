@@ -24,6 +24,10 @@ pub struct LoadedSong {
     pub project: SongProject,
     /// Mixer changes not yet written to disk.
     pub dirty: bool,
+    /// The song's instruments were separated or deleted since it was opened:
+    /// the engine still plays the old tracks, and they must not be saved
+    /// over the new ones.
+    pub superseded: bool,
     /// Sample rate of the engine session (frames ↔ seconds).
     pub session_rate: u32,
 }

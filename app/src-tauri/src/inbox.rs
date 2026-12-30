@@ -38,10 +38,6 @@ pub fn start(app: AppHandle) {
 fn poll(app: &AppHandle, seen: &mut HashMap<PathBuf, Fingerprint>, queued: &mut HashSet<(PathBuf, Fingerprint)>) {
     let state = app.state::<AppState>();
     let Ok(ws) = state.workspace() else { return };
-    // A phone downloads the engine only when the user agrees: songs wait.
-    if state.phone && state.needs_model() {
-        return;
-    }
     // The inbox root files into "no folder"; `inbox/<folder-id>/` into that folder.
     let mut dirs = vec![(ws.inbox_dir(), None)];
     for folder in ws.list_folders().unwrap_or_default() {

@@ -24,7 +24,7 @@ fn main() {
     let sep = SpectralSeparator::default();
     let started = Instant::now();
     let opts = ImportOptions {
-        separator: &sep,
+        separator: Some(&sep),
         folder: None,
         progress: &|stage, p| eprint!("\r{stage:?} {:>3.0}%   ", p * 100.0),
         cancel: &AtomicBool::new(false),

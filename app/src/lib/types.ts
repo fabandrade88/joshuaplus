@@ -81,6 +81,8 @@ export interface SongSummary {
   hasCover?: boolean;
   /** Thumbnail as a data: URL. */
   cover?: string | null;
+  /** Space the separated instruments take (phone app). */
+  stemsBytes?: number;
 }
 
 export interface SongMetadata {
@@ -208,18 +210,22 @@ export interface SongView {
 
 export interface JobUpdate {
   id: number;
+  /** A file becomes a song, or a song's instruments are separated. */
+  kind: "import" | "separation";
+  /** The imported file, or the title of the song being separated. */
   fileName: string;
   status: JobStatus;
   stage: ImportStage | null;
   progress: number;
   error: ApiError | null;
+  /** The song being separated; for an import, known once it is done. */
   songId: string | null;
   folder: string | null;
-  /** What the import cost, once it is done. */
+  /** What the job cost, once it is done. */
   report: JobReport | null;
 }
 
-/** Time and memory one import took. */
+/** Time and memory one job took. */
 export interface JobReport {
   songSecs: number;
   separatingSecs: number;

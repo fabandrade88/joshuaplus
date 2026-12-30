@@ -297,6 +297,7 @@ mod tests {
                 body: 0.0,
             }],
             typed_bpm: None,
+            freed_tracks: Vec::new(),
         }
     }
 

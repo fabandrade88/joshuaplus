@@ -12,6 +12,7 @@
 //! * [`mixer`] – real-time safe mixing core used by the audio engine.
 //! * [`saturation`] – tells when a take arrived from an overdriven input.
 //! * [`project`] / [`workspace`] / [`import`] – on-disk song projects.
+//! * [`stems`] – separates a song of the library later, or frees its space.
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
@@ -36,6 +37,7 @@ pub mod room;
 pub mod saturation;
 pub mod security;
 pub mod separation;
+pub mod stems;
 pub mod stft;
 pub mod tempo;
 pub mod tone;
