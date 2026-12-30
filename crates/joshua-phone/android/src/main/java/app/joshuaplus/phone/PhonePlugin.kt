@@ -10,12 +10,12 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.net.toUri
 import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -274,14 +274,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** The name of a file that was picked, or that another app handed over. */
     @Command
     fun fileName(invoke: Invoke) {
-        val address = Uri.parse(invoke.parseArgs(AddressArgs::class.java).address)
+        val address = invoke.parseArgs(AddressArgs::class.java).address.toUri()
         invoke.finishOn(files) { value(documents.nameOf(address)) }
     }
 
     @Command
     fun copyFile(invoke: Invoke) {
         val args = invoke.parseArgs(AddressArgs::class.java)
-        files.execute { documents.copy(Uri.parse(args.address), File(args.to), args) { invoke.finish(it::getOrThrow) } }
+        files.execute { documents.copy(args.address.toUri(), File(args.to), args) { invoke.finish(it::getOrThrow) } }
     }
 
     @Command

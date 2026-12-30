@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Tauri writes these files again with every build. -->
+    <issue id="all">
+        <ignore path="src/main/java/app/joshuaplus/mobile/generated" />
+    </issue>
+    <!-- The controls of a song that plays need no permission (Android 13). -->
+    <issue id="NotificationPermission" severity="ignore" />
+</lint>

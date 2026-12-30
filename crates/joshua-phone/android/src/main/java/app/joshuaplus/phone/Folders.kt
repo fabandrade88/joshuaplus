@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import androidx.core.net.toUri
 import app.tauri.annotation.InvokeArg
 import java.io.File
 
@@ -88,7 +89,7 @@ internal class Folders(context: Context, private val documents: Documents) {
 
     /** The folder behind a bookmark, if the user still lets the app read it. */
     private fun open(bookmark: String): Uri {
-        val folder = Uri.parse(bookmark)
+        val folder = bookmark.toUri()
         if (files.persistedUriPermissions.none { it.uri == folder && it.isReadPermission }) throw folderDenied()
         return folder
     }

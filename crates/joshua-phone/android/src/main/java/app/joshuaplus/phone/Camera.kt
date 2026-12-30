@@ -312,12 +312,12 @@ private class Preview(context: Context, private val changed: (Surface?) -> Unit)
         val shown = lens ?: return
         val screen = display?.rotation ?: Surface.ROTATION_0
         val upright = (shown.turned + screen * 90) % 180 != 0
-        val (long, short) = Pair(shown.size.width, shown.size.height)
-        val (wide, tall) = if (upright) Pair(short, long) else Pair(long, short)
+        val wide = if (upright) shown.size.height else shown.size.width
+        val tall = if (upright) shown.size.width else shown.size.height
         val scale = minOf((right - left) / wide.toFloat(), (bottom - top) / tall.toFloat())
-        val (width, height) = Pair((wide * scale).toInt(), (tall * scale).toInt())
-        val (x, y) = Pair((right - left - width) / 2, (bottom - top - height) / 2)
-        picture.layout(x, y, x + width, y + height)
+        val x = (right - left - wide * scale) / 2
+        val y = (bottom - top - tall * scale) / 2
+        picture.layout(x.toInt(), y.toInt(), (x + wide * scale).toInt(), (y + tall * scale).toInt())
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit

@@ -1,5 +1,6 @@
 package app.joshuaplus.phone
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -87,6 +88,7 @@ internal class Running(private val context: Context, private val player: NowPlay
         if (tasks.remove(task)) settle()
     }
 
+    @SuppressLint("WakelockTimeout") // Nobody knows how long the music will play.
     private fun settle() {
         main.removeCallbacks(end)
         if (playing || tasks.isNotEmpty()) {
@@ -143,6 +145,7 @@ internal class Running(private val context: Context, private val player: NowPlay
 
     companion object {
         /** There is one app, and Android makes the service without asking it. */
+        @SuppressLint("StaticFieldLeak") // It knows the app, which stays, and no screen.
         var current: Running? = null
             private set
     }
