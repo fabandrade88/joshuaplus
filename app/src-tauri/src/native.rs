@@ -53,6 +53,8 @@ pub struct NowPlaying {
     pub cover: Option<PathBuf>,
     pub duration_secs: f64,
     pub position_secs: f64,
+    /// Seconds of the song that pass in one second while it plays.
+    pub speed: f32,
     pub playing: bool,
 }
 

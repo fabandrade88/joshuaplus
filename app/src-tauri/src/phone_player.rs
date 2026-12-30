@@ -395,7 +395,7 @@ impl Shown {
     /// Whether the lock screen says the same by itself at `now`.
     fn covers(&self, song: &NowPlaying, now: Instant) -> bool {
         let passed = if self.song.playing { now.duration_since(self.since).as_secs_f64() } else { 0.0 };
-        let position_secs = self.song.position_secs + passed;
+        let position_secs = self.song.position_secs + passed * f64::from(self.song.speed);
         let same = NowPlaying { position_secs: song.position_secs, ..self.song.clone() } == *song;
         same && (position_secs - song.position_secs).abs() <= MAX_DRIFT_SECS
     }
@@ -442,6 +442,7 @@ impl LockScreen {
             cover: self.cover(state, &project.id, project.has_cover),
             duration_secs: project.duration_secs,
             position_secs: shared.position() as f64 / f64::from(open.session_rate.max(1)),
+            speed: shared.speed(),
             playing,
         };
         Some((project.id.clone(), song))
@@ -514,6 +515,7 @@ mod tests {
             cover: None,
             duration_secs: 180.0,
             position_secs: 10.0,
+            speed: 1.0,
             playing: true,
         };
         let shown = Shown { song_id: "a".into(), song: song.clone(), since: start };
@@ -524,6 +526,10 @@ mod tests {
         assert!(!shown.covers(&with(40.0, false), at(30.0)), "paused");
         let renamed = NowPlaying { title: "Assum Preto".into(), ..with(40.0, true) };
         assert!(!shown.covers(&renamed, at(30.0)));
+        let slow = |position_secs: f64| NowPlaying { speed: 0.5, ..with(position_secs, true) };
+        assert!(!shown.covers(&slow(25.0), at(15.0)), "it counts at another speed from now on");
+        let slower = Shown { song: slow(10.0), ..shown.clone() };
+        assert!(slower.covers(&slow(25.0), at(30.0)) && !slower.covers(&slow(40.0), at(30.0)));
         let paused = Shown { song: with(10.0, false), ..shown };
         assert!(paused.covers(&with(10.0, false), at(3_600.0)));
     }

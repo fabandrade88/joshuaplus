@@ -180,6 +180,11 @@ impl AppState {
         match result {
             Ok(e) => {
                 log::info!("audio: {:?}", e.info());
+                // The song that is practised goes on as before.
+                if let Ok(before) = self.shared() {
+                    e.shared().set_speed(before.speed());
+                    e.shared().set_key(before.key());
+                }
                 *self.shared.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(e.shared()));
                 *lock(&self.engine_error) = None;
                 *engine = Some(e);

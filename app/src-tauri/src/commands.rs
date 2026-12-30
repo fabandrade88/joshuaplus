@@ -20,6 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
 use crate::player::{apply_mix, open_session};
+use crate::practice::play_as_it_is;
 use crate::settings::{LOCALES, SeparatorChoice};
 use crate::state::{AppState, LoadedSong, lock};
 use crate::ticker::flush_dirty;
@@ -444,7 +445,11 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     let (session, peaks) = open_session(&ws, &project, rate, state.phone)?;
 
     let mut audio_ready = false;
+    let another = lock(&state.current).as_ref().is_none_or(|open| open.project.id != id);
     if let Some(engine) = lock(&state.engine).as_mut() {
+        if another {
+            play_as_it_is(engine.shared());
+        }
         apply_mix(engine.shared(), &project);
         engine.shared().set_loop(None);
         engine.shared().seek(0);

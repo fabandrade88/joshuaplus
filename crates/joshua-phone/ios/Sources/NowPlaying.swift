@@ -11,6 +11,7 @@ final class NowPlaying {
     let cover: String?
     let durationSecs: Double
     let positionSecs: Double
+    let speed: Double
     let playing: Bool
   }
 
@@ -61,8 +62,8 @@ final class NowPlaying {
       MPMediaItemPropertyPlaybackDuration: song.durationSecs,
       MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
       MPNowPlayingInfoPropertyElapsedPlaybackTime: song.positionSecs,
-      MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
-      MPNowPlayingInfoPropertyPlaybackRate: song.playing ? 1.0 : 0.0,
+      MPNowPlayingInfoPropertyDefaultPlaybackRate: song.speed,
+      MPNowPlayingInfoPropertyPlaybackRate: song.playing ? song.speed : 0.0,
     ]
     shown[MPMediaItemPropertyArtist] = song.artist
     shown[MPMediaItemPropertyArtwork] = picture(song.cover)
