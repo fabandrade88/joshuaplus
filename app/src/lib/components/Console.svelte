@@ -1,24 +1,37 @@
 <script lang="ts">
+  import { tick } from "svelte";
   // The mixing desk. The song's stems form one group that can be collapsed
-  // into a single "Song" strip, leaving room for recording channels later.
+  // into a single "Song" strip, leaving room for inputs and recordings.
   import { app } from "../app.svelte";
+  import { desk } from "../desk.svelte";
   import { i18n } from "../i18n/index.svelte";
   import { keptTakes } from "../keptTakes.svelte";
   import { STEM_COLORS, stemLabelKey } from "../stems";
   import ChannelStrip from "./ChannelStrip.svelte";
-  import ClickPedal from "./ClickPedal.svelte";
+  import ClickStrip from "./ClickStrip.svelte";
   import MeterStrip from "./MeterStrip.svelte";
   import MidiStrip from "./MidiStrip.svelte";
   import Icon from "./Icon.svelte";
+  import TempoPanel from "./TempoPanel.svelte";
 
   const project = $derived(app.song?.project);
   const takes = $derived(project?.takes ?? []);
   const anySolo = $derived((project?.tracks.some((t) => t.solo) ?? false) || takes.some((t) => t.solo));
   const masterLevel = $derived(Math.max(app.masterMeter[0], app.masterMeter[1]));
 
-  // Inputs and takes need the room: when a song opens with them, or they
-  // appear (first take, an interface plugged in), the song's tracks fold into
-  // one strip so nothing hides off screen. Expanding them is the user's call.
+  /** What the folded strip would hide: instruments muted or on solo. */
+  const instruments = (on: "muted" | "solo"): string =>
+    (project?.tracks ?? []).filter((t) => t[on]).map((t) => i18n.t(stemLabelKey(t.stem))).join(", ");
+  const mutedNames = $derived(instruments("muted"));
+  const soloNames = $derived(instruments("solo"));
+  const hidden = $derived(
+    [mutedNames && i18n.t("console.muted", { list: mutedNames }), soloNames && i18n.t("console.soloed", { list: soloNames })].filter(Boolean),
+  );
+
+  // Inputs and takes need room too: when a song opens with them, or they
+  // appear (first take, an interface plugged in), and not all of it fits, the
+  // song's tracks fold into one strip. Once the user folds or unfolds them
+  // here, that choice is kept.
   const hasExtra = $derived(app.liveInputs.length > 0 || !!app.drums?.connected || takes.length > 0);
   // The song with other takes, or another song.
   $effect(() => {
@@ -26,31 +39,33 @@
     void keptTakes.refresh();
   });
 
+  let scroller: HTMLDivElement | undefined = $state();
   let seen = "";
   $effect(() => {
     const key = `${project?.id ?? ""}:${hasExtra}`;
-    if (key !== seen && hasExtra) app.songCollapsed = true;
+    if (key === seen) return;
     seen = key;
+    if (app.songFoldChosen) return;
+    app.songCollapsed = false;
+    if (hasExtra) void tick().then(() => (app.songCollapsed = !!scroller && scroller.scrollWidth > scroller.clientWidth + 1));
   });
 </script>
 
 {#if project}
   <section class="console">
-    <div class="scroller">
+    <div class="scroller" bind:this={scroller}>
       <div class="group" class:collapsed={app.songCollapsed}>
         <header>
           <span class="group-name">{i18n.t("console.song")}</span>
-          <button class="toggle" title={`${i18n.t("mix.reset")} — ${i18n.t("mix.resetHint")}`} aria-label={i18n.t("mix.reset")} onclick={() => app.resetMix()}>
+          {#if !app.songCollapsed}
+            <button class="toggle" onclick={() => app.toggleSongCollapsed()}>
+              <Icon name="back" size={13} />
+              <span class="toggle-text">{i18n.t("console.collapse")}</span>
+            </button>
+          {/if}
+          <button class="toggle last" title={`${i18n.t("mix.reset")} — ${i18n.t("mix.resetHint")}`} aria-label={i18n.t("mix.reset")} onclick={() => app.resetMix()}>
             <Icon name="reset" size={13} />
             {#if !app.songCollapsed}<span class="toggle-text">{i18n.t("mix.reset")}</span>{/if}
-          </button>
-          <button
-            class="toggle"
-            title={app.songCollapsed ? i18n.t("console.expand") : i18n.t("console.collapse")}
-            onclick={() => app.toggleSongCollapsed()}
-          >
-            <Icon name={app.songCollapsed ? "plus" : "back"} size={13} />
-            <span class="toggle-text">{app.songCollapsed ? i18n.t("console.expand") : i18n.t("console.collapse")}</span>
           </button>
         </header>
         <div class="strips">
@@ -64,7 +79,14 @@
             level={app.songMeter}
             onchange={(p) => app.updateSongBus(p.gainDb ?? null, p.muted ?? null)}
           />
-          {#if !app.songCollapsed}
+          {#if app.songCollapsed}
+            <button class="unfold" title={hidden.join(" · ") || undefined} aria-label={[i18n.t("console.expand"), ...hidden].join(". ")} onclick={() => app.toggleSongCollapsed()}>
+              <Icon name="plus" size={14} />
+              <span class="upright">{i18n.t("console.expand")}</span>
+              {#if mutedNames}<b class="muted">M</b>{/if}
+              {#if soloNames}<b class="solo">S</b>{/if}
+            </button>
+          {:else}
             <div class="divider"></div>
             {#each project.tracks as track, i (track.stem)}
               <ChannelStrip
@@ -132,14 +154,22 @@
       {#if takes.length > 0}
         <div class="group takes">
           <header>
-            <span class="group-name">{i18n.t("record.takes")}</span>
-            <button class="toggle" title={i18n.t("record.keptOpen")} onclick={() => (keptTakes.open = true)}>
-              <Icon name="mic" size={13} />
-              <span class="toggle-text tabular">{i18n.t("record.keptShort", { n: keptTakes.recordings, max: keptTakes.most })}</span>
+            <button
+              class="toggle all"
+              title={`${i18n.t("record.keptOpen")} · ${i18n.t("record.keptShort", { n: keptTakes.recordings, max: keptTakes.most })}`}
+              onclick={() => (keptTakes.open = true)}
+            >
+              <span class="tabular">{i18n.t("record.takes")} ({keptTakes.recordings})</span>
             </button>
-            <button class="toggle" title={i18n.t("mix.balanceHint")} disabled={app.balancing} onclick={() => app.autoBalance()}>
-              <Icon name="spark" size={13} />
-              <span class="toggle-text">{app.balancing ? i18n.t("mix.balancing") : i18n.t("mix.balanceShort")}</span>
+            <button
+              class="toggle last"
+              class:busy={app.balancing}
+              title={`${i18n.t("mix.balance")} — ${i18n.t("mix.balanceHint")}`}
+              aria-label={i18n.t("mix.balance")}
+              disabled={app.balancing}
+              onclick={() => app.autoBalance()}
+            >
+              <Icon name="spark" size={15} />
             </button>
           </header>
           <div class="strips">
@@ -173,7 +203,8 @@
     </div>
     <!-- Metronome and master stay pinned; the channel groups scroll. -->
     <div class="pinned">
-      <ClickPedal />
+      {#if desk.tempoOpen}<TempoPanel />{/if}
+      <ClickStrip />
       <ChannelStrip
         kind="master"
         name={i18n.t("console.master")}
@@ -192,7 +223,7 @@
 <style>
   .console {
     flex: 1;
-    min-height: 380px;
+    min-height: 440px;
     display: flex;
     align-items: stretch;
     gap: 10px;
@@ -234,12 +265,21 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 12px;
     padding: 0 4px;
   }
-  .takes .group-name {
+  .toggle.all {
     color: var(--danger);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+  .toggle.last {
+    margin-left: auto;
+  }
+  .toggle.busy {
+    color: var(--accent);
   }
   .group-name {
     font-size: var(--fs-label);
@@ -247,6 +287,8 @@
     color: var(--accent);
   }
   .toggle {
+    height: 24px;
+    margin: -4px 0;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -270,6 +312,41 @@
     min-height: 0;
     display: flex;
     gap: 5px;
+  }
+  /* The way back to the instruments, as tall as the strips. */
+  .unfold {
+    width: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 0 10px;
+    border-radius: var(--radius-s);
+    border: 1px dashed var(--line-strong);
+    color: var(--text-dim);
+  }
+  .unfold:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .upright {
+    flex: 1;
+    writing-mode: vertical-rl;
+    font-size: var(--fs-small);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .unfold b {
+    width: 22px;
+    height: 20px;
+    border-radius: var(--radius-s);
+    font-size: var(--fs-label);
+    line-height: 20px;
+    color: var(--accent-ink);
+    background: var(--accent);
+  }
+  .unfold b.muted {
+    background: var(--danger);
   }
   .divider {
     width: 1px;

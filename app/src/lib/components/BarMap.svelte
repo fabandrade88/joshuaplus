@@ -4,6 +4,7 @@
   // to jump to it; drag across bars to loop them — loops always snap to bars.
   import { app } from "../app.svelte";
   import { i18n } from "../i18n/index.svelte";
+  import { barStep, controlTakes } from "../songKeys";
   import { barCells, energyBetween, inLoop, loopSpan as spanOf, playingCell } from "../barMap";
   import { chordsIn } from "../timeline";
 
@@ -134,11 +135,23 @@
     return loopSpan.a === loopSpan.b ? i18n.t("loop.single", { a }) : i18n.t("loop.active", { a, b });
   });
 
+  /** ← and → move one bar. */
+  function onKey(e: KeyboardEvent): void {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || app.recording || app.videoOpen || controlTakes(e.target as Element | null, e.key, true)) return;
+    const to = barStep(cells, current, pos, e.key === "ArrowRight" ? 1 : -1);
+    if (to === null) return;
+    e.preventDefault();
+    void app.seek(to);
+  }
+
   function selected(c: Cell, i: number): boolean {
     if (dragFrom !== null && dragTo !== null) return i >= Math.min(dragFrom, dragTo) && i <= Math.max(dragFrom, dragTo);
     return inLoop(c, app.loop);
   }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if song}
   <section class="map">
@@ -156,7 +169,11 @@
         <button class="off" disabled={!app.loop} onclick={() => app.clearLoop()}>{i18n.t("loop.off")}</button>
       </div>
       {#if loopLabel}<span class="status"><Icon name="loop" size={12} /> {loopLabel}</span>{/if}
-      <span class="hint" title={i18n.t("barmap.hint")}>{i18n.t("barmap.hint")}</span>
+      <div class="notes">
+        <span class="hint" title={i18n.t("barmap.hint")}>{i18n.t("barmap.hint")}</span>
+        <!-- Here and not at the bottom, where the mute and solo buttons are. -->
+        {#if app.toast}<div class="toast" role="status">{app.toast}</div>{/if}
+      </div>
       {#if app.chordsOn}
         <span class="key tabular">
           {#if app.chordsStatus === "loading"}{i18n.t("guide.chordsLoading")}
@@ -253,7 +270,7 @@
     font-weight: 600;
     color: var(--text-dim);
   }
-  .seg button:hover:not(:disabled) {
+  .seg button:hover:not(:disabled, .on) {
     color: var(--text);
   }
   .seg button.on {
@@ -272,8 +289,31 @@
     color: var(--accent);
     white-space: nowrap;
   }
+  .notes {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .toast {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    z-index: 45; /* above the chords and lyrics window */
+    translate: 0 -14px;
+    width: max-content;
+    min-width: 240px;
+    max-width: max(100%, 320px);
+    padding: 5px 12px;
+    border-radius: var(--radius-s);
+    background: var(--bg-active);
+    border: 1px solid var(--accent);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    pointer-events: none;
+  }
   .hint {
-    margin-left: auto;
     font-size: var(--fs-small);
     color: var(--text-faint);
     white-space: nowrap;

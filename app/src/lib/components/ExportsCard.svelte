@@ -3,9 +3,14 @@
   // and the video studio's clips (with a live thumbnail of the clip being
   // encoded — it also keeps WebKit from pausing that video).
   import { app } from "../app.svelte";
+  import { desk } from "../desk.svelte";
   import { i18n } from "../i18n/index.svelte";
   import { studio } from "../video/studio.svelte";
   import Icon from "./Icon.svelte";
+
+  /** In the narrow menu: how far it is and the picture; the rest is in the
+   *  open menu. */
+  let { compact = false }: { compact?: boolean } = $props();
 
   const exporting = $derived(studio.phase === "exporting");
   const finished = $derived(!exporting && (studio.saved.length > 0 || studio.exportError !== null));
@@ -41,7 +46,7 @@
 </script>
 
 {#if app.exportProgress !== null}
-  <div class="card">
+  <div class="card" class:compact title={compact ? i18n.t("export.running") : undefined}>
     <div class="row">
       <Icon name="export" size={13} />
       <span class="name">{i18n.t("export.running")}</span>
@@ -51,8 +56,13 @@
   </div>
 {/if}
 
-{#if exporting || finished}
-  <div class="card video" class:err={!!studio.exportError}>
+{#if finished && compact}
+  {@const result = studio.exportError ?? i18n.t("video.exported", { n: studio.saved.length })}
+  <button class="card compact ended" class:failed={!!studio.exportError} title={result} aria-label={result} onclick={() => desk.showMenu()}>
+    <Icon name="video" size={13} />{studio.exportError ? "!" : "✓"}
+  </button>
+{:else if exporting || finished}
+  <div class="card video" class:compact class:err={!!studio.exportError} title={compact ? stageText : undefined}>
     <div class="row">
       <Icon name="video" size={13} />
       <span class="name">{i18n.t("video.exportingShort", { n: studio.exportFormats.length })}</span>
@@ -93,6 +103,35 @@
     border-radius: var(--radius);
     background: var(--bg-raised);
     border: 1px solid var(--line);
+  }
+  .card.compact {
+    width: 44px;
+    margin: 0 10px 8px;
+    padding: 6px 3px;
+    align-items: center;
+  }
+  .compact .row {
+    flex-direction: column;
+  }
+  .compact .name,
+  .compact .stage {
+    display: none;
+  }
+  .compact .pct {
+    font-size: var(--fs-label);
+  }
+  .compact .thumb,
+  .compact .bar {
+    width: 100%;
+  }
+  .ended {
+    flex-direction: row;
+    justify-content: center;
+    gap: 4px;
+    color: var(--ok);
+  }
+  .ended.failed {
+    color: var(--danger);
   }
   .card.video {
     border-color: color-mix(in srgb, var(--danger) 35%, var(--line));

@@ -144,11 +144,8 @@
           <Icon name="export" size={12} />
           {app.exportProgress !== null ? `${Math.round(app.exportProgress * 100)}%` : i18n.t("export.audio")}
         </button>
-        {#if app.lastExport}
-          <button class="chip link" title={app.lastExport} onclick={() => app.revealExport()}>{i18n.t("export.show")}</button>
-        {/if}
-        <span class="chip tabular">{formatBpm(project.analysis.bpm)} BPM · {project.analysis.beatsPerBar}/4</span>
-        <span class="chip">
+        <span class="chip fact tabular">{formatBpm(project.analysis.bpm)} BPM · {project.analysis.beatsPerBar}/4</span>
+        <span class="chip fact">
           <Icon name={engine === "cloud" ? "cloud" : engine === "studio" ? "spark" : "music"} size={12} />
           {i18n.t(`engine.${engine}` as MessageKey)}
         </span>
@@ -161,11 +158,14 @@
           title={i18n.t("playlist.auto")}
           onclick={() => app.toggleAutoAdvance()}
         >
-          <Icon name="loop" size={12} /> Auto
+          <Icon name="next" size={12} /> Auto
         </button>
         <span class="next" title={app.nextSong?.title}>
           {app.nextSong ? i18n.t("playlist.next", { title: app.nextSong.title }) : i18n.t("playlist.end")}
         </span>
+        {#if app.lastExport}
+          <button class="shown" title={app.lastExport} onclick={() => app.revealExport()}>{i18n.t("export.show")}</button>
+        {/if}
       </div>
       </div>
     </div>
@@ -547,9 +547,13 @@
     color: var(--danger);
     border-color: var(--danger);
   }
-  .chip.export,
-  .chip.link {
+  .chip.export {
     cursor: pointer;
+  }
+  /* Something to read, not to press. */
+  .chip.fact {
+    padding: 0 2px;
+    border-color: transparent;
   }
   .chip.export {
     color: var(--accent);
@@ -558,9 +562,14 @@
   .chip.export:hover:not(:disabled) {
     background: var(--bg-hover);
   }
-  .chip.link {
+  .shown {
+    flex: none;
+    font-size: var(--fs-small);
     color: var(--text-dim);
     text-decoration: underline;
+  }
+  .shown:hover {
+    color: var(--text);
   }
   button:disabled {
     opacity: 0.4;

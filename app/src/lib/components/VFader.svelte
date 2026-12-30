@@ -7,8 +7,9 @@
     color,
     label,
     dim = false,
+    reset = 0,
     onchange,
-  }: { db: number; color: string; label: string; dim?: boolean; onchange: (db: number) => void } = $props();
+  }: { db: number; color: string; label: string; dim?: boolean; reset?: number; onchange: (db: number) => void } = $props();
 
   const pos = $derived(dbToFader(db));
   const TICKS = [6, 0, -6, -12, -24, -48];
@@ -53,7 +54,7 @@
     aria-valuetext={`${formatDb(db)} dB`}
     onpointerdown={down}
     onpointermove={move}
-    ondblclick={() => onchange(0)}
+    ondblclick={() => onchange(reset)}
     onkeydown={key}
   >
     <div class="slot"></div>

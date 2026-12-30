@@ -3,11 +3,18 @@
   // page (notes and installers); "Not now" hides it until the next version.
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { app } from "../app.svelte";
+  import { desk } from "../desk.svelte";
   import { i18n } from "../i18n/index.svelte";
   import Icon from "./Icon.svelte";
+
+  /** Only a mark, in the narrow menu; it opens the menu. */
+  let { compact = false }: { compact?: boolean } = $props();
 </script>
 
-{#if app.update}
+{#if app.update && compact}
+  {@const news = i18n.t("update.available", { v: app.update.version })}
+  <button class="mark" title={news} aria-label={news} onclick={() => desk.showMenu()}><Icon name="spark" size={16} /></button>
+{:else if app.update}
   {@const update = app.update}
   <div class="card" role="status">
     <div class="row">
@@ -23,6 +30,18 @@
 {/if}
 
 <style>
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 34px;
+    flex: none;
+    margin: 0 10px 8px;
+    border-radius: var(--radius);
+    color: var(--accent);
+    background: var(--bg-panel);
+    border: 1px solid var(--line-strong);
+  }
   .card {
     display: flex;
     flex-direction: column;

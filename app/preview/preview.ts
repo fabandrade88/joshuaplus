@@ -430,9 +430,9 @@ if (state === "settings") {
 if (state === "song" || state === "away" || state === "video") {
   app.browsing = "banda";
   await app.openSong(project.id);
-  // The console folds the song's tracks when inputs or takes are present;
-  // the screenshots pick either view.
-  setTimeout(() => (app.songCollapsed = params.get("collapsed") === "1"), 300);
+  // The console folds the song's tracks when not everything fits; the
+  // screenshots can pick either view.
+  if (params.has("collapsed")) setTimeout(() => (app.songCollapsed = params.get("collapsed") === "1"), 300);
   if (params.get("guides") === "1" && !app.chordsOn) app.toggleChords();
   if (params.get("guides") === "1" && !app.lyricsOn) app.toggleLyrics();
   const bar = (n: number) => 1.2 + (n - 1) * 4 * (60 / BPM);

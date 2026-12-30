@@ -46,6 +46,7 @@ export const helpEn: HelpSection[] = [
       { term: "Loop button", text: "Turns repeating the selected section on and off." },
       { term: "Display", text: "Shows bar, beat and elapsed time." },
       { term: "Keep playing", text: "You can go Home or to another screen: the song keeps playing. Click it again, or the sidebar mini-player, to return without restarting." },
+      { term: "Side menu", text: "With a song open, the menu shows only its icons, so that the desk fits on the screen: point at one to see its name. The arrow on top opens and folds the menu, and Joshua+ remembers your choice." },
     ],
   },
   {
@@ -71,7 +72,7 @@ export const helpEn: HelpSection[] = [
       { term: "Pan knob", text: "Drag up/down to move the sound left or right. Double-click centres. Hold Shift for fine control." },
       { term: "M (mute)", text: "Silences the track." },
       { term: "S (solo)", text: "Plays only the soloed tracks. Several can be soloed." },
-      { term: "Song group", text: "Controls all song tracks together. Collapse into one track to leave a single strip and free space." },
+      { term: "Song group", text: "Controls all song tracks together. Collapse into one track leaves a single strip; Show instruments, beside it, brings the others back. An M or S there tells you that instruments are muted or on solo." },
       { term: "Inputs", text: "Configured inputs appear here with their level and monitor volume." },
       { term: "Master", text: "Overall output volume." },
       { term: "Saving", text: "Everything you adjust in a song is saved automatically and restored when you open it again." },
@@ -81,6 +82,7 @@ export const helpEn: HelpSection[] = [
     id: "metronome",
     title: "Metronome",
     items: [
+      { term: "Metronome strip", text: "The metronome is a strip of the desk: the fader sets the click volume and M mutes it. The Tempo button on top of it opens and closes the controls below." },
       { term: "BPM", text: "Click the number to type the exact tempo and press Enter." },
       { term: "÷2 and ×2", text: "Fix a tempo detected at half or double speed." },
       { term: "◀ ▶", text: "Move the click 10 ms earlier or later." },
@@ -91,7 +93,6 @@ export const helpEn: HelpSection[] = [
       { term: "Sound", text: "Pick the voice: classic, woodblock, beep, cowbell, sticks or kick & hi-hat." },
       { term: "Bar", text: "Time signature (2/4 to 7/4)." },
       { term: "Count-in", text: "How many bars of click before the music (Off, 1, 2 or 4). The count-in is on the song's own beat and ends before the music, intro included; the click then carries on through the intro, in time." },
-      { term: "Knob and round button", text: "The knob sets the click volume; the round button turns the click on and off." },
     ],
   },
   {
@@ -112,7 +113,7 @@ export const helpEn: HelpSection[] = [
       { term: "Hear (monitor)", text: "You hear your instrument along with the song. Needs the same sample rate as the audio output." },
       { term: "Electronic drums", text: "Connect the module by USB, pick the MIDI port and the brand. The pads on screen light up as you play." },
       { term: "Learn", text: "If a pad stays dark, click it, press Learn and hit that drum. The map is saved." },
-      { term: "Recording", text: "Recording is coming. The inputs are already prepared for it." },
+      { term: "Recording", text: "Arm an input (●) on the desk to record with it. See Recording, video and export." },
     ],
   },
   {
@@ -122,12 +123,12 @@ export const helpEn: HelpSection[] = [
     items: [
       { term: "Arm an input", text: "Press ● on an input’s track (in the console) to arm it. Every armed input records to its own take." },
       { term: "REC (audio)", text: "With the microphone mode selected, press the red button: the song plays with its count-in and the armed inputs record. Press again (■) to stop." },
-      { term: "Takes", text: "Each recording appears in the Takes group, already lined up with the song (latency and clock differences are corrected). It has its own fader, pan, M, S and × to delete. Recording again on the same input keeps the earlier take and plays the new one in its place, with the same volume, pan and room. A song keeps up to 10 recordings: the button with the count lets you choose which one plays or delete the ones you do not want. In that list, ◀ and ▶ move the recording that plays earlier or later, 5 ms at a time." },
+      { term: "Takes", text: "Each recording appears in the Takes group, already lined up with the song (latency and clock differences are corrected). It has its own fader, pan, M, S and × to delete. Recording again on the same input keeps the earlier take and plays the new one in its place, with the same volume, pan and room. A song keeps up to 10 recordings: the Takes button above them lets you choose which one plays or delete the ones you do not want. In that list, ◀ and ▶ move the recording that plays earlier or later, 5 ms at a time." },
       { term: "Room", text: "Each take has a Room knob: it sends the take into one shared room, so a dry recording (drum module, DI) sits in the same space as the band. New takes start at 30%; it also goes into exported audio and videos." },
       { term: "Tone", text: "When Balance with the original matches a take to an instrument, it also measures how the two sound and sets an equaliser so your take has the original's tone (a drum module through a mixer is darker and boxier than the record's kit). The Tone knob sets how much: 0% as recorded, 100% fully matched. It goes into exported audio and videos." },
       { term: "Body", text: "More low end for kick and toms when they sound thin: up to +5 dB around 60–125 Hz, a little less boxiness above. It goes into exported audio and videos." },
-      { term: "Balance with the original", text: "After recording (button above the takes, or in the video studio's sound panel), Joshua+ finds the instrument each take plays, sets the take as loud as that instrument (through its fader) and in the same place in the stereo field, and mutes the original. It never unmutes anything nor changes other levels. Turn it on in Settings to do it after every recording (only the new takes are balanced)." },
-      { term: "Reset levels", text: "Above the song's tracks: puts every volume of the song, its tracks and the takes back to the original values (the metronome stays as it is). It also undoes the automatic balance." },
+      { term: "Balance with the original", text: "After recording (the button with the star above the takes, or in the video studio's sound panel), Joshua+ finds the instrument each take plays, sets the take as loud as that instrument (through its fader) and in the same place in the stereo field, and mutes the original. It never unmutes anything nor changes other levels. Turn it on in Settings to do it after every recording (only the new takes are balanced)." },
+      { term: "Reset levels", text: "Above the song's tracks: sets the whole mix back to the original, with volumes, left and right, mute, solo and the settings of the takes (the metronome and the timing stay as they are). It also undoes the automatic balance." },
       { term: "Export audio", text: "Exports the mix of all active tracks (song + takes) as a 24-bit WAV into the Exports folder, mastered for sharing: at streaming loudness (−14 LUFS, like YouTube and Spotify) through a peak limiter, so drum hits keep their punch. A window asks whether to include the metronome (click) and shows where the file goes." },
       { term: "Exports", text: "In the sidebar: every mix and video you exported, with buttons to play it or show it in its folder. Recorded takes stay inside their song (Takes group in the mixer)." },
       { term: "Video studio", text: "Choose the camera mode next to REC and press it. Pick the formats (YouTube 16:9, Shorts/Reels/TikTok 9:16, Instagram 1:1 or 4:5); the dashed guides show the crop. Press Record video." },
@@ -149,8 +150,9 @@ export const helpEn: HelpSection[] = [
     id: "keys",
     title: "Keyboard shortcuts",
     items: [
-      { term: "Space", text: "Play / pause." },
+      { term: "Space", text: "Play / pause. Tab moves through the controls; Space and Enter then press the marked one." },
       { term: "Home or Enter", text: "Back to the start (or of the loop)." },
+      { term: "← →", text: "Previous and next bar." },
       { term: "L", text: "Loop on/off." },
       { term: "Alt + ↑/↓", text: "Move a song in the playlist (handle focused)." },
       { term: "Esc", text: "Cancels edits and closes windows." },

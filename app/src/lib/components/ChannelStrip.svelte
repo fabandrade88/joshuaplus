@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { formatDb } from "../format";
   import { i18n } from "../i18n/index.svelte";
   import type { StemKind } from "../types";
@@ -24,12 +25,15 @@
     silenced = false,
     wide = false,
     muteable = true,
+    meter = true,
+    resetDb = 0,
+    top = undefined,
     armed = undefined,
     onarm = undefined,
     ondelete = undefined,
     onchange,
   }: {
-    kind: StemKind | "master" | "song" | "take";
+    kind: StemKind | "master" | "song" | "take" | "metronome";
     name: string;
     color: string;
     gainDb: number;
@@ -47,6 +51,12 @@
     silenced?: boolean;
     wide?: boolean;
     muteable?: boolean;
+    /** A level meter beside the fader. */
+    meter?: boolean;
+    /** Where a double-click on the fader leads. */
+    resetDb?: number;
+    /** Stands where the other strips have their pan. */
+    top?: Snippet | undefined;
     /** Record-arm state (inputs only); shows an R button. */
     armed?: boolean | undefined;
     onarm?: (() => void) | undefined;
@@ -70,6 +80,7 @@
     {/if}
   </div>
   <div class="pan">
+    {@render top?.()}
     {#if pan !== undefined}
       <Knob
         value={pan}
@@ -135,17 +146,17 @@
     </div>
   {/if}
   <div class="fader-zone">
-    <VFader db={gainDb} {color} dim={muted || silenced} label={`${name} · ${i18n.t("track.volume")}`} onchange={(db) => onchange({ gainDb: db })} />
-    <LedMeter {level} />
+    <VFader db={gainDb} {color} dim={muted || silenced} label={`${name} · ${i18n.t("track.volume")}`} reset={resetDb} onchange={(db) => onchange({ gainDb: db })} />
+    {#if meter}<LedMeter {level} />{/if}
   </div>
   <span class="readout db tabular">{formatDb(gainDb)}</span>
   <div class="buttons">
-    {#if muteable}<button class="lit mute" class:on={muted} aria-pressed={muted} title={i18n.t("track.mute")} onclick={() => onchange({ muted: !muted })}>M</button>{/if}
+    {#if muteable}<button class="lit mute" class:on={muted} aria-pressed={muted} title={i18n.t("track.mute")} aria-label={`${name} · ${i18n.t("track.mute")}`} onclick={() => onchange({ muted: !muted })}>M</button>{/if}
     {#if solo !== undefined}
-      <button class="lit solo" class:on={solo} aria-pressed={solo} title={i18n.t("track.solo")} onclick={() => onchange({ solo: !solo })}>S</button>
+      <button class="lit solo" class:on={solo} aria-pressed={solo} title={i18n.t("track.solo")} aria-label={`${name} · ${i18n.t("track.solo")}`} onclick={() => onchange({ solo: !solo })}>S</button>
     {/if}
     {#if armed !== undefined}
-      <button class="lit arm" class:on={armed} aria-pressed={armed} title={i18n.t("record.arm")} onclick={() => onarm?.()}>●</button>
+      <button class="lit arm" class:on={armed} aria-pressed={armed} title={i18n.t("record.arm")} aria-label={`${name} · ${i18n.t("record.arm")}`} onclick={() => onarm?.()}>●</button>
     {/if}
   </div>
 </div>
@@ -214,6 +225,10 @@
     font-size: 11px; /* dense strip readout */
     color: var(--text-faint);
   }
+  .room .readout {
+    margin: 0 -6px; /* "Timbre 100%" on one line */
+    white-space: nowrap;
+  }
   .db {
     font-size: 11px; /* dense strip readout */
     color: var(--text-dim);
@@ -275,5 +290,23 @@
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-ink);
+  }
+  /* A recording has three more knobs: in a window of ordinary height its
+     mute and solo would fall off the bottom. */
+  @media (max-height: 860px) {
+    .strip {
+      gap: 3px;
+    }
+    .room :global(.dial) {
+      width: 24px !important;
+      height: 24px !important;
+    }
+    .fader-zone {
+      min-height: 80px;
+    }
+    /* Room for 0, −12 and −48 beside so short a fader. */
+    .room ~ .fader-zone :global(.scale span:nth-child(odd)) {
+      display: none;
+    }
   }
 </style>

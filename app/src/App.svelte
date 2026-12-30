@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { app } from "./lib/app.svelte";
+  import { desk } from "./lib/desk.svelte";
   import { i18n } from "./lib/i18n/index.svelte";
+  import { controlTakes } from "./lib/songKeys";
   import { songScreen } from "./lib/songScreen.svelte";
   import AboutView from "./lib/components/AboutView.svelte";
   import FolderView from "./lib/components/FolderView.svelte";
@@ -37,10 +39,15 @@
     document.documentElement.lang = i18n.locale;
   });
 
+  /** The song screen on a computer, which shows messages over its bar map. */
+  const onDesk = $derived(!app.phone && app.view.kind === "song" && !!app.song);
+
+  /** The focus came from the keyboard and not from a click. */
+  let byKeyboard = false;
+
   function onKey(e: KeyboardEvent): void {
-    const target = e.target as HTMLElement | null;
-    if (target?.closest("input, select, textarea, dialog")) return;
-    if (app.view.kind !== "song") return;
+    if (e.key === "Tab") byKeyboard = true;
+    if (app.view.kind !== "song" || controlTakes(e.target as Element | null, e.code, byKeyboard)) return;
     if (e.code === "Space") {
       e.preventDefault();
       void app.togglePlay();
@@ -53,7 +60,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window bind:innerWidth={desk.width} onkeydown={onKey} onpointerdowncapture={() => (byKeyboard = false)} />
 
 <div class="shell">
   {#if !app.ready}
@@ -87,7 +94,7 @@
     </main>
   {/if}
 
-  {#if app.toast && !songScreen.showing}
+  {#if app.toast && !songScreen.showing && !onDesk}
     <div class="toast" class:phone={app.phone} role="status">{app.toast}</div>
   {/if}
 </div>

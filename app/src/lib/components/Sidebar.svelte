@@ -4,11 +4,20 @@
   import FolderGlyph from "./FolderGlyph.svelte";
   import { glyphsFor } from "../folderGlyph";
   import { app, type FolderKey } from "../app.svelte";
+  import { desk } from "../desk.svelte";
   import { i18n } from "../i18n/index.svelte";
   import type { MessageKey } from "../i18n/en";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import MiniPlayer from "./MiniPlayer.svelte";
+
+  /** With a song on the screen the mixer needs the room: only icons, whose
+   *  names show under the pointer. */
+  const onSong = $derived(app.view.kind === "song" && !!app.song);
+  const narrow = $derived(onSong && !desk.menuOpen);
+  const running = $derived(app.jobs.find((j) => j.status === "running") ?? app.jobs.find((j) => j.status === "queued"));
+  const failed = $derived(app.jobs.some((j) => j.status === "failed"));
+  const jobsNow = $derived(running ? `${Math.round(running.progress * 100)}%` : failed ? "!" : "✓");
 
   const glyphs = $derived(glyphsFor(app.folders));
   const unfiledCount = $derived(app.songsIn(null).length);
@@ -23,22 +32,29 @@
   }
 </script>
 
-<aside class="sidebar">
-  <header class="brand"><Logo /></header>
+<aside class="sidebar" class:narrow>
+  <header class="brand">
+    <Logo compact={narrow} />
+    {#if onSong}
+      <button class="fold" aria-expanded={!narrow} title={i18n.t(narrow ? "nav.unfold" : "nav.fold")} aria-label={i18n.t(narrow ? "nav.unfold" : "nav.fold")} onclick={() => desk.toggleMenu()}>
+        <Icon name="back" size={16} />
+      </button>
+    {/if}
+  </header>
 
   <nav class="nav">
     <button class="nav-item" class:active={app.view.kind === "home"} onclick={() => app.goHome()}>
       <Icon name="home" size={16} />
-      <span>{i18n.t("nav.home")}</span>
+      <span class="label">{i18n.t("nav.home")}</span>
     </button>
     <button class="nav-item" class:active={isActive("all")} onclick={() => app.openFolder("all")}>
       <Icon name="music" size={16} />
-      <span>{i18n.t("home.allSongs")}</span>
+      <span class="label">{i18n.t("home.allSongs")}</span>
       <span class="count tabular">{app.songs.length}</span>
     </button>
     <button class="nav-item" class:active={app.view.kind === "exports"} onclick={() => app.openExports()}>
       <Icon name="export" size={16} />
-      <span>{i18n.t("nav.exports")}</span>
+      <span class="label">{i18n.t("nav.exports")}</span>
       {#if app.exports}<span class="count tabular">{app.exports.files.length}</span>{/if}
     </button>
   </nav>
@@ -50,7 +66,7 @@
         <li>
           <button class="nav-item" class:active={isActive(folder.id)} onclick={() => app.openFolder(folder.id)}>
             <FolderGlyph id={folder.id} glyph={glyphs.get(folder.id)} color={`var(--folder-${folder.color})`} />
-            <span class="name" title={folder.name}>{folder.name}</span>
+            <span class="name label" title={narrow ? undefined : folder.name}>{folder.name}</span>
             <span class="count tabular">{app.songsIn(folder.id).length}</span>
           </button>
         </li>
@@ -59,7 +75,7 @@
         <li>
           <button class="nav-item muted" class:active={isActive(null)} onclick={() => app.openFolder(null)}>
             <FolderGlyph id={null} color={null} />
-            <span class="name">{i18n.t("home.unfiled")}</span>
+            <span class="name label">{i18n.t("home.unfiled")}</span>
             <span class="count tabular">{unfiledCount}</span>
           </button>
         </li>
@@ -71,7 +87,7 @@
 
   <section class="drop" class:active={app.dragging} aria-live="polite">
     <Icon name="drop" size={18} />
-    <div>
+    <div class="label">
       <div class="drop-title">{app.dragging ? i18n.t("drop.active") : i18n.t("drop.title")}</div>
       <div class="drop-sub">
         {#if dropTarget}<span class="target">→ {dropTarget}</span>{:else}{i18n.t("drop.formats")}{/if}
@@ -79,9 +95,15 @@
     </div>
   </section>
 
-  <UpdateCard />
-  <ExportsCard />
-  {#if app.jobs.length > 0}
+  <UpdateCard compact={narrow} />
+  <ExportsCard compact={narrow} />
+  {#if app.jobs.length > 0 && narrow}
+    <button class="nav-item jobs-now" class:failed={!running && failed} onclick={() => desk.showMenu()}>
+      <span class="pct tabular">{jobsNow}</span>
+      {#if running}<span class="progress"><span style={`width:${running.progress * 100}%`}></span></span>{/if}
+      <span class="label">{i18n.t("jobs.title")}: {(running ?? app.jobs[0])?.fileName}{app.jobs.length > 1 ? ` (+${app.jobs.length - 1})` : ""}</span>
+    </button>
+  {:else if app.jobs.length > 0}
     <section class="block">
       <h2 class="section-title">{i18n.t("jobs.title")}</h2>
       <ul class="jobs">
@@ -122,20 +144,20 @@
   <footer class="foot">
     <button class="nav-item" class:active={app.view.kind === "gear"} onclick={() => app.openGear()}>
       <Icon name="plug" size={16} />
-      <span>{i18n.t("nav.gear")}</span>
+      <span class="label">{i18n.t("nav.gear")}</span>
       {#if app.drums?.connected || app.liveInputs.length > 0}<span class="live-dot" aria-hidden="true"></span>{/if}
     </button>
     <button class="nav-item" class:active={app.view.kind === "settings"} onclick={() => app.openSettings()}>
       <Icon name="settings" size={16} />
-      <span>{i18n.t("settings.title")}</span>
+      <span class="label">{i18n.t("settings.title")}</span>
     </button>
     <button class="nav-item" class:active={app.view.kind === "help"} onclick={() => (app.view = { kind: "help" })}>
       <Icon name="help" size={16} />
-      <span>{i18n.t("nav.help")}</span>
+      <span class="label">{i18n.t("nav.help")}</span>
     </button>
     <button class="nav-item" class:active={app.view.kind === "about"} onclick={() => (app.view = { kind: "about" })}>
       <Icon name="music" size={16} />
-      <span>{i18n.t("nav.about")}</span>
+      <span class="label">{i18n.t("nav.about")}</span>
     </button>
   </footer>
 </aside>
@@ -155,7 +177,25 @@
     overflow-x: hidden;
   }
   .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     padding: 20px 20px 14px;
+  }
+  .fold {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin-right: -8px;
+    border-radius: var(--radius-s);
+    color: var(--text-faint);
+  }
+  .fold:hover {
+    color: var(--text);
+    background: var(--bg-hover);
   }
   .nav {
     padding: 0 10px;
@@ -193,7 +233,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .nav-item > span:nth-child(2):not(.name) {
+  .nav-item > .label {
     flex: 1;
   }
   .count {
@@ -291,7 +331,8 @@
     margin-top: 6px;
     overflow: hidden;
   }
-  .progress div {
+  .progress > * {
+    display: block;
     height: 100%;
     background: var(--accent);
     transition: width 0.2s;
@@ -318,10 +359,94 @@
     border-radius: 50%;
     background: var(--ok);
   }
+  /* Only icons. The words stay for screen readers, and show beside an icon
+     that has the pointer or the focus. */
+  .narrow {
+    width: 64px;
+  }
+  .narrow .brand {
+    flex-direction: column;
+    padding: 18px 0 8px;
+  }
+  .narrow .fold {
+    margin: 0;
+    scale: -1 1;
+  }
+  .narrow .nav,
+  .narrow .block,
+  .narrow .foot {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .narrow .nav-item {
+    justify-content: center;
+    min-height: 34px;
+  }
+  .narrow .count,
+  .narrow .section-title {
+    display: none;
+  }
+  .narrow .label {
+    position: fixed;
+    left: 68px;
+    z-index: 46; /* above the chords and lyrics window */
+    padding: 6px 10px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--line-strong);
+    background: var(--bg-active);
+    color: var(--text);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .narrow .nav-item:hover .label,
+  .narrow .nav-item:focus-visible .label,
+  .narrow .drop:hover .label,
+  .narrow .drop.active .label {
+    opacity: 1;
+  }
+  .narrow .nav-item {
+    position: relative;
+  }
+  .narrow .live-dot {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+  }
+  .narrow .drop {
+    justify-content: center;
+    margin-left: 10px;
+    margin-right: 10px;
+    padding: 10px 0;
+  }
+  .narrow .jobs-now {
+    flex-direction: column;
+    gap: 3px;
+    width: 44px;
+    margin: 0 10px 8px;
+    padding: 6px 4px;
+    border: 1px solid var(--line);
+    background: var(--bg-panel);
+  }
+  .jobs-now .pct {
+    font-size: var(--fs-label);
+    color: var(--text);
+  }
+  .jobs-now .progress {
+    width: 100%;
+    margin: 0;
+  }
+  .jobs-now.failed .pct {
+    font-weight: 700;
+    color: var(--danger);
+  }
   /* Short windows: never let the processing queue squeeze the folder list to
      nothing; the queue scrolls instead. */
   .folders {
     min-height: 150px;
+  }
+  .narrow .folders {
+    min-height: 80px;
   }
   .brand,
   .nav,

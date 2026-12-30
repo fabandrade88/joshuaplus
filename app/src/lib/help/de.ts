@@ -46,6 +46,7 @@ export const helpDe: HelpSection[] = [
       { term: "Loop-Taste", text: "Schaltet die Wiederholung des gewählten Abschnitts ein und aus." },
       { term: "Anzeige", text: "Zeigt Takt, Schlag und verstrichene Zeit." },
       { term: "Weiterspielen", text: "Du kannst zum Start oder anderswo hin wechseln: der Song läuft weiter. Klick ihn erneut oder den Mini-Player in der Seitenleiste, um ohne Neustart zurückzukehren." },
+      { term: "Seitenmenü", text: "Ist ein Song offen, zeigt das Menü nur seine Symbole, damit der Mixer auf den Bildschirm passt: Zeig auf eines, um seinen Namen zu sehen. Der Pfeil oben öffnet und schließt das Menü, und Joshua+ merkt sich deine Wahl." },
     ],
   },
   {
@@ -71,7 +72,7 @@ export const helpDe: HelpSection[] = [
       { term: "Panorama-Regler", text: "Nach oben/unten ziehen, um den Klang nach links oder rechts zu schieben. Doppelklick zentriert. Shift für Feineinstellung." },
       { term: "M (stumm)", text: "Schaltet die Spur stumm." },
       { term: "S (solo)", text: "Spielt nur die Solo-Spuren. Mehrere sind möglich." },
-      { term: "Song-Gruppe", text: "Steuert alle Songspuren gemeinsam. Zu einer Spur einklappen lässt nur einen Kanal übrig und schafft Platz." },
+      { term: "Song-Gruppe", text: "Steuert alle Songspuren gemeinsam. Zu einer Spur einklappen lässt nur einen Kanal übrig; Instrumente zeigen, daneben, holt die anderen zurück. Ein M oder S dort sagt dir, dass Instrumente stumm oder auf Solo sind." },
       { term: "Eingänge", text: "Eingerichtete Eingänge erscheinen hier mit Pegel und Mithör-Lautstärke." },
       { term: "Master", text: "Gesamte Ausgangslautstärke." },
       { term: "Speichern", text: "Alles, was du im Song einstellst, wird automatisch gespeichert und beim nächsten Öffnen wiederhergestellt." },
@@ -81,6 +82,7 @@ export const helpDe: HelpSection[] = [
     id: "metronome",
     title: "Metronom",
     items: [
+      { term: "Kanal Metronom", text: "Das Metronom ist ein Kanal im Mixer: Der Fader stellt die Klick-Lautstärke ein, M schaltet ihn stumm. Die Taste Tempo darüber öffnet und schließt die Regler unten." },
       { term: "BPM", text: "Klick auf die Zahl, gib das genaue Tempo ein und drück Enter." },
       { term: "÷2 und ×2", text: "Korrigieren ein Tempo, das halb oder doppelt so schnell erkannt wurde." },
       { term: "◀ ▶", text: "Verschieben den Klick um 10 ms früher oder später." },
@@ -91,7 +93,6 @@ export const helpDe: HelpSection[] = [
       { term: "Klang", text: "Wähle den Klang: klassisch, Holzblock, Piepton, Kuhglocke, Sticks oder Kick & Hi-Hat." },
       { term: "Takt", text: "Taktart (2/4 bis 7/4)." },
       { term: "Einzähler", text: "Wie viele Takte Klick vor der Musik (Aus, 1, 2 oder 4). Der Einzähler folgt dem Schlag des Songs und endet, bevor die Musik einsetzt, Intro inklusive; danach läuft der Klick im Takt durch das Intro weiter." },
-      { term: "Regler und runde Taste", text: "Der Regler stellt die Klick-Lautstärke ein; die runde Taste schaltet den Klick ein und aus." },
     ],
   },
   {
@@ -112,7 +113,7 @@ export const helpDe: HelpSection[] = [
       { term: "Mithören", text: "Du hörst dein Instrument zusammen mit dem Song. Braucht dieselbe Abtastrate wie der Audioausgang." },
       { term: "E-Drums", text: "Verbinde das Modul per USB, wähle den MIDI-Port und die Marke. Die Pads auf dem Bildschirm leuchten beim Spielen." },
       { term: "Lernen", text: "Bleibt ein Pad dunkel, klick es an, drück Lernen und schlag die Trommel an. Die Zuordnung wird gespeichert." },
-      { term: "Aufnahme", text: "Die Aufnahme kommt noch. Die Eingänge sind schon dafür vorbereitet." },
+      { term: "Aufnahme", text: "Schalte einen Eingang im Mixer scharf (●), um mit ihm aufzunehmen. Siehe Aufnahme, Video und Export." },
     ],
   },
   {
@@ -122,12 +123,12 @@ export const helpDe: HelpSection[] = [
     items: [
       { term: "Eingang scharf schalten", text: "Drück ● auf der Spur eines Eingangs (im Mischpult). Jeder scharfe Eingang nimmt auf einen eigenen Take auf." },
       { term: "REC (Audio)", text: "Mit dem Mikrofon-Modus den roten Knopf drücken: Der Song läuft mit Einzähler, die scharfen Eingänge nehmen auf. Nochmal (■) zum Stoppen." },
-      { term: "Takes", text: "Jede Aufnahme erscheint in der Gruppe Takes, schon am Song ausgerichtet (Latenz und Takt-Unterschiede werden korrigiert). Mit Fader, Pan, M, S und × zum Löschen. Nimmst du auf demselben Eingang erneut auf, bleibt der frühere Take erhalten, und der neue spielt an seiner Stelle, mit derselben Lautstärke, demselben Pan und Raum. Ein Song behält bis zu 10 Aufnahmen: Über den Knopf mit der Anzahl wählst du, welche spielt, oder löschst, was du nicht willst. In dieser Liste verschieben ◀ und ▶ die Aufnahme, die spielt, um jeweils 5 ms nach vorn oder nach hinten." },
+      { term: "Takes", text: "Jede Aufnahme erscheint in der Gruppe Takes, schon am Song ausgerichtet (Latenz und Takt-Unterschiede werden korrigiert). Mit Fader, Pan, M, S und × zum Löschen. Nimmst du auf demselben Eingang erneut auf, bleibt der frühere Take erhalten, und der neue spielt an seiner Stelle, mit derselben Lautstärke, demselben Pan und Raum. Ein Song behält bis zu 10 Aufnahmen: Über die Taste Takes darüber wählst du, welche spielt, oder löschst, was du nicht willst. In dieser Liste verschieben ◀ und ▶ die Aufnahme, die spielt, um jeweils 5 ms nach vorn oder nach hinten." },
       { term: "Raum", text: "Jeder Take hat einen Raum-Regler: Er schickt den Take in einen gemeinsamen Raum, damit eine trockene Aufnahme (Drum-Modul, DI) im selben Raum wie die Band klingt. Neue Takes starten bei 30 %; der Raum ist auch in exportiertem Audio und Videos." },
       { term: "Klang", text: "Wenn An Original angleichen eine Aufnahme einem Instrument zuordnet, vergleicht es auch, wie beide klingen, und stellt einen Equalizer ein, damit deine Aufnahme den Klang des Originals hat (ein Drum-Modul über ein Mischpult klingt dumpfer und topfiger als das Schlagzeug der Platte). Der Klang-Regler bestimmt, wie viel: 0 % wie aufgenommen, 100 % voll angeglichen. Er wirkt auch in exportiertem Audio und Videos." },
       { term: "Körper", text: "Mehr Tiefe für Bassdrum und Toms, wenn sie dünn klingen: bis +5 dB um 60–125 Hz, darüber etwas weniger topfig. Wirkt auch in exportiertem Audio und Videos." },
       { term: "An Original angleichen", text: "Nach dem Aufnehmen (Knopf über den Takes oder im Ton-Bereich des Videostudios) erkennt Joshua+, welches Instrument jede Aufnahme spielt, stellt sie so laut wie dieses Instrument (mit dessen Fader) an dieselbe Stelle im Stereobild und schaltet das Original stumm. Es hebt nie eine Stummschaltung auf und ändert keine anderen Pegel. In den Einstellungen lässt es sich nach jeder Aufnahme ausführen (nur die neuen Takes)." },
-      { term: "Pegel zurücksetzen", text: "Über den Spuren des Songs: setzt alle Lautstärken des Songs, seiner Spuren und der Takes auf die ursprünglichen Werte zurück (das Metronom bleibt). Macht auch das automatische Angleichen rückgängig." },
+      { term: "Pegel zurücksetzen", text: "Über den Spuren des Songs: setzt den ganzen Mix auf das Original zurück, mit Lautstärken, links und rechts, Stumm, Solo und den Einstellungen der Takes (Metronom und Timing bleiben). Macht auch das automatische Angleichen rückgängig." },
       { term: "Audio exportieren", text: "Exportiert den Mix aller aktiven Spuren (Song + Takes) als 24-Bit-WAV in den Ordner Exports, zum Teilen gemastert: in Streaming-Lautheit (−14 LUFS, wie YouTube und Spotify) mit Peak-Limiter, damit das Schlagzeug seinen Punch behält. Ein Fenster fragt, ob das Metronom (Klick) dabei sein soll, und zeigt, wohin die Datei kommt." },
       { term: "Exporte", text: "In der Seitenleiste: alle exportierten Mixe und Videos, mit Knöpfen zum Abspielen oder Zeigen im Ordner. Aufgenommene Takes bleiben im Song (Gruppe Takes im Mixer)." },
       { term: "Video-Studio", text: "Wähle neben REC den Kamera-Modus und drück ihn. Wähle Formate (YouTube 16:9, Shorts/Reels/TikTok 9:16, Instagram 1:1 oder 4:5); gestrichelte Hilfslinien zeigen den Ausschnitt. Drück Video aufnehmen." },
@@ -149,8 +150,9 @@ export const helpDe: HelpSection[] = [
     id: "keys",
     title: "Tastenkürzel",
     items: [
-      { term: "Leertaste", text: "Abspielen / Pause." },
+      { term: "Leertaste", text: "Abspielen / Pause. Mit Tab gehst du durch die Bedienelemente; Leertaste und Enter drücken dann das markierte." },
       { term: "Pos1 oder Enter", text: "Zum Anfang (oder zum Loop-Anfang)." },
+      { term: "← →", text: "Voriger und nächster Takt." },
       { term: "L", text: "Loop ein/aus." },
       { term: "Alt + ↑/↓", text: "Song in der Playlist verschieben (Griff ausgewählt)." },
       { term: "Esc", text: "Bricht Bearbeitungen ab und schließt Fenster." },

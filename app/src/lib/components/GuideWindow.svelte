@@ -5,6 +5,7 @@
   // resize it from the corner (the text grows with it). Its place is
   // remembered.
   import { app } from "../app.svelte";
+  import { desk } from "../desk.svelte";
   import { i18n } from "../i18n/index.svelte";
   import { barBeatAt, chordAt, lineAt, toLrc } from "../timeline";
   import Icon from "./Icon.svelte";
@@ -62,26 +63,36 @@
 
   // ── Placement ──
   type Box = { x: number; y: number; w: number; h: number };
+  /** Over the faders: the names of the strips above, their dB, mute and solo
+   *  below, and the metronome and master at the right stay in sight. */
   function defaultBox(): Box {
     const w = Math.min(900, Math.round(window.innerWidth * 0.6));
-    const h = Math.min(380, Math.round(window.innerHeight * 0.42));
-    return { x: Math.round((window.innerWidth - w) / 2 + 120), y: window.innerHeight - h - 32, w, h };
+    const h = Math.min(340, Math.round(window.innerHeight * 0.36));
+    const left = desk.menuOpen ? 280 : 64;
+    const right = window.innerWidth - (desk.tempoOpen ? 470 : 212);
+    return { x: Math.round(Math.max(left + 12, (left + right - w) / 2)), y: window.innerHeight - h - 92, w, h };
   }
   function fit(b: Box): Box {
     const w = Math.max(MIN_W, Math.min(b.w, window.innerWidth - 16));
     const h = Math.max(MIN_H, Math.min(b.h, window.innerHeight - 16));
     return { w, h, x: Math.max(8, Math.min(b.x, window.innerWidth - w - 8)), y: Math.max(8, Math.min(b.y, window.innerHeight - h - 8)) };
   }
+  /** The user put the window somewhere. */
+  let placed = false;
   function load(): Box {
     try {
       const b = JSON.parse(localStorage.getItem(KEY) ?? "null") as Box | null;
-      if (b && [b.x, b.y, b.w, b.h].every(Number.isFinite)) return fit(b);
+      if (b && [b.x, b.y, b.w, b.h].every(Number.isFinite)) {
+        placed = true;
+        return fit(b);
+      }
     } catch {
       /* no stored place */
     }
     return fit(defaultBox());
   }
   function store(): void {
+    placed = true;
     try {
       localStorage.setItem(KEY, JSON.stringify(box));
     } catch {
@@ -90,6 +101,11 @@
   }
 
   let box = $state<Box>(load());
+  // Until then it makes room for the menu and the tempo controls.
+  $effect(() => {
+    void [desk.menuOpen, desk.tempoOpen];
+    if (!placed) box = fit(defaultBox());
+  });
   let win: HTMLElement | undefined = $state();
   let drag: { dx: number; dy: number } | null = null;
 
@@ -126,7 +142,12 @@
 
   function reset(): void {
     box = fit(defaultBox());
-    store();
+    placed = false;
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      /* nothing was remembered */
+    }
   }
 
   function close(): void {

@@ -1,11 +1,13 @@
 <script lang="ts">
+  // The tempo, the sound of the click and its count-in, beside the
+  // metronome's strip.
   import { app } from "../app.svelte";
-  import { formatBpm, formatDb } from "../format";
+  import { desk } from "../desk.svelte";
+  import { formatBpm } from "../format";
   import { i18n } from "../i18n/index.svelte";
   import type { MessageKey } from "../i18n/en";
-  import { barBeatAt } from "../timeline";
   import type { ClickSound } from "../types";
-  import Knob from "./Knob.svelte";
+  import Icon from "./Icon.svelte";
 
   const SOUNDS: ClickSound[] = ["classic", "woodblock", "beep", "cowbell", "sticks", "drums"];
   const BARS = [0, 1, 2, 4];
@@ -13,11 +15,6 @@
   const project = $derived(app.song?.project);
   const analysis = $derived(project?.analysis);
   const m = $derived(project?.metronome);
-  const beat = $derived(
-    analysis && (app.transport.playing || app.transport.countingIn)
-      ? (barBeatAt(analysis, app.transport.positionSecs)?.beat ?? 0)
-      : 0,
-  );
   const countInValue = $derived(m && m.countIn ? m.countInBars : 0);
 
   // Typing the tempo: click the BPM readout, type, Enter (Esc cancels).
@@ -49,20 +46,17 @@
 </script>
 
 {#if analysis && m}
-  <section class="pedal" aria-label={i18n.t("click.title")}>
+  <section class="panel" aria-label={i18n.t("tempo.mode")}>
     <header>
-      <span class="brand">{i18n.t("click.title")}</span>
+      <span class="brand">{i18n.t("tempo.mode")}</span>
       {#if analysis.variableTempo}<span class="tag">{i18n.t("tempo.variable")}</span>{/if}
-      <button class="redetect" title={i18n.t("tempo.redetectHint")} disabled={app.analyzing} onclick={() => app.reanalyzeTempo("auto")}>
+      <button class="redetect" title={i18n.t("tempo.redetectHint")} aria-label={i18n.t("tempo.redetectHint")} disabled={app.analyzing} onclick={() => app.reanalyzeTempo("auto")}>
         {app.analyzing ? "…" : "↻"}
       </button>
+      <button class="redetect" title={i18n.t("tempo.close")} aria-label={i18n.t("tempo.close")} onclick={() => desk.toggleTempo()}>
+        <Icon name="close" size={13} />
+      </button>
     </header>
-
-    <div class="leds" aria-hidden="true">
-      {#each Array.from({ length: analysis.beatsPerBar }, (_, i) => i + 1) as b (b)}
-        <i class:on={beat === b} class:one={b === 1}></i>
-      {/each}
-    </div>
 
     <div class="display">
       <button class="mini" title={i18n.t("tempo.half")} onclick={() => app.editTempo({ kind: "half" })}>÷2</button>
@@ -161,33 +155,11 @@
       </div>
     </div>
 
-    <footer>
-      <Knob
-        value={m.gainDb}
-        min={-40}
-        max={6}
-        reset={-6}
-        size={40}
-        color="var(--stem-click)"
-        label={`${i18n.t("click.title")} · ${i18n.t("track.volume")}`}
-        display={`${formatDb(m.gainDb)} dB`}
-        onchange={(db) => app.updateMetronome({ gainDb: Math.round(db * 10) / 10 })}
-      />
-      <button
-        class="switch"
-        class:on={!m.muted}
-        aria-pressed={!m.muted}
-        title={i18n.t("track.mute")}
-        onclick={() => app.updateMetronome({ muted: !m.muted })}
-      >
-        <span class="lamp"></span>
-      </button>
-    </footer>
   </section>
 {/if}
 
 <style>
-  .pedal {
+  .panel {
     width: 248px;
     flex: none;
     display: flex;
@@ -204,6 +176,7 @@
     justify-content: space-between;
   }
   .brand {
+    margin-right: auto;
     font-size: var(--fs-label);
     font-weight: 600;
     color: var(--accent);
@@ -220,23 +193,6 @@
   .tag {
     font-size: var(--fs-small);
     color: var(--text-faint);
-  }
-  .leds {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-  }
-  .leds i {
-    width: 14px;
-    height: 6px;
-    border-radius: 0;
-    background: var(--line-strong);
-  }
-  .leds i.on {
-    background: var(--ok);
-  }
-  .leds i.on.one {
-    background: var(--accent);
   }
   .display {
     display: flex;
@@ -346,7 +302,7 @@
     flex: 1;
   }
   .field.sig {
-    flex: 0 0 76px;
+    flex: 0 0 64px;
   }
   .field > span {
     min-width: 0;
@@ -427,49 +383,16 @@
     background: var(--accent);
     color: var(--accent-ink);
   }
-  footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: auto;
-    padding-top: 4px;
-  }
-  .switch {
-    width: 44px;
-    height: 36px;
-    border-radius: var(--radius-s);
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--line-strong);
-  }
-  .switch:hover {
-    background: var(--bg-hover);
-  }
-  .switch.on {
-    border-color: var(--accent);
-  }
-  .lamp {
-    width: 14px;
-    height: 6px;
-    background: var(--line-strong);
-  }
-  .switch.on .lamp {
-    background: var(--accent);
-  }
   @media (max-width: 1180px) {
-    .pedal {
+    .panel {
       padding: 10px 12px;
     }
   }
   @media (max-height: 760px) {
-    .pedal {
+    .panel {
       gap: 6px;
       padding-top: 8px;
       padding-bottom: 8px;
-    }
-    .switch {
-      width: 40px;
-      height: 32px;
     }
   }
 </style>

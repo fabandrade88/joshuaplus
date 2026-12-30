@@ -3,6 +3,7 @@
 import { confirm, message, open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, events, isApiError } from "./api";
+import { readChoice } from "./desk.svelte";
 import { hasMatchingAudio } from "./devices";
 import { i18n, matchLocale, type Locale } from "./i18n/index.svelte";
 import { orderSongs } from "./playlist";
@@ -106,6 +107,8 @@ class AppStore {
   songMeter = $state(0);
   /** Song stems shown as one strip (per-viewer preference). */
   songCollapsed = $state(readFlag("joshua.songCollapsed"));
+  /** The user folded or unfolded the instruments: no longer done for them. */
+  songFoldChosen = readChoice("joshua.songCollapsed") !== null;
   /** Play the next song of the folder when one ends. Default on. */
   autoAdvance = $state(!readFlag("joshua.noAutoAdvance"));
   loop = $state<{ start: number; end: number } | null>(null);
@@ -912,8 +915,11 @@ class AppStore {
       this.notify(i18n.t("record.armFirst"));
       return false;
     }
-    // A take is one straight pass through the song.
-    if (this.loopEnabled) await this.clearLoop();
+    // A take is one straight pass through the song; the part stays for later.
+    if (this.loopEnabled) {
+      this.restLoop();
+      await this.guard(() => api.setLoop(null, null));
+    }
     if (this.transport.playing || this.transport.countingIn) await this.guard(() => api.pause());
     const from = await this.guard(() => api.startRecording(video));
     if (from === undefined) return false;
@@ -1256,6 +1262,7 @@ class AppStore {
 
   toggleSongCollapsed(): void {
     this.songCollapsed = !this.songCollapsed;
+    this.songFoldChosen = true;
     writeFlag("joshua.songCollapsed", this.songCollapsed);
   }
 
