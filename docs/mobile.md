@@ -1,8 +1,8 @@
 # Joshua+ on phones
 
-The phone app is the same Tauri app as the desktop one, with its own screens (`app/src/lib/components/phone/`) and a small amount of phone-only code in `app/src-tauri/src/phone.rs`. iPhone comes first, Android later.
+The phone app is the same Tauri app as the desktop one, with its own screens (`app/src/lib/components/phone/`) and a small amount of phone-only code in `app/src-tauri/src/phone.rs`. iPhone and Android have the same screens and the same engine; only what asks the system for something is written twice, in Swift and in Kotlin.
 
-Status: the prototype runs on an iPhone 16 Pro Max (iOS 27.3): engine download, import from the file picker and the inbox, separation, and playing. The first version is being written. Nothing has been built for Android.
+Status: the prototype runs on an iPhone 16 Pro Max (iOS 27.3): engine download, import from the file picker and the inbox, separation, and playing. The first version is being written. The Android app does everything the iPhone app does, but it has only run in the emulator (Android 16): see "On Android".
 
 ## Trying it without a phone
 
@@ -27,7 +27,7 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
 - **Separation** loads the network with `Footprint::Small`. ONNX Runtime's constant folding would otherwise peak at 4.7 GB. Measured with a 4:10 song: 1.49 GB and 60 s on an M4 Pro, 1.67 GB and 128 s on an iPhone 16 Pro Max. Phones with less memory have not been tried. Check with `cargo run --release -p joshua-ai --example bench -- <model-dir> <audio> <out-dir> auto small`. The session is freed once the queue is empty.
 - **The engine is never downloaded without asking** (App Review Guideline 4.2.3). The app asks at the first separation; until then a separation fails with `model_missing`. Importing and playing do not need it.
 - **The library** is the app's documents folder, looked up on every start because iOS moves it. Half-finished imports are cleared at start: phones close apps without warning.
-- **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song waits for its turn. Temporary copies are removed after the import; a file the user owns never is.
+- **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` addresses (Android, copied by `Documents.kt` into an `import::PendingCopy`). iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song waits for its turn. Temporary copies are removed after the import; a file the user owns never is.
 - **Export**: the song screen writes the mix to a 24-bit WAV in `Exports/`, the same way as the desktop app (`export_mix`), and opens the share sheet (`phone::share_export`). Only finished files inside that folder can be shared. The files stay there until the user deletes them.
 - **Folders of the user** (`joshua_core::catalog`, `src-tauri/src/catalog.rs`): the user chooses a folder in the system's picker, and Joshua+ lists its songs without copying them. Opening or separating one copies it into the library; the folder itself is never changed.
   - The list is `.joshua/catalog.json`: names, sizes, dates and the bookmark that opens the folder again. The bookmark never reaches the interface, the log or an error message; the interface names a folder by its id and a song by its path, and only paths that the system listed are accepted. A damaged file counts as an empty catalogue. At most 20 folders and 20,000 songs.
@@ -84,7 +84,7 @@ The musician plays along and records with one input: the phone's microphone, a h
 - **Opening the microphone.** The first recording asks for permission (`native::request_microphone`). Every recording changes the audio session (`native::set_recording_session`), starts the output again, because its rate and latency may be others now, and opens the system's input. The microphone is closed when the recording ends. Input and output may run at different rates; under 32 kHz (some Bluetooth headsets) the screen says that the quality is low.
 - **Choosing the input.** The screen "Input" is a sound check: the microphone is open, every channel shows its level, and nothing is recorded. iOS lists what is connected only in a recording session, so this cannot be a plain setting. The choice is kept for each input (`phone_inputs` in the settings), and an interface that comes or goes is followed. Without a choice, or while the chosen one is missing, the interface that plays the song comes first; without an interface iOS chooses. The sound check ends when nobody sees the app.
 - **An interface and a webcam on one hub.** By itself iOS records from the webcam. `SoundSession.start` chooses the input while the session is stopped, and iOS follows: measured on an iPhone 16 Pro Max (iOS 27.3.1) with a Scarlett 2i2 and a Logitech C920, every change between the two and the phone's own microphone took 1.5 s. The type of a port says little: on that hub the Scarlett is "Headphones" with a wired microphone, and only the webcam is USB audio. So the interface is known by its name, which its output and its input share.
-- **Limits.** Calls to the system's sound have a time limit (`native/ios.rs`, `PATIENCE` in the engine), after which the screen says that the sound does not respond. The log says what is asked of iOS before it is asked.
+- **Limits.** Calls to the system's sound have a time limit (`native/bridge.rs`, `PATIENCE` in the engine), after which the screen says that the sound does not respond. The log says what is asked of iOS before it is asked.
 - **Channels.** iOS gives an app two input channels unless it asks for all of them (`setPreferredInputNumberOfChannels`). One channel or a pair of neighbours is recorded; until the user chooses, the first two.
 - **What arrives is on disk at once.** The sound and the markers for the alignment go to `.joshua/recordings/<id>/` (`capture.rs`), readable up to the last half second at any moment. The folder is removed only once the take is saved, or when the user deletes it.
 - **The phone can end a recording.** A thread looks at it four times a second and saves it when the song ends or is paused, when no sound arrives for 1.5 s (a call), when the headphones or the microphone change, when the disk is full, and after the app was stopped in the background.
@@ -137,7 +137,7 @@ To try on a real phone: how long a video of a whole song takes and how warm the 
 
 ## What the system does for the app
 
-`app/src-tauri/src/native.rs` has every function that asks the system for something. On an iPhone they reach Swift through a small Tauri plugin of our own, `crates/joshua-phone`; anywhere else `native/stand_in.rs` answers. The Swift side has one file per subject and no state that Rust could read elsewhere. Our Rust code stays free of `unsafe`: Tauri's plugin macro makes the call.
+`app/src-tauri/src/native.rs` has every function that asks the system for something. On a phone they reach Swift or Kotlin through a small Tauri plugin of our own, `crates/joshua-phone`; `native/bridge.rs` is the same for both, and on a computer `native/stand_in.rs` answers. Both sides have one file per subject and no state that Rust could read elsewhere. What follows is the iPhone's side; for the other one see "On Android". Our Rust code stays free of `unsafe`: Tauri's plugin macro makes the call.
 
 - **Folders of other apps** (`Folders.swift`): the user picks a folder once and the app keeps a bookmark. A list has at most 5,000 songs, 12 folders deep, out of 50,000 entries looked at; hidden files, links and packages are left out, and files that are only in the cloud are listed under their real names. Copying one downloads it first, up to 1 GB.
 - **A provider that does not answer** never holds a caller for ever (`Patience.swift`): listing and copying give up with `folder_offline` after 60 seconds in which nothing moved, or 5 minutes if the provider does not say how far a download is. There is no limit to the whole time, and time in which iOS had stopped the app does not count. A failed copy leaves no file behind.
@@ -155,6 +155,36 @@ The interface sleeps as soon as the phone is locked, so a thread of the backend 
 - **Separation waits** while nobody sees the app, even if a song plays: iOS closes apps that work that hard in the background, and the music would stop with them.
 
 To try on a real phone: the buttons on the lock screen, in Control Center and on headphones; a call and Siri during a song; Bluetooth headphones that come and go; a list that goes on for ten minutes with the phone locked; the first Play after a long pause with the phone locked; and in the battery settings, no background activity for a paused app.
+
+## On Android
+
+The Kotlin side is `crates/joshua-phone/android`, the app around it `app/src-tauri/gen/android`. It answers the same commands as the Swift side, so everything above holds unless this section says otherwise.
+
+- **Android 10 (API 29) is the oldest version.** From there on AAudio gives usable times for its blocks, a foreground service has a type, and Google still updates the web view, which shows the whole interface. 64-bit ARM only: a phone that cannot run it could not separate a song either.
+- **The library is private to the app** (`files/library`): no other app sees it, and it goes when the app is uninstalled. So what the user makes has to leave through the share sheet, where Joshua+ itself offers "Save on this phone" (the system's "save as"). Exports and videos are only copies: the next start deletes those older than a day (`phone::clear_exports`), and the texts say so (`privateLibrary`).
+- **Backup.** Google keeps at most 25 MB of an app and nothing at all of one that has more, so only the settings go there. A new phone gets the library over a cable or Wi-Fi, without the separation engine (`res/xml/backup.xml`).
+- **Folders** (`Folders.kt`): the system's picker, and its lasting permission to read. Android does not give away the whole storage nor the folder Download itself, only folders inside it.
+- **Songs from other apps** (`Sharing.kt`): "Open with" and "Share" with one or several songs.
+- **Playing on** (`NowPlaying.kt`, `PlayerService.kt`): a media session shows the song on the lock screen and takes the buttons of headphones. A foreground service of the type `mediaPlayback` runs only while something plays, `microphone` only during a recording. Its notification belongs to a media session and needs no permission, so none is asked for. When the app is swiped away, the sound ends.
+- **Other sounds** (`SoundSession.kt`): the audio focus is taken with the first song. A call pauses the song, which goes on afterwards; unplugged headphones pause it. A take goes on while the phone rings, and is saved when the call is answered.
+- **The back gesture** does what the back button on the screen does: `back.ts` follows it to the last button marked `data-back`, so a new screen only has to mark its own. On the first screen the app goes to the background and stays open.
+- **The edges.** The app draws behind the system's bars. Not every web view tells a page how wide they are, so `MainActivity.kt` keeps the page clear of them.
+- **The microphone** (`Inputs.kt`): the user chooses among the phone's own, headsets and USB devices, under names that stay the same when they are connected again. Bluetooth microphones are left out: they would turn the headphones into a telephone. AAudio records from its source "voice recognition", for which Android demands that noise reduction and automatic gain are off ([CDD 5.4.2](https://source.android.com/docs/compatibility/16/android-16-cdd)); if a phone puts an effect there all the same, it is switched off and the log says so. The source "unprocessed" would leave more room for very loud sounds, by about 18 dB, but cpal cannot choose it.
+- **Timing of takes.** AAudio gives the time at which a block is heard and at which one was recorded, on the clock of `System.nanoTime`, with the devices' own delay in it. So `soundDelay` adds nothing. Streams run in the normal mode: nobody listens to themselves through the app, and the low-latency mode costs battery and brings a dependency with another licence.
+- **The camera** (`Camera.kt`, Camera2) paints on a surface behind the web view and on the encoder. The film is H.264, about 90 MB per minute: every Android phone can write it and every app can read it, which is not so with HEVC. `FilmFile.kt` writes it itself, in fragments of half a second: Android's `MediaMuxer` puts the index at the very end, and a film without it is lost when the app is closed. `FilmReader.kt` reads it, because Android's extractor would pass all pictures before the wanted one.
+- **Videos** (`Video.kt`, `Drawing.kt`, `Painter.kt`, `VideoLook.kt`): copied pictures go straight into the new file. Drawn ones are decoded, painted with OpenGL as the `Look` says, and compressed again, each with its own time. An enlarged part is drawn with a Catmull-Rom filter, which stays sharp. The encoder's silence at the start of the sound is left out of the file, so no app has to know about it. Android lets the app go on drawing while nobody sees it, as long as it does not need the memory.
+
+Measured in the emulator (4 cores of an M4 Pro, 6 GB):
+
+- Separating a song of 4:00: 142 s and at most 1.51 GB in a release build. Other phones will differ a lot.
+- Playing a separated song: six instruments take 12% of one core and 87 MB. The sound stream runs 25 ms after the tap.
+- The times of input and output agree over a take to 0.03 ms.
+- A film of 40 s with uneven times and its number in every picture, made into seven kinds of video (copied, cut, every format, with texts): all pictures there and in order, their times exact, and the clicks of the song 0.02 ms from their place. No file has a hidden start. A video of 38 s took 3 s copied and 15 s as 9:16 with texts; one picture for the preview 0.15 to 0.19 s.
+- Closed by force while filming: 8.0 s of film left, and the take was saved at the next start.
+
+The emulator's graphics turn films into colours by the rule for standard definition, so drawn videos are a little pale there. Its microphone is silent and its cameras are drawings.
+
+To try on a real phone: everything listed above for the iPhone, above all how a take lies to the song with the speaker, a headset and a USB interface; loud drums on the phone's own microphone; which channels an interface shows; that a drawn video has the colours of the film; both cameras in every position of the phone; the time and the heat of a separation; and whether the maker's battery settings stop a song while the phone is locked.
 
 ## Building for iPhone
 
@@ -183,7 +213,23 @@ Write down the time and memory shown under "Last separation", whether the phone 
 
 ## Building for Android
 
-Needs Android Studio (SDK and NDK). `pnpm tauri android init`, then `pnpm tauri android dev`.
+Needs the Android SDK (platform 36, build tools 36.0.0), NDK 29.0.14206865 and a JDK of version 17 or later, with `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` set. The project in `src-tauri/gen/android` is committed: do not run `tauri android init` again.
+
+1. `rustup target add aarch64-linux-android`
+2. Build and install, from `app`:
+
+   ```sh
+   pnpm tauri android build --debug --apk --target aarch64
+   adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+   ```
+
+3. `./gradlew :joshua-phone:lintDebug :app:lintArm64Debug` in `gen/android` checks the Kotlin code; CI does the same.
+
+A debug build has over 800 MB, nearly all of it debug symbols; a release has 37 MB.
+
+A release: `pnpm tauri android build --aab --target aarch64` for Google Play, `--apk` for anything else. It comes out unsigned. The key to sign it with never belongs into this repository; `key.properties` and `keystore.properties` are ignored. Every update has to be signed with the same key, so with Google Play let Google keep the final one (Play App Signing) and use a key of your own for the upload.
+
+The app contains only libraries of AndroidX, Google's Material components, Jackson (from Tauri) and Kotlin's own, all under the Apache License 2.0, next to the C++ library of the NDK (Apache 2.0 with the LLVM exception).
 
 ## App Store checklist
 
@@ -208,3 +254,21 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | Export compliance | Encryption questions | TLS comes from rustls, not from iOS: answer accordingly |
 | Upcoming requirements | Xcode 26 and the iOS 26 SDK or later | Builds with Xcode 27 and the iOS 27 SDK |
 | App icon | 1024 × 1024, no transparency | Done |
+
+## Google Play checklist
+
+From Google's documentation as read on 2026-12-30; read it again before submitting.
+
+| Source | Requirement | State |
+|---|---|---|
+| [Target API level](https://developer.android.com/google/play/requirements/target-sdk) | New apps and updates target Android 16 (API 36) | Done |
+| [16 KB pages](https://developer.android.com/guide/practices/page-sizes) | Native libraries work with memory pages of 16 KB | Done: both libraries are aligned to 2^14, also inside the APK. Check a release with `zipalign -c -P 16 -v 4` |
+| [Foreground services](https://support.google.com/googleplay/android-developer/answer/13392821) | Declare each type in the Play Console, with a video of its use | To do: `mediaPlayback` (a song plays on with the phone locked) and `microphone` (a recording goes on with the phone locked). Both only [for their purpose](https://developer.android.com/develop/background-work/services/fgs/service-types) |
+| [Photos and videos](https://support.google.com/googleplay/android-developer/answer/14115180) | No access to all of them if a picker is enough | Done: no permission for files at all; the system's pickers only |
+| Permissions | Ask when the feature is used | Done: microphone at the first recording, camera at the first film. [No notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission): a media session needs none |
+| [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) | Fill in the form, with a link to the privacy policy, even if nothing is collected | To do: sound and pictures stay on the phone, which does not count as collecting. Looking up lyrics sends title and artist to LRCLIB when the user asks for it: say so if in doubt |
+| Privacy policy | In the store and in the app | Screen done; `PRIVACY.md` must be on `main` |
+| [Backup](https://developer.android.com/identity/data/autobackup) | Leave out what is large or can be made again | Done: see "On Android" |
+| [Tests before the release](https://support.google.com/googleplay/android-developer/answer/14151465) | A personal developer account from after November 2023 needs a closed test with 12 people for 14 days | To do |
+| Services of others | Rights to what the app shows | LRCLIB: as for the App Store, Guidelines 5.2.2 and 5.2.3 above |
+| Signing | An app bundle, signed with a key for uploads | To do: "Building for Android" |
