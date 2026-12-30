@@ -10,6 +10,7 @@
 //! * [`separation`] – stem separation back-ends (built-in DSP, Demucs).
 //! * [`metronome`] – click track synthesis aligned to detected beats.
 //! * [`mixer`] – real-time safe mixing core used by the audio engine.
+//! * [`stream`] – reads a song from disk while it plays (phones).
 //! * [`saturation`] – tells when a take arrived from an overdriven input.
 //! * [`project`] / [`workspace`] / [`import`] – on-disk song projects.
 //! * [`stems`] – separates a song of the library later, or frees its space.
@@ -40,6 +41,7 @@ pub mod security;
 pub mod separation;
 pub mod stems;
 pub mod stft;
+pub mod stream;
 pub mod tempo;
 pub mod tone;
 pub mod wav;

@@ -10,6 +10,8 @@ description = "Joshua+ core: audio decoding, stem separation, tempo detection an
 base64 = "0.23.1"
 hound = "3.5.1"
 image = { version = "0.25.9", default-features = false, features = ["jpeg", "png"] }
+log = "0.4"
+rtrb = "0.4.0"
 rubato = "5.0.1"
 rustfft = "6.4.1"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -6,15 +6,22 @@
 //! * decoder panics are caught and converted to errors so a malicious file
 //!   can never take down a worker thread.
 
+use std::io::{Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::codecs::audio::well_known::{
+    CODEC_ID_PCM_F32LE, CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24LE, CODEC_ID_PCM_S32LE,
+};
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::formats::well_known::{FORMAT_ID_FLAC, FORMAT_ID_WAVE};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
+use symphonia::core::packet::Packet;
+use symphonia::core::units::Timestamp;
 
 use crate::audio::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, StereoBuffer};
 use crate::error::{CoreError, RejectReason, Result};
@@ -48,55 +55,123 @@ pub fn decode_source(
 }
 
 fn decode_inner(source: Box<dyn MediaSource>, extension_hint: Option<&str>, limits: &Limits) -> Result<StereoBuffer> {
-    let mss = MediaSourceStream::new(source, Default::default());
-    let mut hint = Hint::new();
-    if let Some(ext) = extension_hint {
-        hint.with_extension(ext);
-    }
-    let mut format = symphonia::default::get_probe()
-        .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|e| CoreError::Decode(format!("unrecognised format: {e}")))?;
-
-    let track = format.default_track(TrackType::Audio).ok_or_else(|| CoreError::Decode("no audio track".into()))?;
-    let track_id = track.id;
-    let params = track
-        .codec_params
-        .as_ref()
-        .and_then(|p| p.audio())
-        .ok_or_else(|| CoreError::Decode("missing audio codec parameters".into()))?;
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(params, &AudioDecoderOptions::default())
-        .map_err(|e| CoreError::Decode(format!("unsupported codec: {e}")))?;
-
+    let mut file = PacketDecoder::open(source, extension_hint)?;
     let mut left: Vec<f32> = Vec::new();
     let mut right: Vec<f32> = Vec::new();
-    let mut interleaved: Vec<f32> = Vec::new();
-    let mut sample_rate: Option<u32> = None;
-    let mut max_frames = usize::MAX;
-    let mut consecutive_errors = 0u32;
-
-    loop {
-        let packet = match format.next_packet() {
-            Ok(Some(p)) => p,
-            Ok(None) => break,
-            // Chained streams / truncated tails: keep what we have.
-            Err(SymError::ResetRequired | SymError::IoError(_)) => break,
-            Err(e) => return Err(CoreError::Decode(e.to_string())),
-        };
-        if packet.track_id != track_id {
-            continue;
+    let mut max_frames = None;
+    while let Some(packet) = file.next_packet()? {
+        file.decode(&packet, &mut left, &mut right)?;
+        let Some(rate) = file.rate() else { continue };
+        let max_frames = *max_frames.get_or_insert_with(|| {
+            left.reserve(rate as usize * 60);
+            right.reserve(rate as usize * 60);
+            max_frames_at(rate, limits)
+        });
+        if left.len() as u64 > max_frames {
+            return Err(RejectReason::TooLong.into());
         }
-        let decoded = match decoder.decode(&packet) {
+    }
+    let rate = file.rate().filter(|_| !left.is_empty()).ok_or_else(no_audio)?;
+    StereoBuffer::new(rate, left, right)
+}
+
+/// Longest audio accepted, in frames. The budget does not depend on the rate
+/// (duration × 48 kHz), so a tiny file of high-rate silence cannot allocate
+/// gigabytes.
+pub(crate) fn max_frames_at(rate: u32, limits: &Limits) -> u64 {
+    u64::from(limits.max_duration_secs) * u64::from(rate.min(48_000))
+}
+
+pub(crate) fn no_audio() -> CoreError {
+    CoreError::Decode("no decodable audio".into())
+}
+
+/// The audio track of a media file, decoded packet by packet.
+pub(crate) struct PacketDecoder {
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn AudioDecoder>,
+    track_id: u32,
+    extension: Option<String>,
+    /// Known from the first decoded packet on.
+    rate: Option<u32>,
+    interleaved: Vec<f32>,
+    consecutive_errors: u32,
+}
+
+impl PacketDecoder {
+    pub(crate) fn open(source: Box<dyn MediaSource>, extension_hint: Option<&str>) -> Result<Self> {
+        Self::probe(MediaSourceStream::new(source, Default::default()), extension_hint.map(str::to_owned))
+    }
+
+    fn probe(stream: MediaSourceStream<'static>, extension: Option<String>) -> Result<Self> {
+        let mut hint = Hint::new();
+        if let Some(ext) = &extension {
+            hint.with_extension(ext);
+        }
+        let format = symphonia::default::get_probe()
+            .probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())
+            .map_err(|e| CoreError::Decode(format!("unrecognised format: {e}")))?;
+
+        let track = format.default_track(TrackType::Audio).ok_or_else(|| CoreError::Decode("no audio track".into()))?;
+        let track_id = track.id;
+        let params = track
+            .codec_params
+            .as_ref()
+            .and_then(|p| p.audio())
+            .ok_or_else(|| CoreError::Decode("missing audio codec parameters".into()))?;
+        let decoder = symphonia::default::get_codecs()
+            .make_audio_decoder(params, &AudioDecoderOptions::default())
+            .map_err(|e| CoreError::Decode(format!("unsupported codec: {e}")))?;
+        Ok(Self { format, decoder, track_id, extension, rate: None, interleaved: Vec::new(), consecutive_errors: 0 })
+    }
+
+    pub(crate) fn rate(&self) -> Option<u32> {
+        self.rate
+    }
+
+    /// Length of a file whose packets say exactly which frame they start at
+    /// (FLAC, uncompressed WAV): any place in it can be reached with
+    /// [`seek`](Self::seek). `None` for other formats.
+    pub(crate) fn exact_frames(&self) -> Option<u64> {
+        let track = self.format.default_track(TrackType::Audio)?;
+        let codec = track.codec_params.as_ref()?.audio()?.codec;
+        let exact = match self.format.format_info().format {
+            FORMAT_ID_FLAC => true,
+            FORMAT_ID_WAVE => {
+                [CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24LE, CODEC_ID_PCM_S32LE, CODEC_ID_PCM_F32LE].contains(&codec)
+            }
+            _ => false,
+        };
+        track.num_frames.filter(|_| exact)
+    }
+
+    /// The next packet of the audio track, `None` at the end of the file.
+    pub(crate) fn next_packet(&mut self) -> Result<Option<Packet>> {
+        loop {
+            match self.format.next_packet() {
+                Ok(Some(p)) if p.track_id == self.track_id => return Ok(Some(p)),
+                Ok(Some(_)) => {}
+                Ok(None) => return Ok(None),
+                // Chained streams / truncated tails: keep what we have.
+                Err(SymError::ResetRequired | SymError::IoError(_)) => return Ok(None),
+                Err(e) => return Err(CoreError::Decode(e.to_string())),
+            }
+        }
+    }
+
+    /// Decodes `packet` and appends its audio. A corrupt one adds nothing.
+    pub(crate) fn decode(&mut self, packet: &Packet, left: &mut Vec<f32>, right: &mut Vec<f32>) -> Result<()> {
+        let decoded = match self.decoder.decode(packet) {
             Ok(buf) => {
-                consecutive_errors = 0;
+                self.consecutive_errors = 0;
                 buf
             }
             Err(SymError::DecodeError(_) | SymError::IoError(_)) => {
-                consecutive_errors += 1;
-                if consecutive_errors > MAX_CONSECUTIVE_ERRORS {
+                self.consecutive_errors += 1;
+                if self.consecutive_errors > MAX_CONSECUTIVE_ERRORS {
                     return Err(CoreError::Decode("too many corrupt packets".into()));
                 }
-                continue;
+                return Ok(());
             }
             Err(e) => return Err(CoreError::Decode(e.to_string())),
         };
@@ -107,37 +182,44 @@ fn decode_inner(source: Box<dyn MediaSource>, extension_hint: Option<&str>, limi
         if channels == 0 || !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&rate) {
             return Err(CoreError::Decode("invalid stream parameters".into()));
         }
-        match sample_rate {
-            None => {
-                sample_rate = Some(rate);
-                // Cap by a rate-independent budget (duration × 48 kHz) so a tiny
-                // file of high-rate silence cannot allocate gigabytes.
-                max_frames = (limits.max_duration_secs as usize).saturating_mul(rate.min(48_000) as usize);
-                left.reserve(rate as usize * 60);
-                right.reserve(rate as usize * 60);
-            }
-            Some(r) if r != rate => {
-                return Err(CoreError::Decode("sample rate changes mid-stream".into()));
-            }
-            Some(_) => {}
+        if *self.rate.get_or_insert(rate) != rate {
+            return Err(CoreError::Decode("sample rate changes mid-stream".into()));
         }
 
-        interleaved.resize(decoded.samples_interleaved(), 0.0);
-        decoded.copy_to_slice_interleaved(&mut interleaved);
-        downmix_into(&interleaved, channels, &mut left, &mut right);
-
-        if left.len() > max_frames {
-            return Err(RejectReason::TooLong.into());
-        }
+        self.interleaved.resize(decoded.samples_interleaved(), 0.0);
+        decoded.copy_to_slice_interleaved(&mut self.interleaved);
+        let from = left.len();
+        downmix_into(&self.interleaved, channels, left, right);
+        sanitize_samples(&mut left[from..]);
+        sanitize_samples(&mut right[from..]);
+        Ok(())
     }
 
-    let rate = sample_rate.ok_or_else(|| CoreError::Decode("no decodable audio".into()))?;
-    if left.is_empty() {
-        return Err(CoreError::Decode("no decodable audio".into()));
+    /// Moves to the packet that holds `frame`, or near it: the next packet
+    /// tells. Only for files with [`exact_frames`](Self::exact_frames), and
+    /// before anything was read since [`rewind`](Self::rewind): Symphonia's
+    /// FLAC reader can remember the last block it read, and then it takes the
+    /// earlier ones for damaged.
+    pub(crate) fn seek(&mut self, frame: u64) -> Result<()> {
+        let ts = i64::try_from(frame).map_err(|_| CoreError::InvalidAudio("position out of range".into()))?;
+        self.format
+            .seek(SeekMode::Accurate, SeekTo::Timestamp { ts: Timestamp::from(ts), track_id: self.track_id })
+            .map_err(|e| CoreError::Decode(e.to_string()))?;
+        Ok(())
     }
-    sanitize_samples(&mut left);
-    sanitize_samples(&mut right);
-    StereoBuffer::new(rate, left, right)
+
+    /// Back to the first packet.
+    pub(crate) fn rewind(self) -> Result<Self> {
+        let mut stream = self.format.into_inner();
+        stream.seek(SeekFrom::Start(0))?;
+        Self::probe(stream, self.extension)
+    }
+
+    /// The next packet does not follow the last one decoded.
+    pub(crate) fn forget(&mut self) {
+        self.decoder.reset();
+        self.consecutive_errors = 0;
+    }
 }
 
 /// Folds an interleaved frame of any channel count into stereo.
