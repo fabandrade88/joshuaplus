@@ -51,9 +51,10 @@
           <button class="option" disabled={locked} onclick={() => takes.shift(take, take.shiftMs + SHIFT_STEP_MS)}>◀ {i18n.t("phone.takes.moveEarlier")}</button>
           <button class="option" disabled={locked} onclick={() => takes.shift(take, take.shiftMs - SHIFT_STEP_MS)}>{i18n.t("phone.takes.moveLater")} ▶</button>
         </div>
-        {#if take.shiftMs !== takes.newShiftMs}
-          <button class="option" onclick={() => takes.keepShift(take.shiftMs)}>{i18n.t("phone.takes.timingKeep")}</button>
-        {/if}
+        <!-- Always there: the panel grows upwards, and its buttons with it. -->
+        <button class="option" disabled={locked || take.shiftMs === takes.newShiftMs} onclick={() => takes.keepShift(take.shiftMs)}>
+          {i18n.t(take.shiftMs !== 0 && take.shiftMs === takes.newShiftMs ? "phone.takes.timingKept" : "phone.takes.timingKeep")}
+        </button>
       </div>
       {#each takeExtras(heard) as extra (extra.label)}<PhoneAmount {extra} />{/each}
       <p>{i18n.t("phone.mix.takeHint")}</p>
@@ -83,7 +84,7 @@
     {#if take.filmBytes !== null}
       <button class="delete" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.remove(take)}><Icon name="trash" size={20} />{i18n.t("phone.video.delete")}</button>
     {/if}
-    <button class="delete" disabled={locked} onclick={() => takes.remove(take)}><Icon name="trash" size={20} />{i18n.t("phone.takes.delete")}</button>
+    <button class="delete" disabled={locked} onclick={() => takes.remove(take)}><Icon name="trash" size={20} />{i18n.t("phone.record.discard")}</button>
   </div>
 </PhoneSheet>
 

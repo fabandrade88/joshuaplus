@@ -7,6 +7,7 @@
   import { i18n } from "../../i18n/index.svelte";
   import { toLrc } from "../../timeline";
   import Icon from "../Icon.svelte";
+  import PhoneSheet from "./PhoneSheet.svelte";
   import PhoneSpeed from "./PhoneSpeed.svelte";
 
   /** The lyrics while they are typed. */
@@ -37,30 +38,40 @@
 </label>
 {#if app.lyricsOn}
   <div class="panel">
-    {#if draft !== null}
-      <textarea rows="8" bind:value={draft} spellcheck="false" placeholder={i18n.t("guide.pastePlaceholder")} aria-label={i18n.t("guide.paste")}></textarea>
-      <div class="row">
-        <button class="option" onclick={() => (draft = null)}>{i18n.t("guide.cancel")}</button>
-        <button class="option on" onclick={save}>{i18n.t("guide.save")}</button>
+    {#if !app.lyrics && app.lyricsStatus !== "loading"}<p>{i18n.t("phone.lyrics.none")}</p>{/if}
+    <div class="row">
+      <button class="option" onclick={edit}>{i18n.t(app.lyrics ? "guide.edit" : "guide.paste")}</button>
+    </div>
+    {#if app.lyrics?.instrumental}<p>{i18n.t("guide.instrumental")}</p>{/if}
+    {#if app.lyrics?.source === "lrclib"}<p>{i18n.t("guide.fromLrclib")}</p>{/if}
+    {#if app.lyrics?.synced.length}
+      <p>{i18n.t("phone.lyrics.offset")}</p>
+      <div class="row between">
+        <button class="option key" aria-label={i18n.t("guide.earlier")} onclick={() => app.nudgeLyrics(-0.5)}>−</button>
+        <span class="tabular">{(app.lyrics.offsetSecs > 0 ? "+" : "") + app.lyrics.offsetSecs.toFixed(1)} s</span>
+        <button class="option key" aria-label={i18n.t("guide.later")} onclick={() => app.nudgeLyrics(0.5)}>+</button>
       </div>
-    {:else}
-      {#if !app.lyrics && app.lyricsStatus !== "loading"}<p>{i18n.t("phone.lyrics.none")}</p>{/if}
-      <div class="row">
-        <button class="option" onclick={edit}>{i18n.t(app.lyrics ? "guide.edit" : "guide.paste")}</button>
-      </div>
-      {#if app.lyrics?.instrumental}<p>{i18n.t("guide.instrumental")}</p>{/if}
-      {#if app.lyrics?.source === "lrclib"}<p>{i18n.t("guide.fromLrclib")}</p>{/if}
-      {#if app.lyrics?.synced.length}
-        <div class="row between">
-          <button class="option key" aria-label={i18n.t("guide.earlier")} onclick={() => app.nudgeLyrics(-0.5)}>−</button>
-          <span class="tabular">{(app.lyrics.offsetSecs > 0 ? "+" : "") + app.lyrics.offsetSecs.toFixed(1)} s</span>
-          <button class="option key" aria-label={i18n.t("guide.later")} onclick={() => app.nudgeLyrics(0.5)}>+</button>
-        </div>
-      {:else if app.lyrics?.plain}
-        <pre>{app.lyrics.plain}</pre>
-      {/if}
+    {:else if app.lyrics?.plain}
+      <pre>{app.lyrics.plain}</pre>
     {/if}
   </div>
+{/if}
+
+{#if draft !== null}
+  <PhoneSheet title={i18n.t("guide.lyrics")} tall onclose={() => (draft = null)}>
+    <!-- "Save" is above the text, where no keyboard covers it. -->
+    <form
+      class="write"
+      onsubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <button class="option on" type="submit">{i18n.t("guide.save")}</button>
+      <!-- svelte-ignore a11y_autofocus -->
+      <textarea bind:value={draft} spellcheck="false" autofocus placeholder={i18n.t("guide.pastePlaceholder")} aria-label={i18n.t("guide.paste")}></textarea>
+    </form>
+  </PhoneSheet>
 {/if}
 
 <style>
@@ -124,7 +135,20 @@
   .between {
     justify-content: space-between;
   }
+  .write {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 16px 16px;
+  }
+  .write .option {
+    flex: none;
+  }
   textarea {
+    flex: 1;
+    min-height: 120px;
+    resize: none;
     width: 100%;
     padding: 10px;
     border: 1px solid var(--line-strong);

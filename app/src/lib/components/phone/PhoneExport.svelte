@@ -1,6 +1,8 @@
 <script lang="ts" module>
-  /** The file that was exported last, also after the song was closed. */
-  let exported = $state<{ songId: string; path: string } | null>(null);
+  /** The file that was exported last, also after the panel was closed, and
+   *  what the song sounded like then. */
+  let exported = $state<{ mix: string; path: string } | null>(null);
+  let withClick = $state(false);
 </script>
 
 <script lang="ts">
@@ -17,11 +19,16 @@
 
   let { songId }: { songId: string } = $props();
 
-  let withClick = $state(false);
   let onScreen = true;
   onDestroy(() => (onScreen = false));
 
-  const ready = $derived(exported?.songId === songId ? exported.path : null);
+  /** Everything that changes the file. */
+  const mix = $derived.by(() => {
+    const p = app.song?.project;
+    const click = withClick && [p?.metronome, p?.analysis];
+    return JSON.stringify([songId, p?.tracks, p?.takes, takes.active?.shiftMs, p?.songGainDb, p?.songMuted, p?.masterGainDb, click]);
+  });
+  const ready = $derived(exported?.mix === mix ? exported.path : null);
   const done = $derived(i18n.t(app.info?.privateLibrary ? "phone.export.temporary" : "phone.export.done"));
   /** The recording that plays, if it was filmed. */
   const filmed = $derived(takes.active?.filmBytes != null ? takes.active : undefined);
@@ -29,9 +36,10 @@
 
   async function start(): Promise<void> {
     const id = songId;
+    const now = mix;
     const path = await app.exportMix(withClick);
     if (!path) return;
-    exported = { songId: id, path };
+    exported = { mix: now, path };
     // The user may have moved on to something else.
     if (onScreen && id === songId) await app.shareExport(path);
     else app.notify(done);

@@ -55,8 +55,8 @@
     <div class="list"><PhoneListSelect id={project.id} folder={project.folder} /></div>
     {#if stemsBytes > 0}
       <button disabled={busy} onclick={free}>
-        <Icon name="folder" size={20} />
-        <span>{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}<small>{i18n.t("phone.freeHint")}</small></span>
+        <Icon name="trash" size={20} />
+        <span>{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale).replace(" ", "\u00a0") })}<small>{i18n.t("phone.freeHint")}</small></span>
       </button>
     {/if}
     <button class="delete" disabled={app.songHeld || app.exportProgress !== null} onclick={remove}><Icon name="trash" size={20} />{i18n.t("song.delete")}</button>

@@ -76,7 +76,7 @@
     {#each written.filter((w) => w.there) as w (w.id)}
       <label class="line">
         <span>{i18n.t(`phone.edit.${w.id}`)}</span>
-        <input type="checkbox" checked={choices[w.id]} onchange={(e) => videoEditor.set({ [w.id]: e.currentTarget.checked })} />
+        <input class="switch" type="checkbox" checked={choices[w.id]} onchange={(e) => videoEditor.set({ [w.id]: e.currentTarget.checked })} />
       </label>
     {/each}
     <label class="own">
@@ -89,7 +89,7 @@
     {#if videoEditor.bars.length > 0}
       <label class="line">
         <span>{i18n.t("phone.edit.snap")}</span>
-        <input type="checkbox" bind:checked={videoEditor.snapping} />
+        <input class="switch" type="checkbox" bind:checked={videoEditor.snapping} />
       </label>
     {/if}
     <p class="hint">{i18n.t("phone.edit.cutHint")}</p>
@@ -234,11 +234,6 @@
     gap: 12px;
     min-height: 48px;
     border-bottom: 1px solid var(--line);
-  }
-  .line input {
-    width: 24px;
-    height: 24px;
-    accent-color: var(--accent);
   }
   .own {
     display: grid;

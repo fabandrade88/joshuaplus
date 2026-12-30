@@ -81,7 +81,7 @@ class PhoneTakes {
     this.notice = null;
     this.phase = "starting";
     app.songHeld = true;
-    app.forgetLoop(); // a take is one straight pass through the song
+    app.restLoop(); // a take is one straight pass through the song
     if (practice.on) app.notify(i18n.t("phone.speed.recordings"));
     try {
       const started = await api.startTake(film);
@@ -143,7 +143,6 @@ class PhoneTakes {
   private showSong(view: SongView): void {
     if (app.song?.project.id !== view.project.id) return;
     app.instrumentsReady = false;
-    app.forgetLoop();
     app.applySongView(view);
   }
 

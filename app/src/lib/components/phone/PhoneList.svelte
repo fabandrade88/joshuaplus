@@ -57,7 +57,7 @@
     {:else}
       <label class="auto">
         <span>{i18n.t("playlist.auto")}</span>
-        <input type="checkbox" checked={app.autoAdvance} onchange={() => app.toggleAutoAdvance()} />
+        <input class="switch" type="checkbox" checked={app.autoAdvance} onchange={() => app.toggleAutoAdvance()} />
       </label>
       <p class="sub tabular">{i18n.songs(rows.length)} · {formatTime(length)}</p>
       <SortableRows
@@ -183,12 +183,6 @@
     gap: 10px;
     min-height: 48px;
     padding-right: 12px;
-  }
-  .auto input {
-    flex: none;
-    width: 24px;
-    height: 24px;
-    accent-color: var(--accent);
   }
   .song {
     flex: 1;

@@ -35,7 +35,7 @@ export const phoneHelpDe: PhoneHelp = {
       "Zieh unter {phone.mix.instruments} am Regler eines Instruments, um seine Lautstärke zu ändern.",
       "Der Lautsprecher schaltet das Instrument stumm, damit du es selbst spielst. {phone.solo.only} lässt nur dieses eine klingen.",
       "{phone.pan.title}, unter den Instrumenten, rückt jedes mehr auf eine Seite. {mix.reset} stellt alle Lautstärken zurück.",
-      "Das Metronom steht direkt unter den Instrumenten. Sein Zahnrad öffnet Tempo, Klang und Einzähler.",
+      "Das Metronom steht direkt unter den Instrumenten. Sein Zahnrad öffnet den Klang des Klicks und den Einzähler vor dem Song.",
       "{phone.click.fix} Tippe auf das Zahnrad, öffne diese Zeile und tippe mindestens 4-mal auf {phone.click.tap}, im Takt des Songs: Der Klick folgt dir.",
     ],
   },

@@ -35,7 +35,7 @@ export const phoneHelpPtBR: PhoneHelp = {
       "Em {phone.mix.instruments}, arraste a barra de um instrumento para mudar o volume dele.",
       "O alto-falante silencia o instrumento, para você tocar no lugar dele. {phone.solo.only} deixa só ele tocando.",
       "{phone.pan.title}, abaixo dos instrumentos, põe cada um mais para um lado. {mix.reset} desfaz as mudanças de volume.",
-      "O metrônomo fica logo abaixo dos instrumentos. A engrenagem dele abre o andamento, o som e a contagem.",
+      "O metrônomo fica logo abaixo dos instrumentos. A engrenagem dele abre o som do clique e a contagem antes de tocar.",
       "{phone.click.fix} Toque na engrenagem, abra essa linha e toque em {phone.click.tap} junto com a música, 4 vezes ou mais: o clique segue você.",
     ],
   },

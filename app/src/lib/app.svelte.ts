@@ -848,14 +848,14 @@ class AppStore {
     await this.guard(() => api.setLoop(a, b));
   }
 
-  /** The backend loaded the song again, and that ends the loop. */
-  forgetLoop(): void {
-    this.loop = null;
+  /** The song plays straight on; the part stays for later. */
+  restLoop(): void {
     this.loopEnabled = false;
   }
 
   async clearLoop(): Promise<void> {
-    this.forgetLoop();
+    this.loop = null;
+    this.restLoop();
     await this.guard(() => api.setLoop(null, null));
   }
 
@@ -1127,6 +1127,9 @@ class AppStore {
 
   /** Installs a reloaded view of the open song (same song, new tracks). */
   applySongView(view: SongView): void {
+    // Loading the song again ended its loop in the backend.
+    const repeated = this.loopEnabled ? this.loop : null;
+    if (repeated) void this.guard(() => api.setLoop(repeated.start, repeated.end));
     this.song = view;
     this.meters = [...view.project.tracks, ...(view.project.takes ?? [])].map(() => 0);
   }

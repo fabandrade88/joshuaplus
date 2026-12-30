@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { app } from "./lib/app.svelte";
   import { i18n } from "./lib/i18n/index.svelte";
+  import { songScreen } from "./lib/songScreen.svelte";
   import AboutView from "./lib/components/AboutView.svelte";
   import FolderView from "./lib/components/FolderView.svelte";
   import GearView from "./lib/components/GearView.svelte";
@@ -86,7 +87,7 @@
     </main>
   {/if}
 
-  {#if app.toast}
+  {#if app.toast && !songScreen.showing}
     <div class="toast" class:phone={app.phone} role="status">{app.toast}</div>
   {/if}
 </div>

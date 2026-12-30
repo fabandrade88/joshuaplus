@@ -24,6 +24,8 @@ const { app } = await import("./app.svelte");
 const { i18n } = await import("./i18n/index.svelte");
 const { takes } = await import("./phoneTakes.svelte");
 const { camera } = await import("./camera.svelte");
+const { songScreen } = await import("./songScreen.svelte");
+const { keptTakes } = await import("./keptTakes.svelte");
 const { takeVideo } = await import("./takeVideo.svelte");
 const { videoEditor } = await import("./videoEditor.svelte");
 
@@ -72,9 +74,13 @@ beforeEach(async () => {
     loadSong: vi.fn(async () => song([])),
     play: vi.fn(async () => undefined),
     seek: vi.fn(async () => undefined),
+    setLoop: vi.fn(async () => undefined),
   });
   app.song = song([]);
   app.toast = null;
+  app.loop = null;
+  app.loopEnabled = false;
+  songScreen.part = "mix";
   Object.assign(camera, { showing: false, view: null, problem: null });
   Object.assign(takes, { phase: "idle", filmed: null, notice: null, list: [], recovered: [], unsaved: [] });
   app.songHeld = false;
@@ -97,6 +103,7 @@ describe("recording on the phone", () => {
     expect(app.song?.project.takes?.map((t) => t.id)).toEqual(["take-3"]);
     expect(app.toast).toContain("Take 3");
     expect(takes.notice).toBeNull();
+    expect(songScreen.part).toBe("takes"); // where the new one is
   });
 
   it("explains a refused microphone and lets the user go on", async () => {
@@ -256,5 +263,35 @@ describe("the list of takes", () => {
     expect(backend.api.removeTake).not.toHaveBeenCalled();
     await takes.remove(take(1, false));
     expect(backend.api.removeTake).toHaveBeenCalledWith("take-1");
+  });
+});
+
+describe("a part that repeats", () => {
+  it("goes on with another take, and rests while one is recorded", async () => {
+    await app.setLoopRegion(10, 20);
+    await takes.use(take(1, false));
+    expect(backend.api.setLoop?.mock.calls).toEqual([[10, 20], [10, 20]]); // set, and again after loading
+    expect([app.loop, app.loopEnabled]).toEqual([{ start: 10, end: 20 }, true]);
+    await takes.start();
+    finished({ take: saved(3), song: song([3]) });
+    expect(backend.api.setLoop).toHaveBeenCalledTimes(2);
+    expect([app.loop, app.loopEnabled]).toEqual([{ start: 10, end: 20 }, false]);
+  });
+});
+
+describe("moving a take in time", () => {
+  it("is asked for once, after the last press, on the phone and on a computer", async () => {
+    vi.useFakeTimers();
+    backend.api.shiftTake = vi.fn(async () => song([2]));
+    for (const store of [takes, keptTakes]) {
+      const moved = take(2, true);
+      store.shift(moved, 25);
+      store.shift(moved, 30);
+      store.shift(moved, 9_999);
+      expect(moved.shiftMs).toBe(300);
+      await vi.runAllTimersAsync();
+    }
+    vi.useRealTimers();
+    expect(backend.api.shiftTake.mock.calls).toEqual([["take-2", 300], ["take-2", 300]]);
   });
 });

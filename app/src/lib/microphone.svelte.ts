@@ -81,7 +81,7 @@ class Microphone {
   async open(): Promise<boolean> {
     this.opened = true;
     app.songHeld = true;
-    app.forgetLoop(); // the song is loaded again
+    app.restLoop(); // the song is loaded again
     return this.change(() => api.openMicrophone());
   }
 

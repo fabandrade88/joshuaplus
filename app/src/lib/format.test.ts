@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_BOOST_DB, MAX_TAKE_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime, peakToMeter, sliderFill } from "./format";
+import { MAX_BOOST_DB, MAX_TAKE_DB, dbToFader, faderToDb, formatBpm, formatDay, formatDb, formatSize, formatTime, peakToMeter, sliderFill } from "./format";
 
 describe("formatTime", () => {
   it("formats minutes, hours and tenths", () => {
@@ -75,5 +75,15 @@ describe("sliderFill", () => {
     expect(sliderFill(3, -6, 6, 0)).toBe("--from:50%;--pct:75%");
     expect(sliderFill(0, -6, 6, 0)).toBe("--from:50%;--pct:50%");
     expect(sliderFill(1, 0, 0)).toBe("--from:0%;--pct:0%");
+  });
+});
+
+describe("formatDay", () => {
+  const at = (iso: string) => new Date(iso).getTime();
+  it("names the year only if it is another one", () => {
+    const now = at("2026-12-30T12:00:00");
+    expect(formatDay(at("2026-12-24T20:05:00") / 1000, "pt-BR", now)).not.toContain("2026");
+    expect(formatDay(at("2025-12-24T20:05:00") / 1000, "pt-BR", now)).toContain("2025");
+    expect(formatDay(0, "pt-BR", now)).toBe("");
   });
 });

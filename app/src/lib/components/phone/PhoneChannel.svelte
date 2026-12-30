@@ -105,8 +105,11 @@
     font-weight: 400;
   }
   .off .stem,
-  .off .level {
+  .off input {
     opacity: 0.45;
+  }
+  .off .name {
+    color: var(--text-dim);
   }
   button {
     display: grid;

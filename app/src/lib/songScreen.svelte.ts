@@ -5,6 +5,8 @@ export type SongScreenPart = (typeof SONG_PARTS)[number];
 
 class SongScreen {
   part = $state<SongScreenPart>("mix");
+  /** It is on the screen, and shows the app's messages where they cover nothing. */
+  showing = $state(false);
   private last: string | undefined;
 
   /** A song is opened: another one than before begins with its instruments. */

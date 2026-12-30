@@ -179,13 +179,13 @@
     </div>
     <label class="chords">
       <span>{i18n.t("guide.chords")}</span>
-      <input type="checkbox" checked={app.chordsOn} onchange={() => app.toggleChords()} />
+      <input class="switch" type="checkbox" checked={app.chordsOn} onchange={() => app.toggleChords()} />
     </label>
   </header>
 
   <div class="scroll" bind:this={scroller}>
     <div class="content" bind:clientWidth={width}>
-      <p>{i18n.t("phone.bars.hint")}</p>
+      {#if !choosing}<p>{i18n.t("phone.bars.hint")}</p>{/if}
       {#if timed}<p>{i18n.t("phone.bars.noBeat")}</p>{/if}
       {#if app.chordsOn && app.chordsStatus !== "idle"}
         <p role="status">
@@ -310,12 +310,6 @@
     gap: 10px;
     min-height: 44px;
     font-size: var(--fs-small);
-  }
-  .chords input {
-    width: 24px;
-    height: 24px;
-    margin: 0;
-    accent-color: var(--accent);
   }
   .scroll {
     position: relative;

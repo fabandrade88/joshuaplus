@@ -18,7 +18,12 @@
 
   const id = $props.id();
   let dialog = $state<HTMLDialogElement>();
-  onMount(() => dialog?.showModal());
+  onMount(() => {
+    const before = document.activeElement;
+    dialog?.showModal();
+    // A panel that is taken away instead of closed leaves the focus nowhere.
+    return () => before instanceof HTMLElement && before.isConnected && before.focus({ preventScroll: true });
+  });
 </script>
 
 <!-- A tap beside the panel lands on the dialog itself. The keyboard has Escape. -->

@@ -66,34 +66,6 @@
             <i class:on={beat === b} class:one={b === 1}></i>
           {/each}
         </div>
-        <div class="row">
-          <button class="key" aria-label={i18n.t("phone.click.slower")} onclick={() => step(-1)}>−</button>
-          <label class="bpm">
-            <input
-              class="tabular"
-              type="text"
-              inputmode="decimal"
-              enterkeyhint="done"
-              aria-label={i18n.t("tempo.mode")}
-              value={typed ?? formatBpm(analysis.bpm)}
-              onfocus={(e) => {
-                typed = formatBpm(analysis.bpm);
-                e.currentTarget.select();
-              }}
-              oninput={(e) => (typed = e.currentTarget.value)}
-              onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-              onblur={commit}
-            />
-            <span>BPM</span>
-          </label>
-          <button class="key" aria-label={i18n.t("phone.click.faster")} onclick={() => step(1)}>+</button>
-        </div>
-        {#if app.typedBpmReminder}
-          <div class="row between">
-            <span class="tabular">{i18n.t("tempo.typed", { bpm: formatBpm(app.typedBpmReminder) })}</span>
-            <button class="option" onclick={() => app.useTypedBpm()}>{i18n.t("tempo.useTyped")}</button>
-          </div>
-        {/if}
         <label class="field">
           <span>{i18n.t("click.sound")}</span>
           <select value={click.sound} onchange={(e) => app.updateMetronome({ sound: e.currentTarget.value as ClickSound })}>
@@ -101,7 +73,7 @@
           </select>
         </label>
         <div class="field">
-          <span>{i18n.t("transport.countIn")}</span>
+          <span>{i18n.t("phone.click.countIn")}</span>
           <div class="choices" role="radiogroup" aria-label={i18n.t("click.barsHint")}>
             {#each COUNT_INS as bars (bars)}
               <button
@@ -123,14 +95,43 @@
             {i18n.t("phone.click.tap")}{app.taps.length > 0 ? ` · ${app.taps.length}` : ""}
           </button>
           <p>{i18n.t("phone.click.tapHint")}</p>
+          <span class="heading">{i18n.t("phone.click.tempo")}</span>
           <div class="row">
-            <button class="option wide" aria-label={i18n.t("tempo.half")} onclick={() => app.editTempo({ kind: "half" })}>÷2</button>
-            <button class="option wide" aria-label={i18n.t("tempo.double")} onclick={() => app.editTempo({ kind: "double" })}>×2</button>
+            <button class="key" aria-label={i18n.t("phone.click.slower")} onclick={() => step(-1)}>−</button>
+            <label class="bpm">
+              <input
+                class="tabular"
+                type="text"
+                inputmode="decimal"
+                enterkeyhint="done"
+                aria-label={i18n.t("tempo.mode")}
+                value={typed ?? formatBpm(analysis.bpm)}
+                onfocus={(e) => {
+                  typed = formatBpm(analysis.bpm);
+                  e.currentTarget.select();
+                }}
+                oninput={(e) => (typed = e.currentTarget.value)}
+                onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                onblur={commit}
+              />
+              <span>BPM</span>
+            </label>
+            <button class="key" aria-label={i18n.t("phone.click.faster")} onclick={() => step(1)}>+</button>
+          </div>
+          {#if app.typedBpmReminder}
+            <div class="row between">
+              <span class="tabular">{i18n.t("tempo.typed", { bpm: formatBpm(app.typedBpmReminder) })}</span>
+              <button class="option" onclick={() => app.useTypedBpm()}>{i18n.t("tempo.useTyped")}</button>
+            </div>
+          {/if}
+          <div class="row">
+            <button class="option wide" aria-label={i18n.t("tempo.half")} onclick={() => app.editTempo({ kind: "half" })}>{i18n.t("phone.click.half")}</button>
+            <button class="option wide" aria-label={i18n.t("tempo.double")} onclick={() => app.editTempo({ kind: "double" })}>{i18n.t("phone.click.double")}</button>
           </div>
           <div class="row">
-            <button class="key" aria-label={i18n.t("tempo.earlier")} onclick={() => app.editTempo({ kind: "nudge", value: -NUDGE_SECS })}>◀</button>
+            <button class="key" aria-label={i18n.t("phone.click.earlier")} onclick={() => app.editTempo({ kind: "nudge", value: -NUDGE_SECS })}>◀</button>
             <button class="option wide" onclick={() => app.editTempo({ kind: "downbeatAt", value: app.transport.positionSecs })}>{i18n.t("tempo.downbeat")}</button>
-            <button class="key" aria-label={i18n.t("tempo.later")} onclick={() => app.editTempo({ kind: "nudge", value: NUDGE_SECS })}>▶</button>
+            <button class="key" aria-label={i18n.t("phone.click.later")} onclick={() => app.editTempo({ kind: "nudge", value: NUDGE_SECS })}>▶</button>
           </div>
           <p>{i18n.t("phone.click.moveHint")}</p>
           <label class="field">
@@ -143,7 +144,7 @@
             {#each ["constant", "variable"] as const as mode (mode)}
               {@const on = (analysis.variableTempo ?? false) === (mode === "variable")}
               <button role="radio" aria-checked={on} disabled={app.analyzing} onclick={() => !on && app.reanalyzeTempo(mode)}>
-                {i18n.t(mode === "variable" ? "tempo.variableShort" : "tempo.constant")}
+                {i18n.t(mode === "variable" ? "phone.click.follow" : "phone.click.steady")}
               </button>
             {/each}
           </div>
@@ -186,6 +187,9 @@
     margin: -4px 0 4px;
     color: var(--text-dim);
     line-height: 1.5;
+  }
+  .heading {
+    margin-bottom: -6px;
   }
   .beats {
     display: flex;

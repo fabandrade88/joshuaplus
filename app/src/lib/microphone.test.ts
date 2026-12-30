@@ -71,11 +71,11 @@ describe("the sound check", () => {
     expect([app.songHeld, microphone.problem]).toEqual([false, i18n.t("phone.record.stuck")]);
   });
 
-  it("ends the loop, which the backend forgets with the song", async () => {
+  it("stops repeating, which the backend forgets with the song, and keeps the part", async () => {
     app.loop = { start: 1, end: 3 };
     app.loopEnabled = true;
     await microphone.open();
-    expect([app.loop, app.loopEnabled]).toEqual([null, false]);
+    expect([app.loop, app.loopEnabled]).toEqual([{ start: 1, end: 3 }, false]);
   });
 
   it("follows an interface that comes or goes, and says when the microphone closed", async () => {

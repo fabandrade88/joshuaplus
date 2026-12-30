@@ -64,6 +64,14 @@
     return () => songScreen.leave(app.song?.project.id);
   });
 
+  // Another screen begins at its top for a screen reader, not nowhere.
+  const screen = $derived([app.view.kind, bars.showing, microphone.choosing, camera.showing, videoEditor.film === null].join());
+  let shown = "";
+  $effect(() => {
+    if (shown && shown !== screen && document.activeElement === document.body) screens.focus({ preventScroll: true });
+    shown = screen;
+  });
+
   /** The playlist on the screen. */
   const list = $derived(app.view.kind === "folder" ? app.folderById(app.view.folder) : undefined);
 
@@ -81,7 +89,7 @@
   });
 </script>
 
-<main bind:this={screens} class:wide={camera.showing}>
+<main bind:this={screens} class:wide={camera.showing} tabindex="-1">
   {#if camera.showing}
     <PhoneCamera />
   {:else if microphone.choosing}
@@ -112,6 +120,9 @@
     display: flex;
     flex-direction: column;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  main:focus {
+    outline: none;
   }
   main.wide {
     max-width: none;

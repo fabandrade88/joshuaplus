@@ -3,10 +3,11 @@ import type { TakeSettings } from "./types";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn(), open: vi.fn() }));
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: vi.fn() }));
-vi.mock("./api", () => ({ isApiError: () => false, api: {}, events: {} }));
+vi.mock("./api", () => ({ isApiError: () => false, api: { updateTrack: async () => undefined }, events: {} }));
 
 const { i18n } = await import("./i18n/index.svelte");
-const { panExtra, panText, takeExtras } = await import("./phoneMix");
+const { app } = await import("./app.svelte");
+const { hearOnly, panExtra, panText, silence, takeExtras } = await import("./phoneMix");
 
 const take = (more: Partial<TakeSettings> = {}): TakeSettings => ({
   id: "take-1", name: "Take 1", file: "takes/rec-1.wav", offsetSecs: 0, createdUnix: 0, gainDb: 0, pan: 0,
@@ -35,5 +36,29 @@ describe("a take's settings", () => {
     const matched = take({ toneEq: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], tone: 0.4, body: 0.3 });
     expect(takeExtras(matched).map((e) => e.value)).toEqual([0, 0, 0.4, 0.3]);
     expect(takeExtras({ ...matched, tone: 0, body: 0 })).toHaveLength(4);
+  });
+});
+
+describe("hearing one instrument alone", () => {
+  const states = () => app.song?.project.tracks.map((t) => [t.solo, t.muted]);
+  beforeEach(() => {
+    const tracks = ["guitar", "bass"].map((stem) => ({ stem, file: `${stem}.flac`, gainDb: 0, pan: 0, muted: stem === "guitar", solo: false }));
+    app.song = { project: { id: "song-1", tracks } } as unknown as typeof app.song;
+  });
+  it("is heard also if it was silent, and is silent again afterwards", () => {
+    hearOnly(0, true);
+    expect(states()).toEqual([[true, false], [false, false]]);
+    hearOnly(0, false);
+    expect(states()).toEqual([[false, true], [false, false]]);
+    hearOnly(1, true);
+    hearOnly(1, false);
+    expect(states()).toEqual([[false, true], [false, false]]);
+  });
+  it("leaves a silence that was set or taken back meanwhile", () => {
+    hearOnly(0, true);
+    silence(0, true);
+    silence(0, false);
+    hearOnly(0, false);
+    expect(states()).toEqual([[false, false], [false, false]]);
   });
 });

@@ -35,7 +35,7 @@ export const phoneHelpEn: PhoneHelp = {
       "In {phone.mix.instruments}, drag the slider of an instrument to change its volume.",
       "The speaker mutes the instrument, so that you can play its part. {phone.solo.only} leaves only that one playing.",
       "{phone.pan.title}, below the instruments, moves each one more to one side. {mix.reset} puts every volume back.",
-      "The metronome is right below the instruments. Its gear opens the tempo, the sound and the count-in.",
+      "The metronome is right below the instruments. Its gear opens the sound of the click and the count-in before the song.",
       "{phone.click.fix} Tap the gear, open that line and use {phone.click.tap} along with the song, 4 times or more: the click follows you.",
     ],
   },

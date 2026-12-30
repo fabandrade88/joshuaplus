@@ -2,7 +2,7 @@
   // An open song. One part of the screen shows at a time: the instruments,
   // what helps to practise, or the recordings. The player stays below them,
   // and what is done once in a while is behind the two buttons at the top.
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { app } from "../../app.svelte";
   import { camera } from "../../camera.svelte";
   import { formatTime } from "../../format";
@@ -40,6 +40,11 @@
   let dragged = $state<number | null>(null);
   const position = $derived(dragged ?? app.transport.positionSecs);
   const share = (secs: number) => (project && project.durationSecs > 0 ? (secs / project.durationSecs) * 100 : 0);
+
+  onMount(() => {
+    songScreen.showing = true;
+    return () => (songScreen.showing = false);
+  });
 
   // Each part of the screen begins at its top.
   let page = $state<HTMLElement>();
@@ -134,6 +139,7 @@
     {/if}
   </div>
 
+  {#if app.toast}<p class="toast" role="status">{app.toast}</p>{/if}
   {#if takes.notice}
     <div class="notice" role="alert">
       <p>{takes.notice}</p>
@@ -341,6 +347,13 @@
   }
   .record {
     color: var(--danger);
+  }
+  .toast {
+    margin: 0;
+    padding: 12px 16px;
+    border-top: 1px solid var(--accent);
+    background: var(--bg-panel);
+    line-height: 1.5;
   }
   .notice {
     display: flex;

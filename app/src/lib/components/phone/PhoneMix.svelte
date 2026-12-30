@@ -3,7 +3,7 @@
   import { confirm } from "@tauri-apps/plugin-dialog";
   import { app } from "../../app.svelte";
   import { i18n } from "../../i18n/index.svelte";
-  import { panExtra } from "../../phoneMix";
+  import { hearOnly, panExtra, silence } from "../../phoneMix";
   import { STEM_COLORS, stemLabelKey } from "../../stems";
   import Icon from "../Icon.svelte";
   import PhoneAmount from "./PhoneAmount.svelte";
@@ -18,6 +18,8 @@
   /** Set beside a recording that is gone: without this nobody would find it. */
   const lowered = $derived(!project?.takes?.length && (project?.songGainDb ?? 0) !== 0);
 
+  /** How many instruments are not in the middle. */
+  const aside = $derived(project?.tracks.filter((t) => t.pan !== 0).length ?? 0);
   let placing = $state(false);
 
   async function resetMix(): Promise<void> {
@@ -38,8 +40,8 @@
           gainDb={t.gainDb}
           muted={t.muted}
           silenced={(anySolo && !t.solo) || (project.songMuted ?? false)}
-          solo={{ on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) }}
-          onchange={(patch) => void app.updateTrack(i, patch)}
+          solo={{ on: t.solo, toggle: () => hearOnly(i, !t.solo) }}
+          onchange={(patch) => (patch.muted === undefined ? void app.updateTrack(i, patch) : silence(i, patch.muted))}
         />
       {/each}
     {/if}
@@ -53,7 +55,9 @@
     />
   </ul>
   <div class="more">
-    {#if separated}<button onclick={() => (placing = true)}>{i18n.t("phone.pan.title")}</button>{/if}
+    {#if separated}
+      <button class:on={aside > 0} onclick={() => (placing = true)}>{i18n.t("phone.pan.title")}{aside > 0 ? ` · ${aside}` : ""}</button>
+    {/if}
     <button onclick={resetMix}><Icon name="reset" size={18} />{i18n.t("mix.reset")}</button>
   </div>
 
@@ -92,6 +96,10 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     font-size: var(--fs-small);
+  }
+  .more .on {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .panel {
     display: grid;

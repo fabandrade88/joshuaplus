@@ -1,7 +1,7 @@
 // The settings of a channel that the phone's mixer keeps in panels.
 import { app } from "./app.svelte";
 import { i18n } from "./i18n/index.svelte";
-import type { TakeSettings } from "./types";
+import type { TakeSettings, TrackSettings } from "./types";
 
 /** One setting with a slider. */
 export interface Extra {
@@ -43,4 +43,26 @@ export function takeExtras(take: TakeSettings): Extra[] {
     );
   }
   return extras;
+}
+
+/** Instruments that were silent before they were heard alone. */
+const silenced = new Set<string>();
+const idOf = (track: TrackSettings) => `${app.song?.project.id}/${track.file}`;
+
+/** Hears only this instrument, also if it is silenced; afterwards it is silent
+ * again. */
+export function hearOnly(index: number, solo: boolean): void {
+  const track = app.song?.project.tracks[index];
+  if (!track) return;
+  const id = idOf(track);
+  if (solo && track.muted) silenced.add(id);
+  const muted = solo ? false : silenced.delete(id) || track.muted;
+  void app.updateTrack(index, { solo, muted });
+}
+
+/** A silence that the user sets now is the one that counts. */
+export function silence(index: number, muted: boolean): void {
+  const track = app.song?.project.tracks[index];
+  if (track) silenced.delete(idOf(track));
+  void app.updateTrack(index, { muted });
 }

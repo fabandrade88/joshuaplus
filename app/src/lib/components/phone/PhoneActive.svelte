@@ -1,9 +1,11 @@
 <script lang="ts">
   // What makes the song sound or run differently right now, whichever part of
-  // the screen turned it on. A tap turns it off.
+  // the screen turned it on. A tap turns it off. What silences something comes
+  // first: it must not be behind the edge.
   import { app } from "../../app.svelte";
   import { formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
+  import { hearOnly } from "../../phoneMix";
   import { practice } from "../../practice.svelte";
   import { stemLabelKey } from "../../stems";
   import { takeVideo } from "../../takeVideo.svelte";
@@ -13,22 +15,27 @@
 
   const project = $derived(app.song?.project);
   const alone = $derived((project?.tracks ?? []).flatMap((t, i) => (t.solo ? [{ i, name: i18n.t(stemLabelKey(t.stem)) }] : [])));
+  /** Without separation the only track is the song. */
+  const whole = $derived(project && !app.isSeparated(project) ? project.tracks[0] : undefined);
+  const silent = $derived(whole ? whole.muted : (project?.songMuted ?? false));
   const exporting = $derived(app.exportProgress !== null && !takeVideo.making);
 
   const all = $derived([
-    ...(practice.on ? [{ text: practice.text, off: () => practice.reset() }] : []),
-    ...(app.loop && app.loopEnabled
-      ? [{ text: `${i18n.t("phone.loop.running")} ${formatTime(app.loop.start)} – ${formatTime(app.loop.end)}`, off: () => void app.toggleLoop() }]
+    ...(silent
+      ? [{ text: i18n.t("phone.active.songMuted"), off: () => void (whole ? app.updateTrack(0, { muted: false }) : app.updateSongBus(null, false)) }]
       : []),
     ...(alone.length > 0
       ? [
           {
             text: i18n.t("phone.active.only", { names: alone.map((t) => t.name).join(", ") }),
-            off: () => alone.forEach((t) => void app.updateTrack(t.i, { solo: false })),
+            off: () => alone.forEach((t) => hearOnly(t.i, false)),
           },
         ]
       : []),
-    ...(project?.songMuted ? [{ text: i18n.t("phone.active.songMuted"), off: () => void app.updateSongBus(null, false) }] : []),
+    ...(practice.on ? [{ text: practice.text, off: () => practice.reset() }] : []),
+    ...(app.loop && app.loopEnabled
+      ? [{ text: `${i18n.t("phone.loop.running")} ${formatTime(app.loop.start)} – ${formatTime(app.loop.end)}`, off: () => void app.toggleLoop() }]
+      : []),
   ]);
 </script>
 

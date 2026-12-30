@@ -2,7 +2,7 @@
   // The recordings of the open song: the one that plays with it beside the
   // song itself, and the list to hear and choose another.
   import { app } from "../../app.svelte";
-  import { MAX_TAKE_DB, formatDate, formatSize, formatTime } from "../../format";
+  import { MAX_TAKE_DB, formatDay, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { inputText, microphone } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
@@ -72,7 +72,7 @@
             <span class="text">
               <span class="name">{take.name}{#if take.active}<span class="badge">{i18n.t("phone.takes.active")}</span>{/if}</span>
               <span class="sub tabular">
-                {formatTime(take.lengthSecs)} · {#if take.filmBytes !== null}{i18n.t("phone.video.label")}{" · "}{/if}{formatDate(take.createdUnix, i18n.locale)}
+                {formatTime(take.lengthSecs)} · {#if take.filmBytes !== null}{i18n.t("phone.video.label")}{" · "}{/if}{formatDay(take.createdUnix, i18n.locale)}
               </span>
             </span>
           </button>
