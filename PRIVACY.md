@@ -35,6 +35,6 @@ Delete a song in the app to delete its files. On a phone, deleting the app delet
 
 ## Contact
 
-Questions about privacy: [open an issue](https://github.com/fabandrade88/joshuaplus/issues). Joshua+ is made by Fabricio O. de Andrade.
+Questions about privacy: write to [suporte@automacao247.com](mailto:suporte@automacao247.com) or [open an issue](https://github.com/fabandrade88/joshuaplus/issues). If you write to us, your message and your address are used only to answer you. Joshua+ is made by Fabricio O. de Andrade.
 
 Changes to this policy are published in this file, whose history is public.

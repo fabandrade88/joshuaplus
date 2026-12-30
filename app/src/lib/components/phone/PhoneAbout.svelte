@@ -7,9 +7,9 @@
   import Logo from "../Logo.svelte";
 
   const REPO = "https://github.com/fabandrade88/joshuaplus";
+  const MAIL = "suporte@automacao247.com";
   const LINKS: [MessageKey, string][] = [
     ["phone.privacyPolicy", `${REPO}/blob/main/PRIVACY.md`],
-    ["phone.support", `${REPO}/issues`],
     ["phone.licenses", `${REPO}/blob/main/THIRD_PARTY_LICENSES.md`],
   ];
 </script>
@@ -25,6 +25,12 @@
   <h2>{i18n.t("phone.privacy")}</h2>
   <p>{i18n.t("phone.privacyBody")}</p>
   <ul>
+    <!-- The address itself: not every phone has an app for mail. -->
+    <li>
+      <button class="link" onclick={() => openUrl(`mailto:${MAIL}`).catch(() => undefined)}>
+        <span>{i18n.t("phone.support")}<span class="mail">{MAIL}</span></span><span aria-hidden="true">↗</span>
+      </button>
+    </li>
     {#each LINKS as [label, url] (url)}
       <li><button class="link" onclick={() => openUrl(url)}>{i18n.t(label)}<span aria-hidden="true">↗</span></button></li>
     {/each}
@@ -86,5 +92,12 @@
     width: 100%;
     min-height: 52px;
     text-align: left;
+  }
+  .mail {
+    display: block;
+    color: var(--text-dim);
+    font-size: var(--fs-small);
+    user-select: text;
+    -webkit-user-select: text;
   }
 </style>

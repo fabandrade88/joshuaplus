@@ -76,7 +76,11 @@ describe("tauri security configuration", () => {
       "opener:allow-open-url",
     ]);
     const opener = caps.permissions.find((p: { identifier?: string }) => p.identifier === "opener:allow-open-url");
-    expect(opener.allow).toEqual([{ url: "https://www.lalal.ai/*" }, { url: "https://github.com/fabandrade88/joshuaplus*" }]);
+    expect(opener.allow).toEqual([
+      { url: "https://www.lalal.ai/*" },
+      { url: "https://github.com/fabandrade88/joshuaplus*" },
+      { url: "mailto:suporte@automacao247.com" }, // this address only
+    ]);
     expect(JSON.stringify(caps)).not.toMatch(/fs:|shell:|http:|process:/);
   });
 });
