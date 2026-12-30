@@ -579,6 +579,48 @@ mod tests {
         assert_eq!((takes[0].gain_db, takes[0].room, takes[0].muted), (-4.0, 0.5, false));
     }
 
+    fn capture_info() -> CaptureInfo {
+        let song_id = "song".into();
+        CaptureInfo { song_id, created_unix: 1, input_rate: 8_000, song_rate: 8_000, latency_frames: 0.0 }
+    }
+
+    #[test]
+    fn a_phone_recording_ends_once_and_keeps_what_arrived() {
+        let dir = tempfile::tempdir().unwrap();
+        let jobs = crate::jobs::JobQueue::default();
+        let state = AppState::new(dir.path().join("settings.json"), dir.path().join("models"), jobs, true);
+        state.open_phone_library(&dir.path().join("ws")).unwrap();
+        let ws = state.workspace().unwrap();
+        let capture = Capture::create(&ws, &capture_info()).unwrap();
+        let controls = Arc::new(InputControls::default());
+        let (mut tap, rx) = InputTap::new(Arc::clone(&controls), None).with_recorder(Arc::new(SharedState::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stop_t, path, markers) = (Arc::clone(&stop), capture.audio_path(), capture.marker_writer().unwrap());
+        let input = ActiveInput {
+            name: "iPhone".into(),
+            rate: 8_000,
+            controls: Arc::clone(&controls),
+            stop,
+            thread: std::thread::spawn(move || write_raw(&Mutex::new(rx), path, 8_000, &stop_t, Some(markers))),
+            capture: Some(capture.clone()),
+        };
+        let inputs = vec![input];
+        *lock(&state.recording) = Some(ActiveRecording { song_id: "song".into(), start_pos: 77, inputs });
+        controls.set_recording(true);
+        tap.process(&[0.5f32; 800], 1);
+
+        assert_eq!(active_capture(&state).as_deref(), Some(capture.id()));
+        let running = Progress { frames: 800, writer_gone: false, device_changed: false };
+        assert_eq!(progress(&state, capture.id()), Some(running));
+        assert!(progress(&state, "another").is_none() && stop_capture(&state, "another").is_none());
+        assert!(is_recording(&state), "a recording that is over does not end the next one");
+
+        let ended = stop_capture(&state, capture.id()).unwrap();
+        assert_eq!((ended.capture.id(), ended.start_pos, ended.overflowed), (capture.id(), 77, false));
+        assert_eq!(ended.capture.audio(ws.limits()).unwrap().frames(), 800, "the last block is on disk");
+        assert!(stop_capture(&state, capture.id()).is_none() && !is_recording(&state));
+    }
+
     #[test]
     fn only_a_phone_replaces_the_takes_of_other_inputs() {
         let takes = ["Yamaha AG06MK2".to_owned(), "SPD-SX PRO".to_owned()];
@@ -662,14 +704,7 @@ mod tests {
     fn a_phone_recording_is_readable_on_disk_while_it_runs() {
         let dir = tempfile::tempdir().unwrap();
         let ws = joshua_core::workspace::Workspace::open(&dir.path().join("ws"), Default::default()).unwrap();
-        let info = CaptureInfo {
-            song_id: "song".into(),
-            created_unix: 1,
-            input_rate: 8_000,
-            song_rate: 8_000,
-            latency_frames: 0.0,
-        };
-        let capture = Capture::create(&ws, &info).unwrap();
+        let capture = Capture::create(&ws, &capture_info()).unwrap();
         let controls = Arc::new(InputControls::default());
         let (mut tap, rx) = InputTap::new(Arc::clone(&controls), None).with_recorder(Arc::new(SharedState::default()));
         let stop = Arc::new(AtomicBool::new(false));

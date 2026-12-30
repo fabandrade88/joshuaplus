@@ -92,8 +92,6 @@ pub struct SongListItem {
     pub cover: Option<String>,
     /// Space the separated instruments take (phone app).
     pub stems_bytes: u64,
-    /// Recordings that go away with the song (phone app).
-    pub takes: usize,
 }
 
 fn cover_url(ws: &Workspace, id: &str, thumbnail: bool) -> Option<String> {
@@ -254,8 +252,7 @@ pub fn list_songs(state: State<'_, AppState>) -> ApiResult<Vec<SongListItem>> {
         .map(|summary| {
             let cover = if summary.has_cover { cover_url(&ws, &summary.id, true) } else { None };
             let stems_bytes = if state.phone { joshua_core::stems::stems_bytes(&ws, &summary.id) } else { 0 };
-            let takes = if state.phone { joshua_core::takes::count(&ws, &summary.id) } else { 0 };
-            SongListItem { summary, cover, stems_bytes, takes }
+            SongListItem { summary, cover, stems_bytes }
         })
         .collect())
 }

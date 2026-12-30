@@ -54,7 +54,9 @@ pub struct PhoneTakes {
 #[serde(rename_all = "camelCase")]
 pub struct SavedTake {
     pub id: String,
+    pub name: String,
     pub song_id: String,
+    /// Of the song.
     pub title: String,
     /// The microphone was overdriven: the level (dBFS) its loudest sounds
     /// were squashed at. The take is saved as it arrived.
@@ -267,12 +269,12 @@ fn save(state: &AppState, capture: Capture) -> ApiResult<Option<SavedTake>> {
     // How far the user moves takes on this phone. It stays apart from the
     // sound, so it can be changed later.
     let shift_ms = lock(&state.settings).record_offset_ms;
-    let id = edit(state, &info.song_id, |takes| takes.add(capture.id(), info.created_unix, &done.take, shift_ms))?;
+    let take = edit(state, &info.song_id, |takes| takes.add(capture.id(), info.created_unix, &done.take, shift_ms))?;
     if let Err(e) = capture.delete() {
         log::warn!("could not remove a saved recording: {e}");
     }
     let saturated_db = done.saturated.map(|s| s.ceiling_db());
-    Ok(Some(SavedTake { id, song_id: info.song_id, title: song.title, saturated_db }))
+    Ok(Some(SavedTake { id: take.id, name: take.name, song_id: info.song_id, title: song.title, saturated_db }))
 }
 
 /// The recording ended during the count-in.
@@ -368,6 +370,7 @@ impl Watch {
 #[serde(rename_all = "camelCase")]
 pub struct LeftRecording {
     pub id: String,
+    pub song_id: Option<String>,
     /// `None` if the song is gone.
     pub title: Option<String>,
     pub created_unix: u64,
@@ -423,9 +426,10 @@ fn left_recordings(state: &AppState) -> ApiResult<LeftRecordings> {
         LeftRecording {
             id: c.id().to_owned(),
             title: info.as_ref().and_then(|i| Some(ws.load_project(&i.song_id).ok()?.title)),
-            created_unix: info.map_or(0, |i| i.created_unix),
+            created_unix: info.as_ref().map_or(0, |i| i.created_unix),
             length_secs: c.length_secs(),
             bytes: c.bytes(),
+            song_id: info.map(|i| i.song_id),
         }
     });
     Ok(LeftRecordings { unsaved: unsaved.collect(), recovered: std::mem::take(&mut *lock(&state.takes.recovered)) })
@@ -518,12 +522,21 @@ fn change_open_song(
     changed.map(|()| view)
 }
 
-/// Every take of the open song, the newest first.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeList {
+    /// Every take of the open song, the newest first.
+    pub takes: Vec<TakeEntry>,
+    /// How far new takes are moved, in milliseconds (`set_record_offset`).
+    pub new_shift_ms: f32,
+}
+
 #[tauri::command]
-pub async fn list_takes(app: AppHandle) -> ApiResult<Vec<TakeEntry>> {
+pub async fn list_takes(app: AppHandle) -> ApiResult<TakeList> {
     blocking(app, |_, state| {
         let _busy = lock(&state.takes.busy);
-        Ok(TakeHistory::open(&state.workspace()?, &Place::of(state)?.song_id)?.entries())
+        let takes = TakeHistory::open(&state.workspace()?, &Place::of(state)?.song_id)?.entries();
+        Ok(TakeList { takes, new_shift_ms: lock(&state.settings).record_offset_ms })
     })
     .await
 }
@@ -549,9 +562,9 @@ pub async fn remove_take(app: AppHandle, id: String) -> ApiResult<SongView> {
     blocking(app, move |app, state| change_open_song(app, state, |takes| takes.delete(&id))).await
 }
 
-/// Renames a take and returns the list. The song plays on.
+/// Renames a take. The song plays on.
 #[tauri::command]
-pub async fn rename_take(app: AppHandle, id: String, name: String) -> ApiResult<Vec<TakeEntry>> {
+pub async fn rename_take(app: AppHandle, id: String, name: String) -> ApiResult<()> {
     blocking(app, move |_, state| {
         let _busy = lock(&state.takes.busy);
         rename(state, &id, &name)
@@ -559,7 +572,7 @@ pub async fn rename_take(app: AppHandle, id: String, name: String) -> ApiResult<
     .await
 }
 
-fn rename(state: &AppState, id: &str, name: &str) -> ApiResult<Vec<TakeEntry>> {
+fn rename(state: &AppState, id: &str, name: &str) -> ApiResult<()> {
     let ws = state.workspace()?;
     let _loading = lock(&state.load_lock);
     flush_dirty(state);
@@ -574,7 +587,7 @@ fn rename(state: &AppState, id: &str, name: &str) -> ApiResult<Vec<TakeEntry>> {
             take.name.clone_from(&entry.settings.name);
         }
     }
-    Ok(entries)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -744,7 +757,7 @@ mod tests {
             session_rate: RATE,
         });
         let id = list[0].settings.id.clone();
-        assert_eq!(rename(&state, &id, "Solo").unwrap()[0].settings.name, "Solo");
+        rename(&state, &id, "Solo").unwrap();
         lock(&state.current).as_mut().unwrap().dirty = true;
         flush_dirty(&state);
         assert_eq!(takes(&ws, &song)[0].settings.name, "Solo");
@@ -757,7 +770,7 @@ mod tests {
         let audio = StereoBuffer::new(RATE, vec![0.5; 2_000], vec![0.5; 2_000]).unwrap();
         for (recording, start) in [("aa", 10_000), ("bb", 0)] {
             let take = AlignedTake { start, audio: audio.clone() };
-            let id = edit(&state, &song, |takes| takes.add(recording, 1, &take, 0.0)).unwrap();
+            let id = edit(&state, &song, |takes| takes.add(recording, 1, &take, 0.0)).unwrap().id;
             for (ms, moved) in [(0.0, 0i64), (20.0, -441), (-20.0, 441), (500.0, -11_025)] {
                 edit(&state, &song, |takes| takes.set_shift(&id, ms)).unwrap();
                 let (session, _) = build_session(&ws, &ws.load_project(&song).unwrap(), RATE).unwrap();

@@ -163,12 +163,6 @@ pub fn heard_from_secs(song_dir: &Path, take: &TakeSettings, limits: &Limits) ->
     take.offset_secs - f64::from(shift_ms.unwrap_or(0.0)) / 1_000.0
 }
 
-/// How many takes a song has.
-#[must_use]
-pub fn count(ws: &Workspace, song_id: &str) -> usize {
-    TakeHistory::open(ws, song_id).map_or(0, |h| h.takes.len())
-}
-
 impl<'a> TakeHistory<'a> {
     /// # Errors
     /// Unknown song or I/O errors. A damaged history is not an error.
@@ -290,18 +284,24 @@ impl<'a> TakeHistory<'a> {
     /// Saves a recording as the take that is heard; the others are kept.
     /// `recording` is the id of the [`crate::capture::Capture`] it comes
     /// from: saving the same one again after a crash adds nothing. Returns
-    /// the id of the take.
+    /// the take.
     ///
     /// # Errors
     /// I/O errors; the takes are then as they were.
-    pub fn add(&mut self, recording: &str, created_unix: u64, take: &AlignedTake, shift_ms: f32) -> Result<String> {
+    pub fn add(
+        &mut self,
+        recording: &str,
+        created_unix: u64,
+        take: &AlignedTake,
+        shift_ms: f32,
+    ) -> Result<TakeSettings> {
         let saved = self
             .takes
             .iter()
             .position(|t| parse_recorded(&t.settings.file).is_some_and(|name| name.recording == recording));
         if let Some(i) = saved {
             self.play_only(Some(i))?;
-            return Ok(self.takes[i].settings.id.clone());
+            return Ok(self.takes[i].settings.clone());
         }
         let start = u64::try_from(take.start).unwrap_or(0);
         let file = recorded_name(created_unix, start, recording);
@@ -312,10 +312,9 @@ impl<'a> TakeHistory<'a> {
         std::fs::File::open(&path)?.sync_all()?;
         let offset_secs = start as f64 / f64::from(take.audio.sample_rate());
         let settings = self.new_settings(file, offset_secs, created_unix);
-        let id = settings.id.clone();
-        self.takes.push(Take { settings, shift_ms: clamp_shift(shift_ms), active: false });
+        self.takes.push(Take { settings: settings.clone(), shift_ms: clamp_shift(shift_ms), active: false });
         self.play_only(Some(self.takes.len() - 1))?;
-        Ok(id)
+        Ok(settings)
     }
 
     /// Makes one take the only one that is heard.
@@ -466,11 +465,15 @@ mod tests {
     fn record(ws: &Workspace, song: &str, n: u32) -> String {
         let take = AlignedTake { start: 2 * i64::from(RATE), audio: sound(n as f32 / 100.0, (RATE * n) as usize) };
         let recording = format!("{n:016x}");
-        TakeHistory::open(ws, song).unwrap().add(&recording, u64::from(n) * 60, &take, 0.0).unwrap()
+        TakeHistory::open(ws, song).unwrap().add(&recording, u64::from(n) * 60, &take, 0.0).unwrap().id
     }
 
     fn list(ws: &Workspace, song: &str) -> Vec<TakeEntry> {
         TakeHistory::open(ws, song).unwrap().entries()
+    }
+
+    fn count(ws: &Workspace, song: &str) -> usize {
+        list(ws, song).len()
     }
 
     fn ids(ws: &Workspace, song: &str) -> Vec<String> {
@@ -489,7 +492,6 @@ mod tests {
     fn a_new_take_is_heard_and_the_earlier_ones_are_kept() {
         let (_dir, ws, song) = library();
         assert!(list(&ws, &song).is_empty());
-        assert_eq!(count(&ws, "no-such-song"), 0);
         for n in 1..=3 {
             record(&ws, &song, n);
             assert_eq!(heard(&ws, &song), [format!("take-{n}")], "one take is heard at a time");
@@ -608,7 +610,7 @@ mod tests {
         let file = recorded_name(500, 4_000, "00000000000000ff");
         write_stereo_wav(&ws.song_dir(&song).unwrap().join(&file), &take.audio).unwrap();
         for _ in 0..2 {
-            let id = TakeHistory::open(&ws, &song).unwrap().add("00000000000000ff", 500, &take, 0.0).unwrap();
+            let id = TakeHistory::open(&ws, &song).unwrap().add("00000000000000ff", 500, &take, 0.0).unwrap().id;
             assert_eq!(id, "take-3");
             assert_eq!((count(&ws, &song), heard(&ws, &song)), (3, vec![id]));
         }
