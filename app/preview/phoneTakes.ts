@@ -53,7 +53,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     clearInterval(levels);
     levels = setInterval(() => void emit("channel-levels", Array.from({ length: input.channels }, (_, i) => (i === 1 ? 0.3 + Math.random() * 0.2 : 0.004))), 50);
     const { channels, firstChannel, stereo } = input;
-    return { inputs: connected.map(({ id, name }) => ({ id, name, active: id === input.id })), channels, firstChannel, stereo, lowQuality: mic === "phone", refused: mic === "refused" ? "Scarlett 2i2 USB" : null, canPick: true };
+    return { inputs: connected.map(({ id, name }) => ({ id, name, active: id === input.id })), channels, firstChannel, stereo, lowQuality: mic === "phone", refused: mic === "refused" ? "Scarlett 2i2 USB" : null };
   }
 
   const view = () => {

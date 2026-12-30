@@ -177,8 +177,6 @@ export interface Listening {
   lowQuality: boolean;
   /** The input the user wanted, if the system stayed with the active one. */
   refused: string | null;
-  /** The system has a list of its own to choose the input from. */
-  canPick: boolean;
 }
 
 /** An input that was recorded from. */

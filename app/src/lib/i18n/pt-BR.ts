@@ -575,8 +575,6 @@ export const ptBR: Messages = {
   "phone.input.done": "Pronto",
   "phone.input.closed": "O microfone foi fechado porque o Joshua+ saiu da tela.",
   "phone.input.refused": "O aparelho não mudou para “{name}”. Desconecte o outro microfone USB e tente de novo.",
-  "phone.input.refusedPick": "O aparelho não mudou para “{name}”. Escolha a entrada na lista do próprio aparelho, ou desconecte o outro microfone USB.",
-  "phone.input.pick": "Escolher na lista do aparelho",
   "phone.camera.open": "Gravar com vídeo",
   "phone.camera.close": "Fechar a câmera",
   "phone.camera.flip": "Trocar de câmera",

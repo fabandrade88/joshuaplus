@@ -10,6 +10,8 @@ enum Event {
   case visible(Bool)
   /// Filming ended without anybody asking.
   case cameraStopped
+  /// A line for the log.
+  case note(String)
 
   var message: JsonObject {
     switch self {
@@ -21,6 +23,7 @@ enum Event {
     case .seek(let seconds): return ["command": "seek", "seconds": seconds]
     case .visible(let visible): return ["visible": visible]
     case .cameraStopped: return ["camera": "stopped"]
+    case .note(let text): return ["note": text]
     }
   }
 }

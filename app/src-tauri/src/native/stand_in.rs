@@ -66,10 +66,6 @@ pub fn set_recording_session(_app: &AppHandle, _recording: bool, input: Option<&
     Ok(InputChange::default())
 }
 
-pub fn pick_input(_app: &AppHandle) -> ApiResult<()> {
-    Err(unavailable())
-}
-
 // A computer films in the desktop app.
 
 pub fn open_camera(_app: &AppHandle, _front: bool) -> ApiResult<CameraView> {

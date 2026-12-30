@@ -124,12 +124,6 @@ class Microphone {
     if (this.listening?.inputs.some((i) => i.id === id && !i.active)) await this.change(() => api.chooseInput(id));
   }
 
-  /** The system shows its own list; the microphone changes if the user does. */
-  async pickInput(): Promise<void> {
-    const now = await app.guard(() => api.pickInput());
-    if (now && this.opened) this.listening = now;
-  }
-
   async chooseChannels({ first, stereo }: ChannelChoice): Promise<void> {
     const now = await app.guard(() => api.chooseChannels(first, stereo));
     if (now && this.opened) this.listening = now;

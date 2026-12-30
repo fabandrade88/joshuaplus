@@ -86,7 +86,7 @@ enum Garbage {
 /// How long the system may take to open or close a device. A phone whose USB
 /// devices change may never finish, and everything that waits for it would
 /// freeze too. A computer is given all the time it wants.
-const PATIENCE: Duration = Duration::from_secs(if cfg!(target_os = "ios") { 8 } else { 120 });
+const PATIENCE: Duration = Duration::from_secs(if cfg!(target_os = "ios") { 5 } else { 120 });
 
 /// Waits for a thread that closes its device. If the system does not let it,
 /// the thread is left behind.

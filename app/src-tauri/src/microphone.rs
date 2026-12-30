@@ -24,8 +24,6 @@ use crate::takes::{blocking, refuse_while_recording};
 /// Time the system gets to change the sound route before devices are opened
 /// again: it reports the change to streams that are already running.
 const SETTLE: Duration = Duration::from_millis(300);
-/// The system changes to an input that was picked from its list within this.
-const PICKED_WITHIN: Duration = Duration::from_millis(1_500);
 /// How long the microphone and the output may take to start (Bluetooth is
 /// slow).
 const FIRST_SOUND: Duration = Duration::from_secs(10);
@@ -36,7 +34,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 const LOW_QUALITY_BELOW: u32 = 32_000;
 
 /// What the open microphone hears.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Listening {
     /// Everything that is connected; the active one is open.
@@ -50,8 +48,6 @@ pub struct Listening {
     pub low_quality: bool,
     /// The input the user wanted, if the system stayed with the active one.
     pub refused: Option<String>,
-    /// The system has a list of its own to choose from ([`pick_input`]).
-    pub can_pick: bool,
 }
 
 /// The open song and where its playhead is.
@@ -114,8 +110,8 @@ fn start(app: &AppHandle, state: &AppState, place: &Place) -> ApiResult<Listenin
         shared.pause();
     }
     let chosen = lock(&state.settings).phone_input.clone();
+    log::info!("opening the microphone; chosen: {}", chosen.is_some());
     let change = native::set_recording_session(app, true, chosen.as_deref())?;
-    log::info!("input: {}", change.steps.join("; "));
     std::thread::sleep(SETTLE);
     state.start_engine();
     place.reopen(app, state)?;
@@ -132,8 +128,8 @@ fn start(app: &AppHandle, state: &AppState, place: &Place) -> ApiResult<Listenin
     let known = active.and_then(|a| lock(&state.settings).phone_inputs.iter().find(|i| i.id == a.id).cloned());
     let (first_channel, stereo) = fitting(known.as_ref(), channels);
     let low_quality = sample_rate < LOW_QUALITY_BELOW;
-    let (refused, can_pick) = (change.refused, change.can_pick);
-    let listening = Listening { inputs, channels, first_channel, stereo, low_quality, refused, can_pick };
+    let refused = change.refused;
+    let listening = Listening { inputs, channels, first_channel, stereo, low_quality, refused };
     record_from(state, &listening);
     Ok(listening)
 }
@@ -240,13 +236,21 @@ fn end_check(app: &AppHandle, state: &AppState) -> ApiResult<()> {
     place?.reopen(app, state).map(|_| ())
 }
 
+/// What the open sound check hears.
+fn checked(state: &AppState) -> ApiResult<Listening> {
+    // Asked first: it looks at the microphone too, and would wait for ever
+    // for one that is locked here.
+    let open = is_sound_check(state);
+    let listening = lock(&state.takes.microphone).clone();
+    listening.filter(|_| open).ok_or_else(|| ApiError::invalid("the microphone is not open"))
+}
+
 /// Records from another input, now and whenever it is connected.
 #[tauri::command]
 pub async fn choose_input(app: AppHandle, id: String) -> ApiResult<Listening> {
     blocking(app, move |app, state| {
         let _busy = lock(&state.takes.busy);
-        let open = lock(&state.takes.microphone).clone().filter(|_| is_sound_check(state));
-        let open = open.ok_or_else(|| ApiError::invalid("the microphone is not open"))?;
+        let open = checked(state)?;
         if !open.inputs.iter().any(|i| i.id == id) {
             return Err(ApiError::invalid("unknown input"));
         }
@@ -254,47 +258,6 @@ pub async fn choose_input(app: AppHandle, id: String) -> ApiResult<Listening> {
         listen_again(app, state)
     })
     .await
-}
-
-/// Lets the user choose the input from the system's own list, which it obeys
-/// where it may ignore the app's.
-#[tauri::command]
-pub async fn pick_input(app: AppHandle) -> ApiResult<Listening> {
-    blocking(app, |app, state| {
-        let before = lock(&state.takes.microphone).clone().filter(|_| is_sound_check(state));
-        let before = before.ok_or_else(|| ApiError::invalid("the microphone is not open"))?;
-        state.takes.picking.store(true, Ordering::Relaxed);
-        let picked = native::pick_input(app).and_then(|()| {
-            let _busy = lock(&state.takes.busy);
-            take_picked(app, state, before)
-        });
-        state.takes.picking.store(false, Ordering::Relaxed);
-        picked
-    })
-    .await
-}
-
-/// Opens what the user picked from the system's list, if it is another input
-/// than `before`.
-fn take_picked(app: &AppHandle, state: &AppState, before: Listening) -> ApiResult<Listening> {
-    if !is_sound_check(state) {
-        return Err(ApiError::invalid("the microphone was closed meanwhile"));
-    }
-    let was = before.inputs.iter().find(|i| i.active).map(|i| i.id.as_str());
-    let closed = Instant::now();
-    // The system changes a moment after its list is gone.
-    let now = loop {
-        let now = native::audio_inputs(app)?.into_iter().find(|i| i.active).map(|i| i.id);
-        if now.is_some() && now.as_deref() != was {
-            break now;
-        }
-        if closed.elapsed() > PICKED_WITHIN {
-            return Ok(before); // nothing else was chosen
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    lock(&state.settings).phone_input = now;
-    listen_again(app, state)
 }
 
 /// Chooses the channels of the open input that are recorded.
@@ -317,6 +280,7 @@ pub async fn choose_channels(app: AppHandle, first_channel: u16, stereo: bool) -
 
 /// Opens what is connected now, or what the user chose.
 fn listen_again(app: &AppHandle, state: &AppState) -> ApiResult<Listening> {
+    log::info!("opening the microphone again");
     let place = Place::of(state)?;
     *lock(&state.takes.microphone) = None;
     devices::close_inputs(state);
@@ -341,11 +305,10 @@ fn watch_over(app: AppHandle) {
             if recorder::is_recording(&state) {
                 continue; // it watches over itself
             }
-            let changed = !state.takes.picking.load(Ordering::Relaxed)
-                && lock(&state.devices.inputs)
-                    .iter()
-                    .filter_map(|i| i.stream.as_ref())
-                    .any(|s| s.controls.take_device_changed());
+            let changed = lock(&state.devices.inputs)
+                .iter()
+                .filter_map(|i| i.stream.as_ref())
+                .any(|s| s.controls.take_device_changed());
             let now = if native::in_background() {
                 end_check(&app, &state).map(|()| None)
             } else if changed && opened.elapsed() > STARTING {
@@ -369,6 +332,21 @@ fn watch_over(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_input_can_be_chosen_while_the_microphone_is_open() {
+        let (done, answer) = std::sync::mpsc::channel();
+        // In a thread of its own: this once waited for itself, for ever.
+        std::thread::spawn(move || {
+            let dir = tempfile::tempdir().unwrap();
+            let files = (dir.path().join("settings.json"), dir.path().join("models"));
+            let state = AppState::new(files.0, files.1, crate::jobs::JobQueue::default(), true);
+            assert!(checked(&state).is_err(), "the microphone is closed");
+            *lock(&state.takes.microphone) = Some(Listening { channels: 2, ..Listening::default() });
+            done.send(checked(&state).unwrap().channels).unwrap();
+        });
+        assert_eq!(answer.recv_timeout(Duration::from_secs(10)), Ok(2));
+    }
 
     #[test]
     fn the_channels_of_an_input_are_the_ones_chosen_if_it_still_has_them() {

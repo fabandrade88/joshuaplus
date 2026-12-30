@@ -575,8 +575,6 @@ export const de: Messages = {
   "phone.input.done": "Fertig",
   "phone.input.closed": "Das Mikrofon wurde geschlossen, weil Joshua+ nicht auf dem Bildschirm war.",
   "phone.input.refused": "Das Gerät hat nicht zu „{name}“ gewechselt. Trenne das andere USB-Mikrofon und versuche es erneut.",
-  "phone.input.refusedPick": "Das Gerät hat nicht zu „{name}“ gewechselt. Wähle den Eingang in der Liste des Geräts oder trenne das andere USB-Mikrofon.",
-  "phone.input.pick": "In der Liste des Geräts wählen",
   "phone.camera.open": "Mit Video aufnehmen",
   "phone.camera.close": "Kamera schließen",
   "phone.camera.flip": "Kamera wechseln",

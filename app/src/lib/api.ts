@@ -122,7 +122,6 @@ export const api = {
   openMicrophone: () => invoke<Listening>("open_microphone"),
   closeMicrophone: () => invoke<void>("close_microphone"),
   chooseInput: (id: string) => invoke<Listening>("choose_input", { id }),
-  pickInput: () => invoke<Listening>("pick_input"),
   chooseChannels: (firstChannel: number, stereo: boolean) => invoke<Listening>("choose_channels", { firstChannel, stereo }),
   openCamera: (front: boolean) => invoke<CameraView>("open_camera", { front }),
   closeCamera: () => invoke<void>("close_camera"),

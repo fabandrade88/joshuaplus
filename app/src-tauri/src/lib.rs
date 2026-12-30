@@ -131,7 +131,6 @@ pub fn run() {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::choose_input,
-            microphone::pick_input,
             microphone::choose_channels,
             phone_player::current_song,
             commands::cancel_job,

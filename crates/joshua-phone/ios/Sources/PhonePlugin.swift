@@ -35,6 +35,7 @@ final class PhonePlugin: Plugin {
       sound.start(isPlaying: { [player] in player.isPlaying }, send)
       player.start(send)
       camera.onStopped = { send(.cameraStopped) }
+      sound.note = { send(.note($0)) }
       Visibility.start(send) { [sound, soundQueue] in soundQueue.async { try? sound.settle() } }
       invoke.resolve()
     }
@@ -74,25 +75,6 @@ final class PhonePlugin: Plugin {
     let args = try invoke.parseArgs(RecordingArgs.self)
     soundQueue.async { [sound] in
       invoke.finish(Result { try sound.setRecording(args.on, from: args.input) })
-    }
-  }
-
-  /// Kept while its list is open.
-  private var picker: AnyObject?
-
-  /// Lets the user choose the input from the list of iOS, and answers when it
-  /// is closed.
-  @objc func pickInput(_ invoke: Invoke) {
-    DispatchQueue.main.async { [self] in
-      guard #available(iOS 26, *), picker == nil, let view = webview else {
-        return invoke.finish(Result<Nothing, Error>.failure(PhoneError(code: "unavailable", text: "no list of inputs")))
-      }
-      let list = InputPicker()
-      picker = list
-      list.present(over: view) { [weak self] in
-        self?.picker = nil
-        invoke.resolve()
-      }
     }
   }
 

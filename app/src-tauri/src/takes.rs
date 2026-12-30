@@ -46,9 +46,6 @@ pub struct PhoneTakes {
     pub microphone: Mutex<Option<Listening>>,
     /// Somebody watches over the sound check.
     pub watched: AtomicBool,
-    /// The system's own list of inputs is open: what changes now is the user's
-    /// choice, which is taken over once the list is closed.
-    pub picking: AtomicBool,
     /// Takes saved at the start, until the interface has shown them.
     recovered: Mutex<Vec<SavedTake>>,
     /// How often the song had waited for the disk when the recording began.

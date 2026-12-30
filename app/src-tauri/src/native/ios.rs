@@ -39,7 +39,7 @@ fn call<T: DeserializeOwned>(app: &AppHandle, command: &str, arguments: serde_js
 
 /// The system's sound may take this long to answer. Longer than that it does
 /// not come back at all, and waiting on would freeze the app.
-const SOUND_WITHIN: Duration = Duration::from_secs(12);
+const SOUND_WITHIN: Duration = Duration::from_secs(8);
 /// The same once it has failed to answer.
 const STUCK_WITHIN: Duration = Duration::from_millis(500);
 static STUCK: AtomicBool = AtomicBool::new(false);
@@ -93,6 +93,7 @@ pub fn on_remote_command(app: &AppHandle, handler: impl Fn(RemoteCommand) + Send
     let events = Channel::<serde_json::Value>::new(move |body| {
         match body.deserialize::<Event>() {
             Ok(Event::Remote(command)) => handler(command),
+            Ok(Event::Note { note }) => log::info!("sound: {note}"),
             Ok(Event::Visibility { visible }) => IN_BACKGROUND.store(!visible, Ordering::Relaxed),
             Ok(Event::Camera { camera: CameraEvent::Stopped }) => CAMERA_STOPPED.store(true, Ordering::Relaxed),
             Err(e) => log::warn!("unknown event from Swift: {e}"),
@@ -130,10 +131,6 @@ pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
 
 pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<InputChange> {
     call_sound(app, "setRecordingSession", json!({ "on": recording, "input": input }))
-}
-
-pub fn pick_input(app: &AppHandle) -> ApiResult<()> {
-    call(app, "pickInput", json!({}))
 }
 
 pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {

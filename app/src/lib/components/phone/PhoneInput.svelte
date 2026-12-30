@@ -40,10 +40,7 @@
       {/each}
     </ul>
     {#if listening.refused}
-      <p role="alert">{i18n.t(listening.canPick ? "phone.input.refusedPick" : "phone.input.refused", { name: listening.refused })}</p>
-    {/if}
-    {#if listening.canPick && (listening.refused || listening.inputs.length > 2)}
-      <button class="pick" onclick={() => microphone.pickInput()}>{i18n.t("phone.input.pick")}</button>
+      <p role="alert">{i18n.t("phone.input.refused", { name: listening.refused })}</p>
     {/if}
     <p class="hint">{i18n.t("phone.input.connect")}</p>
 
@@ -156,15 +153,6 @@
     display: block;
     height: 100%;
     background: var(--ok);
-  }
-  .pick {
-    width: 100%;
-    min-height: 48px;
-    margin-top: 12px;
-    border: 1px solid var(--accent);
-    border-radius: var(--radius);
-    color: var(--accent);
-    font-weight: 600;
   }
   footer {
     padding: 12px 16px calc(12px + env(safe-area-inset-bottom));

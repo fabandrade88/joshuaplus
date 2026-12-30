@@ -71,7 +71,7 @@ pub enum RemoteCommand {
 }
 
 /// What Swift sends without being asked.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 enum Event {
     Remote(RemoteCommand),
@@ -81,6 +81,10 @@ enum Event {
     },
     Camera {
         camera: CameraEvent,
+    },
+    /// A line for the log.
+    Note {
+        note: String,
     },
 }
 
@@ -243,16 +247,6 @@ pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&st
 pub struct InputChange {
     /// The input that was asked for, if the system stayed with another one.
     pub refused: Option<String>,
-    /// The system has a list of its own to choose from ([`pick_input`]).
-    pub can_pick: bool,
-    /// What was tried, for the log.
-    pub steps: Vec<String>,
-}
-
-/// Lets the user choose the input from the system's own list, and returns
-/// once it is closed.
-pub fn pick_input(app: &AppHandle) -> ApiResult<()> {
-    system::pick_input(app)
 }
 
 // ── Filming ─────────────────────────────────────────────────────────────────
@@ -319,20 +313,20 @@ pub struct SoundDelay {
     pub block: f64,
     pub from: String,
     pub to: String,
-    /// The song is heard through a USB interface.
-    pub usb: bool,
+    /// The song is heard through what is connected to the phone's socket.
+    pub wired: bool,
 }
 
 impl SoundDelay {
     /// What a recording lies behind the song that left the phone while it
     /// came in, in seconds.
     ///
-    /// What iOS says of a USB output already holds half a block that is in
+    /// What iOS says of an interface already holds half a block that is in
     /// the times of the blocks as well. Measured on an iPhone with a Yamaha
     /// AG06MK2 (blocks of 23 ms), by the trace the song leaves in a quiet
     /// take: without this it came 11 ms early.
     pub fn total(&self) -> f64 {
-        let twice = if self.usb { self.block / 2.0 } else { 0.0 };
+        let twice = if self.wired { self.block / 2.0 } else { 0.0 };
         (self.input + self.output - twice).max(0.0)
     }
 }
@@ -441,14 +435,14 @@ mod tests {
     }
 
     #[test]
-    fn a_usb_output_does_not_count_half_a_block_twice() {
-        let delay = |usb| SoundDelay {
+    fn an_interface_does_not_count_half_a_block_twice() {
+        let delay = |wired| SoundDelay {
             input: 0.0015,
             output: 0.0184,
             block: 0.023,
             from: String::new(),
             to: String::new(),
-            usb,
+            wired,
         };
         assert!((delay(false).total() - 0.0199).abs() < 1e-9);
         assert!((delay(true).total() - 0.0084).abs() < 1e-9);

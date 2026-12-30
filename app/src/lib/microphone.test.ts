@@ -24,7 +24,7 @@ const { channelChoices, inputText, microphone } = await import("./microphone.sve
 
 const heard = (active: string, channels: number): Listening => ({
   inputs: ["phone", "usb"].map((id) => ({ id, name: id, active: id === active })),
-  channels, firstChannel: 0, stereo: channels > 1, lowQuality: false, refused: null, canPick: false,
+  channels, firstChannel: 0, stereo: channels > 1, lowQuality: false, refused: null,
 });
 
 beforeEach(async () => {
@@ -63,13 +63,6 @@ describe("the sound check", () => {
     expect([microphone.level({ first: 1, stereo: false }), microphone.level({ first: 0, stereo: true })]).toEqual([0.8, 0.8]);
     await microphone.close();
     expect([app.songHeld, microphone.listening]).toEqual([false, null]);
-  });
-
-  it("takes what the user picks from the system's own list", async () => {
-    backend.api.pickInput = vi.fn(async () => heard("usb", 2));
-    await microphone.open();
-    await microphone.pickInput();
-    expect(microphone.listening?.channels).toBe(2);
   });
 
   it("says when the phone's sound does not answer", async () => {

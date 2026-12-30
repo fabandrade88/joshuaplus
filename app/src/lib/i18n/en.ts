@@ -573,8 +573,6 @@ export const en = {
   "phone.input.done": "Done",
   "phone.input.closed": "The microphone was closed because Joshua+ was not on the screen.",
   "phone.input.refused": "The device did not change to “{name}”. Disconnect the other USB microphone and try again.",
-  "phone.input.refusedPick": "The device did not change to “{name}”. Choose the input from the device’s own list, or disconnect the other USB microphone.",
-  "phone.input.pick": "Choose from the device’s list",
   "phone.camera.open": "Film yourself",
   "phone.camera.close": "Close the camera",
   "phone.camera.flip": "Switch camera",
