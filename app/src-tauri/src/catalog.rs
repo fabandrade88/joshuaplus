@@ -109,8 +109,16 @@ impl FolderImports {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Scan {
     folder: String,
+    name: String,
     #[serde(flatten)]
     changes: Changes,
+}
+
+impl Scan {
+    fn of(catalog: &Catalog, folder: String, changes: Changes) -> Self {
+        let name = catalog.folder(&folder).map(|f| f.name.clone()).unwrap_or_default();
+        Self { folder, name, changes }
+    }
 }
 
 fn catalog_error(e: CoreError) -> ApiError {
@@ -147,11 +155,11 @@ fn add_folder(
     let scan = imports.change(ws, |catalog| match reopen {
         Some(id) => {
             let changes = catalog.reopen_folder(ws, id, &picked.name, bookmark, files)?;
-            Ok(Scan { folder: id.to_owned(), changes })
+            Ok(Scan::of(catalog, id.to_owned(), changes))
         }
         None => {
             let (folder, changes) = catalog.add_folder(ws, &picked.name, bookmark, files)?;
-            Ok(Scan { folder, changes })
+            Ok(Scan::of(catalog, folder, changes))
         }
     })?;
     Ok(Some(scan))
@@ -164,8 +172,10 @@ fn rescan(ws: &Workspace, imports: &FolderImports, access: &impl FolderAccess, i
         catalog.folder(id).ok_or_else(|| catalog_error(CoreError::NotFound))?.bookmark.clone()
     };
     let files = list_files(access, &bookmark)?;
-    let changes = imports.change(ws, |catalog| catalog.rescan(ws, id, files))?;
-    Ok(Scan { folder: id.to_owned(), changes })
+    imports.change(ws, |catalog| {
+        let changes = catalog.rescan(ws, id, files)?;
+        Ok(Scan::of(catalog, id.to_owned(), changes))
+    })
 }
 
 /// Makes a song of a folder a song of the library and returns its id. One
@@ -495,7 +505,7 @@ mod tests {
         let scan = rescan(&s.ws, &s.imports, &s.phone, &folder).unwrap();
         assert_eq!(scan.changes, Changes { added: 1, changed: 0, removed: 0 });
         let again = add_folder(&s.ws, &s.imports, &s.phone, Some(&folder)).unwrap().unwrap();
-        assert_eq!(again, Scan { folder: folder.clone(), changes: Changes::default() });
+        assert_eq!(again, Scan { folder: folder.clone(), name: "Band".into(), changes: Changes::default() });
 
         s.phone.gives_up = true;
         assert_eq!(add_folder(&s.ws, &s.imports, &s.phone, None).unwrap(), None);
@@ -519,7 +529,8 @@ mod tests {
 
     #[test]
     fn the_interface_gets_flat_numbers() {
-        let scan = Scan { folder: "f".into(), changes: Changes { added: 1, changed: 2, removed: 3 } };
-        assert_eq!(serde_json::to_string(&scan).unwrap(), r#"{"folder":"f","added":1,"changed":2,"removed":3}"#);
+        let changes = Changes { added: 1, changed: 2, removed: 3 };
+        let json = serde_json::to_string(&Scan { folder: "f".into(), name: "Band".into(), changes }).unwrap();
+        assert_eq!(json, r#"{"folder":"f","name":"Band","added":1,"changed":2,"removed":3}"#);
     }
 }
