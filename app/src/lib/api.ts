@@ -90,6 +90,8 @@ export const api = {
   loadSong: (id: string) => invoke<SongView>("load_song", { id }),
   /** Phone app: the songs around the open one, for a phone that is locked. */
   setPlayQueue: (songs: string[], autoAdvance: boolean) => invoke<void>("set_play_queue", { songs, autoAdvance }),
+  /** Phone app: the open song at another speed (1 is its own) and `key` semitones higher. */
+  setPractice: (speed: number, key: number) => invoke<void>("set_practice", { speed, key }),
   /** Phone app: the song the backend has open. */
   currentSong: () => invoke<SongView | null>("current_song"),
   play: () => invoke<void>("play"),

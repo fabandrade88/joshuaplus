@@ -100,11 +100,17 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     void emit("take-finished", { ending: ending === "interrupted" ? ending : "stopped", take, error: null, overflowed: false, waited: ending === "waited", filmLost: false, song: view() });
   }
 
+  /** Speed and key while practising. */
+  let practice = { speed: 1, key: 0 };
+
   view();
   return {
     /** Answers a command, or returns `undefined` if it is not one of these. */
-    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean; film: boolean; front: boolean; edit: VideoEdit; at: number }): unknown {
+    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean; film: boolean; front: boolean; edit: VideoEdit; at: number; speed: number; key: number }): unknown {
       switch (cmd) {
+        case "set_practice":
+          practice = { speed: args.speed, key: args.key };
+          return null;
         case "open_microphone":
           return listen();
         case "close_microphone":
@@ -152,6 +158,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
           const microphone = listen();
           clearInterval(levels);
           recordingSince = performance.now();
+          practice = { speed: 1, key: 0 };
           filming = args.film;
           return { fromSecs: 0, microphone };
         }
@@ -192,7 +199,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     },
     /** What differs from a song that plays, while recording. */
     transport(): Partial<TransportTick> {
-      if (recordingSince === null) return params.get("paused") === "1" ? { playing: false, positionSecs: 0 } : {};
+      if (recordingSince === null) return { ...practice, ...(params.get("paused") === "1" ? { playing: false, positionSecs: 0 } : {}) };
       const countingIn = params.get("count") === "1";
       return { recording: true, countingIn, positionSecs: countingIn ? 0 : (performance.now() - recordingSince) / 1000 + 71 };
     },

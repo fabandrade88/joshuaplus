@@ -22,6 +22,7 @@ mod native;
 mod phone;
 mod phone_player;
 mod player;
+mod practice;
 mod recorder;
 mod settings;
 mod state;
@@ -126,6 +127,7 @@ pub fn run() {
             catalog::remove_catalog_folder,
             catalog::import_catalog_song,
             phone_player::set_play_queue,
+            practice::set_practice,
             camera::open_camera,
             camera::close_camera,
             camera::watch_export,

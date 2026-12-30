@@ -223,6 +223,8 @@ pub fn arm(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
         });
     }
     drop(inputs);
+    // Takes are lined up with the song as it is (see `practice`).
+    crate::practice::play_as_it_is(&shared);
     let start_pos = shared.position();
     *active = Some(ActiveRecording { song_id, start_pos, inputs: started });
     Ok(start_pos)

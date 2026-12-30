@@ -418,6 +418,10 @@ export interface JobReport {
 
 export interface TransportTick {
   positionSecs: number;
+  /** Seconds of the song that pass in one second. */
+  speed: number;
+  /** Semitones above the song's own key. */
+  key: number;
   playing: boolean;
   countingIn: boolean;
   meters: number[];

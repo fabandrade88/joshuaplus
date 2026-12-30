@@ -422,6 +422,8 @@ if (state === "song" || state === "away" || state === "video") {
     () =>
       emit("transport", {
         positionSecs: 71.6,
+        speed: 1,
+        key: 0,
         playing: true,
         countingIn: false,
         meters: [0.62, 0.81, 0.55, 0, 0.4, 0.18, 0.33, 0.7],

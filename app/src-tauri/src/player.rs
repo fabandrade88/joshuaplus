@@ -7,6 +7,7 @@ use joshua_core::peaks::compute_peaks;
 use joshua_core::project::SongProject;
 use joshua_core::resample::resample;
 use joshua_core::security::resolve_within;
+use joshua_core::separation::StemKind;
 use joshua_core::stream::{Stream, StreamTrack};
 use joshua_core::takes::heard_from_secs;
 use joshua_core::workspace::Workspace;
@@ -44,6 +45,7 @@ fn stream_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Re
         tracks.push(StreamTrack::open(&path, limits, target_rate, expected)?);
     }
     let stems = tracks.len();
+    let mut steady: Vec<bool> = project.tracks.iter().take(stems).map(|t| t.stem == StemKind::Drums).collect();
     let length = tracks.iter().map(StreamTrack::frames).max().unwrap_or(0);
     let rate = f64::from(target_rate);
     // As in `load_takes`: one that cannot be read is silent.
@@ -56,13 +58,17 @@ fn stream_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Re
                     (project.duration_secs * rate) as u64,
                 )
             });
-        tracks.push(opened.unwrap_or_else(|e| {
+        let mut track = opened.unwrap_or_else(|e| {
             log::warn!("take {} unavailable: {e}", take.id);
             StreamTrack::silent()
-        }));
+        });
+        steady.push(track.are_drums(target_rate));
+        tracks.push(track);
     }
     let click = ClickTrack::from_analysis(&project.analysis, target_rate);
-    Ok(Session::from_disk(target_rate, Stream::start(tracks, length)?, stems, click))
+    let session = Session::from_disk(target_rate, Stream::start(tracks, length)?, stems, click);
+    // Drums stay as they are when the song gets another key.
+    Ok(session.for_practice(|track| steady.get(track) == Some(&true)))
 }
 
 /// Decodes all stems in parallel, resamples them to `target_rate` and builds
@@ -263,6 +269,52 @@ mod tests {
                 assert!(computer.iter().skip(2).any(|s| s.abs() > 0.05));
                 assert!(computer == phone, "{} at {rate} Hz", project.source_file);
             }
+        }
+    }
+
+    #[test]
+    fn in_another_key_recorded_drums_stay_as_they_are() {
+        const RATE: u32 = 48_000;
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(&dir.path().join("ws"), Limits::default()).unwrap();
+        let wav = dir.path().join("song.wav");
+        write_stereo_wav(&wav, &noise(RATE, 6)).unwrap();
+        let mut project = import(&ws, &wav, None);
+        let takes = ws.song_dir(&project.id).unwrap().join("takes");
+        std::fs::create_dir_all(&takes).unwrap();
+        let hiss = noise(RATE, 6);
+        let decay = |i: usize, every: usize, by: f32| (-((i % every) as f32) / RATE as f32 * by).exp();
+        let drums = hiss.left().iter().enumerate().map(|(i, s)| s * decay(i, 9_600, 40.0)).collect();
+        let chord =
+            |i: usize| [1_400.0, 2_100.0, 2_800.0].map(|w: f32| (i as f32 / RATE as f32 * w).sin()).iter().sum::<f32>();
+        let guitar = (0..RATE as usize * 6).map(|i| 0.2 * decay(i, 24_000, 3.0) * chord(i)).collect();
+        write_stereo_wav(&takes.join("1.wav"), &StereoBuffer::from_mono(RATE, drums).unwrap()).unwrap();
+        write_stereo_wav(&takes.join("2.wav"), &StereoBuffer::from_mono(RATE, guitar).unwrap()).unwrap();
+        project.takes = vec![take(1, 0.0), take(2, 0.0)];
+
+        let alone = |channel: usize, key: i32| {
+            let (session, _) = open_session(&ws, &project, RATE, true).unwrap();
+            let (mut out, end) = (Vec::new(), session.length);
+            let mut sink = |l: &[f32], _: &[f32]| {
+                out.extend_from_slice(l);
+                Ok(())
+            };
+            let mix = |shared: &SharedState| {
+                shared.channels[channel].set_solo(true);
+                shared.channels[METRONOME].set_mute(true);
+                shared.set_key(key);
+            };
+            render_mix(Box::new(session), &mix, 0, end, &mut sink, &|_| {}, &AtomicBool::new(false)).unwrap();
+            out
+        };
+        for (channel, stays) in [(1, true), (2, false)] {
+            let (as_it_is, higher) = (alone(channel, 0), alone(channel, 3));
+            let product = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
+            let energy = product(&as_it_is, &as_it_is);
+            assert!(energy > 1.0, "channel {channel} is heard");
+            let alike = product(&as_it_is, &higher) / (energy * product(&higher, &higher)).sqrt();
+            assert_eq!(alike > 0.99, stays, "channel {channel}: {alike}");
+            assert_eq!(alike.abs() < 0.2, !stays, "channel {channel}: {alike}");
         }
     }
 

@@ -17,6 +17,10 @@ const AUTOSAVE_EVERY: Duration = Duration::from_secs(2);
 #[serde(rename_all = "camelCase")]
 pub struct TransportTick {
     pub position_secs: f64,
+    /// 1 is the song's own speed. Another one, or another key in semitones,
+    /// is for practising (see `practice`).
+    pub speed: f32,
+    pub key: i32,
     pub playing: bool,
     pub counting_in: bool,
     pub meters: Vec<f32>,
@@ -80,6 +84,8 @@ fn tick(app: &AppHandle, state: &AppState) {
         !state.phone && lock(&state.engine).as_ref().is_some_and(joshua_engine::Engine::has_device_error);
     let payload = TransportTick {
         position_secs: shared.position() as f64 / f64::from(rate.max(1)),
+        speed: shared.speed(),
+        key: shared.key(),
         playing: shared.is_playing(),
         counting_in: shared.counting_in(),
         meters: shared.channels[..tracks].iter().map(|c| c.meter.take()).collect(),

@@ -10,6 +10,7 @@
   import { formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { RowWindow } from "../../rowWindow.svelte";
+  import { practice } from "../../practice.svelte";
   import { chordsIn } from "../../timeline";
   import Icon from "../Icon.svelte";
 
@@ -25,7 +26,7 @@
   const position = $derived(app.transport.positionSecs);
   const playing = $derived(app.transport.playing || app.transport.countingIn);
   const current = $derived(playingCell(cells, position));
-  const chart = $derived(app.chordsOn ? app.chords : null);
+  const chart = $derived(app.chordsOn ? practice.chords : null);
 
   $effect(() => {
     if (project?.id) void bars.measure();
@@ -189,7 +190,7 @@
         <p role="status">
           {#if app.chordsStatus === "loading"}{i18n.t("guide.chordsLoading")}
           {:else if app.chordsStatus === "failed"}{i18n.t("guide.chordsFailed")}
-          {:else if app.chords}{i18n.t("guide.key", { key: app.chords.key })}{/if}
+          {:else if practice.chords}{i18n.t("guide.key", { key: practice.chords.key })}{/if}
         </p>
       {/if}
       <div
