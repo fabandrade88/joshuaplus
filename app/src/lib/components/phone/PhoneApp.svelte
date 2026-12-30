@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { api } from "../../api";
   import { app } from "../../app.svelte";
+  import { followBack } from "../../back";
   import { camera } from "../../camera.svelte";
   import { catalog } from "../../catalog.svelte";
   import { microphone } from "../../microphone.svelte";
@@ -15,14 +16,18 @@
   import PhoneLibrary from "./PhoneLibrary.svelte";
   import PhoneSong from "./PhoneSong.svelte";
 
+  let screens: HTMLElement;
+
   onMount(() => {
     document.documentElement.classList.add("phone");
     void takes.init();
     document.addEventListener("visibilitychange", catchUp);
     const unwatch = watchScreen();
+    const stay = followBack(screens);
     return () => {
       document.removeEventListener("visibilitychange", catchUp);
       unwatch();
+      stay();
     };
   });
 
@@ -59,7 +64,7 @@
   });
 </script>
 
-<main class:wide={camera.showing}>
+<main bind:this={screens} class:wide={camera.showing}>
   {#if camera.showing}
     <PhoneCamera />
   {:else if microphone.choosing}

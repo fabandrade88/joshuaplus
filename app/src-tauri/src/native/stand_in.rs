@@ -1,6 +1,6 @@
 //! Stand-in for the phone app in a window on a computer (`pnpm phone`). There
 //! is no lock screen and no audio session; a picked folder is an ordinary
-//! one, and its path is the bookmark. Android has no answers of its own yet.
+//! one, and its path is the bookmark.
 
 use std::fs::{self, File};
 use std::io;
@@ -48,14 +48,11 @@ pub fn end_task(_app: &AppHandle, _id: u32) {}
 
 /// A computer has no share sheet: shows the file in its folder instead.
 pub fn share_file(_app: &AppHandle, path: &Path) -> ApiResult<()> {
-    if cfg!(mobile) {
-        return Err(unavailable());
-    }
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|_| ApiError::new("io", "could not show the file"))
 }
 
 pub fn request_microphone(_app: &AppHandle) -> ApiResult<bool> {
-    Ok(!cfg!(mobile))
+    Ok(true)
 }
 
 /// The input of the last recording session.
@@ -64,6 +61,11 @@ static INPUT: Mutex<Option<String>> = Mutex::new(None);
 pub fn set_recording_session(_app: &AppHandle, _recording: bool, input: Option<&str>) -> ApiResult<InputChange> {
     *lock(&INPUT) = input.map(str::to_owned);
     Ok(InputChange::default())
+}
+
+/// The audio engine notices it by itself.
+pub fn take_inputs_changed() -> bool {
+    false
 }
 
 // A computer films in the desktop app.
@@ -113,7 +115,12 @@ pub fn audio_inputs(_app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
     let wanted = lock(&INPUT).clone();
     let active = devices.iter().position(|d| Some(&d.id) == wanted.as_ref());
     let active = active.or(devices.iter().position(|d| d.is_default));
-    let input = |(i, d): (usize, InputDeviceInfo)| AudioInput { id: d.id, name: d.name, active: Some(i) == active };
+    let input = |(i, d): (usize, InputDeviceInfo)| AudioInput {
+        id: d.id,
+        name: d.name,
+        active: Some(i) == active,
+        device: None,
+    };
     Ok(devices.into_iter().enumerate().map(input).collect())
 }
 
@@ -150,6 +157,15 @@ pub fn list_folder(_app: &AppHandle, bookmark: &str) -> ApiResult<Vec<FolderFile
     walk(&open_folder(bookmark)?, MAX_FILES, MAX_ENTRIES)
 }
 
+/// Only Android has files without a path.
+pub fn file_name(_app: &AppHandle, _address: &str) -> ApiResult<String> {
+    Err(ApiError::invalid("not a file"))
+}
+
+pub fn copy_file(_app: &AppHandle, _address: &str, _to: &Path) -> ApiResult<()> {
+    Err(unavailable())
+}
+
 pub fn copy_from_folder(_app: &AppHandle, bookmark: &str, path: &str, to: &Path) -> ApiResult<()> {
     copy(&open_folder(bookmark)?, path, to)
 }
@@ -160,7 +176,7 @@ fn denied() -> ApiError {
 
 fn open_folder(bookmark: &str) -> ApiResult<PathBuf> {
     let path = Path::new(bookmark);
-    if cfg!(mobile) || !path.is_absolute() {
+    if !path.is_absolute() {
         return Err(denied());
     }
     path.canonicalize().ok().filter(|p| p.is_dir()).ok_or_else(denied)

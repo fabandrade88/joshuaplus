@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_channel">Reprodução</string>
+    <string name="save_on_phone">Salvar neste celular</string>
+    <string name="save_failed">Não foi possível salvar o arquivo.</string>
+    <string name="previous_song">Música anterior</string>
+    <string name="next_song">Próxima música</string>
+    <string name="play">Tocar</string>
+    <string name="pause">Pausar</string>
+    <string name="phone_microphone">Microfone do celular</string>
+    <string name="wired_headset">Fone com microfone</string>
+</resources>

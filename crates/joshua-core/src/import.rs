@@ -17,8 +17,7 @@ use crate::decode::decode_file;
 use crate::error::{CoreError, RejectReason, Result};
 use crate::project::{MetronomeSettings, NOT_SEPARATED, SCHEMA_VERSION, SongProject, TrackSettings};
 use crate::security::{
-    Limits, allowed_extension, create_exclusive, open_audio_file, random_suffix, resolve_within, sanitize_title,
-    slugify, sniff_container,
+    Limits, allowed_extension, open_audio_file, random_suffix, resolve_within, sanitize_title, slugify,
 };
 use crate::separation::{SeparationJob, Separator, StemFormat, StemKind, StemOutput};
 use crate::tempo;
@@ -127,33 +126,8 @@ pub(crate) fn better_than(rhythm: &tempo::BeatAnalysis, mix: &tempo::BeatAnalysi
     rhythm.beats.len() >= 8 && rhythm.confidence >= 0.6 * mix.confidence
 }
 
-/// Folder name prefix of the copies made by [`copy_stream`] and [`take_copy`].
+/// Folder name prefix of every [`PendingCopy`].
 pub const PICKED_PREFIX: &str = "picked-";
-
-/// Copies a song that the system hands over as an open stream (a phone's
-/// file picker) into a folder of its own in the workspace's scratch area, so
-/// it can be imported like any other file. `name` is the best name known for
-/// it; without a usable extension, the content decides.
-///
-/// # Errors
-/// Not an audio file, larger than allowed, or I/O errors.
-pub fn copy_stream(ws: &Workspace, mut source: impl Read, name: &str) -> Result<PathBuf> {
-    let mut header = Vec::new();
-    source.by_ref().take(12).read_to_end(&mut header)?;
-    let container = sniff_container(&header).ok_or(RejectReason::UnrecognizedSignature)?;
-    let name = Path::new(name);
-    let extension = allowed_extension(name).unwrap_or_else(|_| container.extension().to_owned());
-
-    let place = PendingCopy::new(ws, name, &extension)?;
-    let mut copy = create_exclusive(place.path(), false)?;
-    let max = ws.limits().max_file_bytes;
-    let copied = std::io::copy(&mut header.as_slice().chain(source).take(max + 1), &mut copy)?;
-    if copied > max {
-        return Err(RejectReason::TooLarge.into());
-    }
-    copy.flush()?;
-    Ok(place.keep())
-}
 
 /// Moves a temporary copy that the system made of a picked song into the
 /// workspace's scratch area. The system can delete its copy at any moment,
@@ -410,24 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn a_streamed_song_becomes_a_file_named_after_its_content() {
-        let (dir, ws) = workspace();
-        let bytes = std::fs::read(song(dir.path(), "a.wav")).unwrap();
-
-        // A phone may only give a number for a name.
-        let path = copy_stream(&ws, bytes.as_slice(), "1234").unwrap();
-        assert_eq!(path.file_name().unwrap(), "1234.wav");
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        assert!(path.starts_with(ws.tmp_dir()));
-        let sep = SpectralSeparator::default();
-        import_song(&ws, &path, &opts(&sep, &AtomicBool::new(false))).unwrap();
-
-        let path = copy_stream(&ws, bytes.as_slice(), "../../Minha Canção.WAV").unwrap();
-        assert_eq!(path.file_name().unwrap(), "Minha Canção.wav");
-        assert!(path.starts_with(ws.tmp_dir()));
-    }
-
-    #[test]
     fn a_picked_song_survives_the_system_deleting_its_copies() {
         let (dir, ws) = workspace();
         let inbox = dir.path().join("Inbox");
@@ -453,24 +409,6 @@ mod tests {
         assert!(take_copy(&ws, &folder).is_err());
         assert!(take_copy(&ws, &dir.path().join("gone.wav")).is_err());
         assert!(text.exists() && folder.exists());
-        assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn a_rejected_stream_leaves_nothing_behind() {
-        let dir = tempfile::tempdir().unwrap();
-        let limits = Limits { max_file_bytes: 100, ..Limits::default() };
-        let ws = Workspace::open(&dir.path().join("ws"), limits).unwrap();
-        assert!(matches!(
-            copy_stream(&ws, b"not audio at all".as_slice(), "a.mp3"),
-            Err(CoreError::Rejected(RejectReason::UnrecognizedSignature))
-        ));
-        let mut long = b"fLaC".to_vec();
-        long.resize(101, 0);
-        assert!(matches!(
-            copy_stream(&ws, long.as_slice(), "a.flac"),
-            Err(CoreError::Rejected(RejectReason::TooLarge))
-        ));
         assert_eq!(std::fs::read_dir(ws.tmp_dir()).unwrap().count(), 0);
     }
 

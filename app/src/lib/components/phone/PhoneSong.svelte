@@ -98,7 +98,7 @@
 
 {#if project}
   <header>
-    <button class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
+    <button data-back class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
     <div class="title">
       <h1>{project.title}</h1>
       <span class="sub tabular">{[project.metadata?.artist, `${formatBpm(project.analysis.bpm)} BPM`].filter(Boolean).join(" · ")}</span>

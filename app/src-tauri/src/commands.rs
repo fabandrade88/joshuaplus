@@ -63,6 +63,9 @@ pub struct AppInfo {
     pub lyrics_auto: bool,
     /// Running as the phone app.
     pub phone: bool,
+    /// No other app sees the library, so exports are only there to be shared
+    /// (Android; see [`crate::phone::clear_exports`]).
+    pub private_library: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -170,6 +173,7 @@ pub fn get_app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
         stem_format: settings.stem_format,
         lyrics_auto: settings.lyrics_auto,
         phone: state.phone,
+        private_library: cfg!(target_os = "android"),
     }
 }
 

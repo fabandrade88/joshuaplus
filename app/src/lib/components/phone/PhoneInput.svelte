@@ -18,7 +18,7 @@
 </script>
 
 <header>
-  <button class="icon" aria-label={i18n.t("phone.back")} onclick={() => (microphone.choosing = false)}><Icon name="back" size={24} /></button>
+  <button data-back class="icon" aria-label={i18n.t("phone.back")} onclick={() => (microphone.choosing = false)}><Icon name="back" size={24} /></button>
   <h1>{i18n.t("phone.input.title")}</h1>
 </header>
 

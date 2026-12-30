@@ -19,7 +19,7 @@
 
 <div class="screen" class:clear={camera.view !== null}>
   <header>
-    <button class="round" aria-label={i18n.t("phone.camera.close")} disabled={!idle} onclick={() => camera.hide()}><Icon name="close" size={24} /></button>
+    <button data-back class="round" aria-label={i18n.t("phone.camera.close")} disabled={!idle} onclick={() => camera.hide()}><Icon name="close" size={24} /></button>
     {#if camera.view?.canFlip}
       <button class="round" aria-label={i18n.t("phone.camera.flip")} disabled={!idle} onclick={() => camera.flip()}><Icon name="flip" size={24} /></button>
     {/if}

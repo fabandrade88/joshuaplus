@@ -2,30 +2,33 @@
 //! screen, the share sheet, the microphone, the camera, and folders of other
 //! apps.
 //!
-//! On an iPhone these calls go to Swift (`crates/joshua-phone`). Anywhere else
-//! a stand-in answers, so that the phone app can be tried in a window on a
-//! computer. Every function may block, and on an iPhone some need the main
-//! thread to answer: never call one from the main thread or the audio thread.
+//! On a phone these calls go to Swift or Kotlin (`crates/joshua-phone`).
+//! Anywhere else a stand-in answers, so that the phone app can be tried in a
+//! window on a computer. Every function may block, and on a phone some need the
+//! main thread to answer: never call one from the main thread or the audio
+//! thread.
 //!
 //! Errors of picked folders have codes of their own: `folder_denied` (choose
 //! the folder again), `folder_offline` (try again later) and `file_gone`.
-// The limits and events that only Swift needs.
-#![cfg_attr(not(target_os = "ios"), allow(dead_code))]
+// The limits and events that only a phone needs.
+#![cfg_attr(not(mobile), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use joshua_core::import::PendingCopy;
 use joshua_core::security::{Limits, allowed_extension, ensure_inside, open_regular};
+use joshua_core::workspace::Workspace;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, lock};
 
-#[cfg(target_os = "ios")]
-#[path = "native/ios.rs"]
+#[cfg(mobile)]
+#[path = "native/bridge.rs"]
 mod system;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(mobile))]
 #[path = "native/stand_in.rs"]
 mod system;
 
@@ -70,7 +73,7 @@ pub enum RemoteCommand {
     Seek(f64),
 }
 
-/// What Swift sends without being asked.
+/// What the phone sends without being asked.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 enum Event {
@@ -81,6 +84,15 @@ enum Event {
     },
     Camera {
         camera: CameraEvent,
+    },
+    /// An input was connected or is gone (Android; an iPhone moves the open
+    /// input to it by itself).
+    Inputs {
+        inputs: InputsEvent,
+    },
+    /// Another app handed over songs (Android).
+    Opened {
+        opened: Vec<String>,
     },
     /// A line for the log.
     Note {
@@ -93,6 +105,12 @@ enum Event {
 enum CameraEvent {
     /// A film ended without being asked to.
     Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum InputsEvent {
+    Changed,
 }
 
 /// A folder of another app that the user let Joshua+ read.
@@ -120,7 +138,7 @@ fn unavailable() -> ApiError {
     ApiError::new("unavailable", "not available on this system")
 }
 
-/// The codes Swift may answer with.
+/// The codes a phone may answer with.
 fn known_code(code: Option<&str>) -> &'static str {
     const CODES: [&str; 9] = [
         "camera_denied",
@@ -211,12 +229,22 @@ pub struct AudioInput {
     pub name: String,
     /// The one that would be recorded now.
     pub active: bool,
+    /// What the audio engine calls it, where that is not the `id`: Android
+    /// numbers its devices anew whenever one is connected.
+    #[serde(default, skip_serializing)]
+    pub device: Option<String>,
 }
 
 /// What the phone can record from. Complete only while the system's sound is
 /// prepared for recording.
 pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
     system::audio_inputs(app)
+}
+
+/// Whether an input was connected or went away since the last call, where the
+/// audio engine does not notice.
+pub fn take_inputs_changed() -> bool {
+    system::take_inputs_changed()
 }
 
 /// Prepares the system's sound for recording while playing, or puts it back
@@ -385,6 +413,22 @@ pub fn list_folder(app: &AppHandle, bookmark: &str) -> ApiResult<Vec<FolderFile>
     Ok(files)
 }
 
+/// The name of a file at a `content://` address.
+pub fn file_name(app: &AppHandle, address: &str) -> ApiResult<String> {
+    system::file_name(app, address)
+}
+
+/// Copies a song that Android's file picker returned, or that another app
+/// handed over, into the library's scratch area. `address` is a `content://`
+/// one, which nothing but Android itself can open.
+pub fn take_picked(app: &AppHandle, ws: &Workspace, address: &str) -> ApiResult<PathBuf> {
+    let name = file_name(app, address)?;
+    let extension = allowed_extension(Path::new(&name))?;
+    let place = PendingCopy::new(ws, Path::new(&name), &extension)?;
+    system::copy_file(app, address, place.path())?;
+    Ok(place.keep())
+}
+
 /// Copies one file of a picked folder to `to`, which must not exist yet and
 /// does not exist after an error. Downloads it first if it is only in the
 /// cloud, for as long as that moves. Different files may be copied at the same
@@ -417,13 +461,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn swift_events_are_understood() {
+    fn events_of_a_phone_are_understood() {
         let event = |json: &str| serde_json::from_str::<Event>(json).unwrap();
         assert_eq!(event(r#"{"command":"play"}"#), Event::Remote(RemoteCommand::Play));
         assert_eq!(event(r#"{"command":"previous"}"#), Event::Remote(RemoteCommand::Previous));
         assert_eq!(event(r#"{"command":"seek","seconds":12.5}"#), Event::Remote(RemoteCommand::Seek(12.5)));
         assert_eq!(event(r#"{"visible":false}"#), Event::Visibility { visible: false });
         assert_eq!(event(r#"{"camera":"stopped"}"#), Event::Camera { camera: CameraEvent::Stopped });
+        let opened = vec!["content://media/1".to_owned()];
+        assert_eq!(event(r#"{"opened":["content://media/1"]}"#), Event::Opened { opened });
         assert!(serde_json::from_str::<Event>(r#"{"command":"explode"}"#).is_err());
     }
 

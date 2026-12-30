@@ -204,6 +204,16 @@ impl JobQueue {
         Some(id)
     }
 
+    /// Reports a song that could not even be queued.
+    #[cfg(mobile)]
+    pub fn refuse(&self, app: &AppHandle, name: &str, error: ApiError) {
+        let (id, _) = self.new_job();
+        lock(&self.cancels).remove(&id);
+        let name = joshua_core::security::sanitize_title(name);
+        let queued = JobUpdate::queued(id, JobKind::Import, &name);
+        emit(app, &JobUpdate { status: JobStatus::Failed, error: Some(error), ..queued });
+    }
+
     /// Queues the separation of a song; returns `None` if it is already
     /// queued.
     pub fn enqueue_separation(&self, app: &AppHandle, song: &SongProject) -> Option<u64> {

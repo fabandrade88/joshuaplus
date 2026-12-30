@@ -23,6 +23,10 @@ tempfile = "3.27.0"
 [target.'cfg(target_os = "windows")'.dependencies]
 ort = { version = "2.0.0-rc.15", features = ["directml"] }
 
+# The only ready-made ONNX Runtime for Android has NNAPI in it. It is not used.
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { version = "2.0.0-rc.15", features = ["nnapi"] }
+
 [features]
 # NVIDIA GPUs on Linux/Windows (requires CUDA runtime on the machine).
 cuda = ["ort/cuda"]

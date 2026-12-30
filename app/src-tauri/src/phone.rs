@@ -2,12 +2,12 @@
 //! session and songs that come from the system's file picker.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use joshua_core::import::{copy_stream, take_copy};
+use joshua_core::import::take_copy;
 use joshua_core::stems::free_stems;
 use joshua_core::workspace::Workspace;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_fs::{FsExt, OpenOptions};
 
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
@@ -22,36 +22,90 @@ pub fn is_phone(app: &AppHandle) -> bool {
     cfg!(mobile) || app.config().identifier == IDENTIFIER
 }
 
-/// The phone app's library. Phones have no folder to choose: it is the app's
-/// own documents folder, which the iPhone also shows in its Files app. It is
-/// looked up on every start because an app update can move it.
+/// The phone app's library. Phones have no folder to choose. On an iPhone it is
+/// the app's own documents folder, which its Files app shows too, and which is
+/// looked up on every start because an app update can move it. Android has no
+/// such folder: what other apps may see there is on slower storage that can be
+/// missing, so the library is in the app's private files.
 pub fn library_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
-    if cfg!(mobile) { app.path().document_dir() } else { Ok(app.path().app_data_dir()?.join("library")) }
+    let own = app.path().app_data_dir();
+    if cfg!(target_os = "ios") {
+        app.path().document_dir()
+    } else if cfg!(target_os = "android") {
+        Ok(own?.join("files").join("library")) // `SharedFiles` shares from here
+    } else {
+        Ok(own?.join("library"))
+    }
+}
+
+/// How long an export stays where nobody can see it. An app that it was shared
+/// with, such as a mail waiting to be sent, may read it later.
+const EXPORTS_STAY: Duration = Duration::from_secs(24 * 3600);
+
+/// Deletes old exports on Android. Nobody can see the Exports folder there, and
+/// it would only grow: what the user wants to keep is saved from the share
+/// sheet.
+pub fn clear_exports(state: &AppState) {
+    if !cfg!(target_os = "android") {
+        return;
+    }
+    let Ok(dir) = state.export_dir() else { return };
+    if let Err(e) = delete_older(&dir, EXPORTS_STAY) {
+        log::warn!("could not delete old exports: {}", e.kind());
+    }
+}
+
+fn delete_older(dir: &Path, age: Duration) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let old = entry.metadata()?.modified()?.elapsed().is_ok_and(|passed| passed > age);
+        if old && entry.file_type()?.is_file() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Imports what the system's file picker returned: a path, a `file://`
 /// address (iPhone) or a `content://` one (Android).
 #[tauri::command]
 pub async fn import_picked(app: AppHandle, files: Vec<String>) -> ApiResult<Vec<u64>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let ws = state.workspace()?;
-        if !state.phone || files.len() > MAX_FILES_PER_REQUEST {
-            return Err(ApiError::invalid("cannot import these files"));
+    tauri::async_runtime::spawn_blocking(move || import_all(&app, &files))
+        .await
+        .map_err(|_| ApiError::new("internal", "import crashed"))?
+}
+
+fn import_all(app: &AppHandle, files: &[String]) -> ApiResult<Vec<u64>> {
+    let state = app.state::<AppState>();
+    let ws = state.workspace()?;
+    if !state.phone || files.len() > MAX_FILES_PER_REQUEST {
+        return Err(ApiError::invalid("cannot import these files"));
+    }
+    let mut ids = Vec::with_capacity(files.len());
+    let mut failed = None;
+    for picked in files {
+        match local_file(app, &ws, picked) {
+            Ok((path, origin)) => ids.extend(state.jobs.enqueue(app, path, None, origin)),
+            Err(e) => failed = failed.or(Some(e)),
         }
-        let mut ids = Vec::with_capacity(files.len());
-        let mut failed = None;
-        for picked in &files {
-            match local_file(&app, &ws, picked) {
-                Ok((path, origin)) => ids.extend(state.jobs.enqueue(&app, path, None, origin)),
-                Err(e) => failed = failed.or(Some(e)),
+    }
+    // One bad file does not hold back the others, but it is reported.
+    failed.map_or(Ok(ids), Err)
+}
+
+/// Imports songs that another app handed over ("Share", "Open with").
+#[cfg(mobile)]
+pub fn import_opened(app: &AppHandle, addresses: Vec<String>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        for address in addresses {
+            if let Err(e) = import_all(&app, std::slice::from_ref(&address)) {
+                log::warn!("a song from another app was not imported: {e}");
+                let name = crate::native::file_name(&app, &address).unwrap_or_default();
+                app.state::<AppState>().jobs.refuse(&app, &name, e);
             }
         }
-        // One bad file does not hold back the others, but it is reported.
-        failed.map_or(Ok(ids), Err)
-    })
-    .await
-    .map_err(|_| ApiError::new("internal", "import crashed"))?
+    });
 }
 
 /// Separates the instruments of a song of the library.
@@ -122,12 +176,7 @@ fn local_file(app: &AppHandle, ws: &Workspace, picked: &str) -> ApiResult<(PathB
         }
         return Ok((path, Origin::Chosen));
     }
-    let url = tauri::Url::parse(picked).map_err(|_| ApiError::invalid("not a file"))?;
-    let name = shared_name(&url);
-    let mut read = OpenOptions::new();
-    read.read(true);
-    let file = app.fs().open(url, read).map_err(|e| ApiError::new("io", e.kind().to_string()))?;
-    Ok((copy_stream(ws, file, &name)?, Origin::Copy))
+    Ok((crate::native::take_picked(app, ws, picked)?, Origin::Copy))
 }
 
 /// The path in `picked`, if it is one (plain or as a `file://` address).
@@ -147,18 +196,11 @@ fn is_picker_copy(app: &AppHandle, path: &Path) -> bool {
     cfg!(mobile) && temporary.iter().flatten().any(|dir| joshua_core::security::ensure_inside(dir, path).is_ok())
 }
 
-/// File name at the end of a `content://` address, whose document id is
-/// percent-encoded as a whole (`primary%3AMusic%2FSong.mp3`).
-fn shared_name(url: &tauri::Url) -> String {
-    let id = url.path_segments().and_then(|mut s| s.next_back()).unwrap_or_default();
-    let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
-    id.rsplit(['/', ':']).next().unwrap_or_default().to_owned()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{file_path, shared_name};
+    use super::{delete_older, file_path};
     use std::path::Path;
+    use std::time::Duration;
 
     #[cfg(unix)]
     #[test]
@@ -172,13 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn shared_songs_keep_their_file_name() {
-        let name = |url: &str| shared_name(&tauri::Url::parse(url).unwrap());
-        assert_eq!(
-            name("content://com.android.externalstorage.documents/document/primary%3AMusic%2FAsa%20Branca.mp3"),
-            "Asa Branca.mp3"
-        );
-        assert_eq!(name("content://com.android.providers.media.documents/document/audio%3A1234"), "1234");
-        assert_eq!(name("content://media"), "");
+    fn only_old_exports_are_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("old.wav"), dir.path().join("new.wav"));
+        let then = std::time::SystemTime::now() - Duration::from_secs(100);
+        std::fs::File::create(&old).unwrap().set_modified(then).unwrap();
+        std::fs::write(&new, b"x").unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        delete_older(dir.path(), Duration::from_secs(50)).unwrap();
+        assert!(!old.exists() && new.exists() && dir.path().join("folder").exists());
     }
 }

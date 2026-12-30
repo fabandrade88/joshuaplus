@@ -1,4 +1,5 @@
-//! The iPhone's answers: each one is a method of `PhonePlugin.swift`.
+//! A phone's answers: each one is a method of `PhonePlugin.swift` on an iPhone
+//! and of `PhonePlugin.kt` on Android.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -15,8 +16,9 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::{AppHandle, Manager, Wry};
 
 use super::{
-    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, InputChange, MAX_DEPTH, MAX_ENTRIES,
-    MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, known_code, max_bytes, unavailable,
+    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, InputChange, InputsEvent, MAX_DEPTH,
+    MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, known_code, max_bytes,
+    unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 
@@ -25,6 +27,7 @@ const SLOW_SOUND: Duration = Duration::from_millis(1_500);
 
 static IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 static CAMERA_STOPPED: AtomicBool = AtomicBool::new(false);
+static INPUTS_CHANGED: AtomicBool = AtomicBool::new(false);
 static LAST_TASK: AtomicU32 = AtomicU32::new(0);
 
 fn call<T: DeserializeOwned>(app: &AppHandle, command: &str, arguments: serde_json::Value) -> ApiResult<T> {
@@ -68,7 +71,7 @@ fn call_sound<T: DeserializeOwned + Send + 'static>(
     answered.unwrap_or_else(|_| Err(ApiError::new("sound_stuck", "the system's sound does not answer")))
 }
 
-/// Swift can only answer with an object.
+/// Both can only answer with an object.
 #[derive(Deserialize)]
 struct Answer<T> {
     value: T,
@@ -90,13 +93,16 @@ pub fn set_has_next(app: &AppHandle, has_next: bool) -> ApiResult<()> {
 }
 
 pub fn on_remote_command(app: &AppHandle, handler: impl Fn(RemoteCommand) + Send + Sync + 'static) -> ApiResult<()> {
+    let opener = app.clone();
     let events = Channel::<serde_json::Value>::new(move |body| {
         match body.deserialize::<Event>() {
             Ok(Event::Remote(command)) => handler(command),
             Ok(Event::Note { note }) => log::info!("sound: {note}"),
             Ok(Event::Visibility { visible }) => IN_BACKGROUND.store(!visible, Ordering::Relaxed),
             Ok(Event::Camera { camera: CameraEvent::Stopped }) => CAMERA_STOPPED.store(true, Ordering::Relaxed),
-            Err(e) => log::warn!("unknown event from Swift: {e}"),
+            Ok(Event::Inputs { inputs: InputsEvent::Changed }) => INPUTS_CHANGED.store(true, Ordering::Relaxed),
+            Ok(Event::Opened { opened }) => crate::phone::import_opened(&opener, opened),
+            Err(e) => log::warn!("unknown event from the phone: {e}"),
         }
         Ok(())
     });
@@ -135,6 +141,10 @@ pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&st
 
 pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
     call_sound(app, "audioInputs", json!({}))
+}
+
+pub fn take_inputs_changed() -> bool {
+    INPUTS_CHANGED.swap(false, Ordering::Relaxed)
 }
 
 pub fn open_camera(app: &AppHandle, front: bool) -> ApiResult<CameraView> {
@@ -196,6 +206,21 @@ pub fn list_folder(app: &AppHandle, bookmark: &str) -> ApiResult<Vec<FolderFile>
         "quietSecs": QUIET.as_secs(),
     });
     call(app, "listFolder", arguments)
+}
+
+pub fn file_name(app: &AppHandle, address: &str) -> ApiResult<String> {
+    call::<Answer<String>>(app, "fileName", json!({ "address": address })).map(|a| a.value)
+}
+
+pub fn copy_file(app: &AppHandle, address: &str, to: &Path) -> ApiResult<()> {
+    let arguments = json!({
+        "address": address,
+        "to": to,
+        "maxBytes": max_bytes(),
+        "quietSecs": QUIET.as_secs(),
+        "silentSecs": SILENT.as_secs(),
+    });
+    call(app, "copyFile", arguments)
 }
 
 pub fn copy_from_folder(app: &AppHandle, bookmark: &str, path: &str, to: &Path) -> ApiResult<()> {

@@ -15,6 +15,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod brands;
+#[cfg_attr(target_os = "android", path = "no_device.rs")]
 pub mod device;
 pub mod drums;
 pub mod message;

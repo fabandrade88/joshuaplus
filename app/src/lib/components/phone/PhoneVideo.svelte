@@ -26,7 +26,7 @@
   </div>
 {:else if takeVideo.ready}
   <div class="card">
-    <p>{i18n.t("phone.video.ready")}</p>
+    <p>{i18n.t(app.info?.privateLibrary ? "phone.video.temporary" : "phone.video.ready")}</p>
     <div class="buttons">
       <button class="plain" onclick={() => takeVideo.watch()}>{i18n.t("phone.video.watch")}</button>
       <button class="action" onclick={() => takeVideo.share()}>{i18n.t("phone.export.share")}</button>

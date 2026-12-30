@@ -122,7 +122,8 @@ fn start(app: &AppHandle, state: &AppState, place: &Place) -> ApiResult<Listenin
     wait_until(|| sounds(state), ApiError::no_audio)?;
     let inputs = native::audio_inputs(app)?;
     let active = inputs.iter().find(|i| i.active);
-    let (channels, sample_rate) = devices::open_system_input(state, active.map(|i| i.id.as_str()))?;
+    let (channels, sample_rate) =
+        devices::open_system_input(state, active.map(|i| i.device.as_deref().unwrap_or(&i.id)))?;
     wait_until(|| hears(state), || ApiError::new("no_input", "the microphone delivers no sound"))?;
     log::info!("listening to {channels} channels at {sample_rate} Hz");
     let known = active.and_then(|a| lock(&state.settings).phone_inputs.iter().find(|i| i.id == a.id).cloned());
@@ -309,6 +310,7 @@ fn watch_over(app: AppHandle) {
                 .iter()
                 .filter_map(|i| i.stream.as_ref())
                 .any(|s| s.controls.take_device_changed());
+            let changed = native::take_inputs_changed() || changed;
             let now = if native::in_background() {
                 end_check(&app, &state).map(|()| None)
             } else if changed && opened.elapsed() > STARTING {

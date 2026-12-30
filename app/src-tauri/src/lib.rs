@@ -38,7 +38,7 @@ use crate::state::AppState;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     let builder = builder.plugin(joshua_phone::init());
     let log = tauri_plugin_log::Builder::default();
     // On a phone the lines come without a time.
@@ -62,12 +62,10 @@ pub fn run() {
             app.manage(AppState::new(config_dir.join("settings.json"), models_dir, JobQueue::default(), phone));
             let state = app.state::<AppState>();
             if phone {
-                // Reads the songs Android's picker returns. The interface
-                // gets no permission to use it.
-                handle.plugin(tauri_plugin_fs::init())?;
                 if let Err(e) = state.open_phone_library(&phone::library_dir(&handle)?) {
                     log::error!("could not open the library: {e}");
                 }
+                phone::clear_exports(&state);
                 takes::recover(&handle);
                 state.jobs.start_worker(handle.clone());
                 state.jobs.start_separation_worker(handle.clone());

@@ -34,6 +34,8 @@ export interface AppInfo {
   lyricsAuto: boolean;
   /** Running as the phone app. */
   phone: boolean;
+  /** No other app sees the library: exports are deleted after a day. */
+  privateLibrary: boolean;
 }
 
 /** A newer published release. */

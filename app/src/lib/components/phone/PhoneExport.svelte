@@ -50,7 +50,7 @@
       <span>{i18n.t("phone.export.click")}</span>
     </label>
     <div class="buttons">
-      <button class="plain" onclick={() => (choosing = false)}>{i18n.t("common.cancel")}</button>
+      <button data-back class="plain" onclick={() => (choosing = false)}>{i18n.t("common.cancel")}</button>
       <button class="action" onclick={start}>{i18n.t("export.start")}</button>
     </div>
   </section>
@@ -58,7 +58,7 @@
   {#if ready}
     {@const path = ready}
     <section class="card">
-      <p>{i18n.t("phone.export.done")}</p>
+      <p>{i18n.t(app.info?.privateLibrary ? "phone.export.temporary" : "phone.export.done")}</p>
       <button class="action" onclick={() => app.shareExport(path)}>{i18n.t("phone.export.share")}</button>
     </section>
   {/if}

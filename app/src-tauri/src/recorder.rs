@@ -56,6 +56,8 @@ struct ActiveInput {
     thread: JoinHandle<Result<RawTake, String>>,
     /// Where the phone app's recording is kept.
     capture: Option<Capture>,
+    /// [`note_latency`] is done.
+    latency_noted: bool,
 }
 
 /// What a writer thread captured.
@@ -220,6 +222,7 @@ pub fn arm(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
             stop,
             thread,
             capture,
+            latency_noted: false,
         });
     }
     drop(inputs);
@@ -281,12 +284,12 @@ pub fn progress(state: &AppState, capture: &str) -> Option<Progress> {
 /// flows. Changes after that belong to another device and are not followed.
 pub fn note_latency(app: &AppHandle, state: &AppState) {
     let Some((song_rate, output)) = engine_clock(state) else { return };
-    for input in lock(&state.recording).iter().flat_map(|r| &r.inputs) {
-        let Some(capture) = &input.capture else { continue };
-        let Ok(info) = capture.info() else { continue };
-        if info.latency_frames != 0.0 {
+    for input in lock(&state.recording).iter_mut().flat_map(|r| &mut r.inputs) {
+        if input.latency_noted {
             continue;
         }
+        let Some(capture) = &input.capture else { continue };
+        let Ok(info) = capture.info() else { continue };
         let latency_frames = match native::sound_delay(app) {
             // The markers say what left the phone while each block came in:
             // only the devices themselves are missing.
@@ -296,6 +299,8 @@ pub fn note_latency(app: &AppHandle, state: &AppState) {
             }
             None => output + input_latency(&input.controls, song_rate),
         };
+        // An iPhone answers 0 until it knows better; on Android it is the answer.
+        input.latency_noted = latency_frames != 0.0 || cfg!(target_os = "android");
         if let Err(e) = capture.set_info(&CaptureInfo { latency_frames, ..info }) {
             log::warn!("could not note the latency of the recording: {e}");
         }
@@ -629,6 +634,7 @@ mod tests {
             stop,
             thread: std::thread::spawn(move || write_raw(&Mutex::new(rx), path, 8_000, &stop_t, Some(markers))),
             capture: Some(capture.clone()),
+            latency_noted: false,
         };
         let inputs = vec![input];
         *lock(&state.recording) = Some(ActiveRecording { song_id: "song".into(), start_pos: 77, inputs });

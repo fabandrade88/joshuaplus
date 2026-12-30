@@ -4,11 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Joshua+ on the iPhone: the Swift code that talks to iOS"
-# Tauri's build script finds the Swift package through this name.
+description = "Joshua+ on phones: the Swift and Kotlin code that talks to iOS and Android"
+# Tauri's build script finds the Swift and Kotlin code through this name.
 links = "joshua-phone"
 
-[target.'cfg(target_os = "ios")'.dependencies]
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 serde = "1.0"
 tauri = { version = "2.13.1", default-features = false, features = ["wry"] }
 
