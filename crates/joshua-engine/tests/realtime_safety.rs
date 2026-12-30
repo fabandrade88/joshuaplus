@@ -46,7 +46,8 @@ fn tracks(rate: usize) -> Vec<StereoBuffer> {
 fn session() -> Box<Session> {
     let mut stems = tracks(48_000);
     let takes = stems.split_off(STEMS);
-    Box::new(Session::with_takes(48_000, stems, takes, ClickTrack::from_analysis(&analysis(), 48_000)))
+    let session = Session::with_takes(48_000, stems, takes, ClickTrack::from_analysis(&analysis(), 48_000));
+    Box::new(session.for_practice(|i| i == 1 || i == STEMS))
 }
 
 /// The same song in files, at another rate, read while it plays.
@@ -63,7 +64,8 @@ fn session_on_disk(dir: &Path) -> Box<Session> {
     let tracks: Vec<StreamTrack> = tracks(44_100).into_iter().enumerate().map(open).collect();
     let length = tracks[0].frames();
     let stream = Stream::start(tracks, length).unwrap();
-    Box::new(Session::from_disk(48_000, stream, STEMS, ClickTrack::from_analysis(&analysis(), 48_000)))
+    let session = Session::from_disk(48_000, stream, STEMS, ClickTrack::from_analysis(&analysis(), 48_000));
+    Box::new(session.for_practice(|i| i == 1 || i == STEMS))
 }
 
 #[test]
@@ -123,6 +125,19 @@ fn drive(session: &dyn Fn() -> Box<Session>, paced: bool, limited: bool) {
             shared.channels[5].set_tone(&[g, -g, 2.0, 0.0, -3.0, 1.0, 0.0, 4.0, 6.0, 0.0]);
             shared.channels[6].set_tone(&[0.0; 10]);
         }
+        // Practising: slower, faster, in another key and back, in the loop and
+        // after it, with a count-in and a jump on the way.
+        if block > 200 && block % 40 == 0 {
+            let step = block / 40;
+            shared.set_speed([1.0, 0.7, 0.72, 1.3, 1.5, 0.5][step % 6]);
+            shared.set_key([0, 0, 3, -6, 6, 0, 0][step % 7]);
+        }
+        if block == 1_210 {
+            shared.arm_count_in(&plan_count_in(&analysis(), 48_000, shared.position(), 1).unwrap());
+        }
+        if block == 1_500 {
+            shared.seek(5 * 48_000);
+        }
         assert_no_alloc(|| {
             processor.process_f32(&mut out_f32, 2);
             processor.process(&mut out_i16, 2); // odd block size, integer device
@@ -131,7 +146,7 @@ fn drive(session: &dyn Fn() -> Box<Session>, paced: bool, limited: bool) {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    assert!(!paced || shared.position() > 10 * 48_000, "it never played: {}", shared.position());
+    assert!(!paced || shared.position() > 7 * 48_000, "it never played: {}", shared.position());
     // Commands (session swap, click swap, monitor detach) are processed
     // inside the callback too: they must hand memory back, not free it.
     ctl.load(Some(session())).unwrap();

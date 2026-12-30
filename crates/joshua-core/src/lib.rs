@@ -37,6 +37,7 @@ pub mod metadata;
 pub mod metronome;
 pub mod mixer;
 pub mod peaks;
+pub mod practice;
 pub mod project;
 pub mod recording;
 pub mod resample;
