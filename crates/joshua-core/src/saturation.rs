@@ -164,7 +164,7 @@ fn find_ceiling(x: &[f32], sign: f32) -> Option<f32> {
         sum += (f64::from(FLOOR) + i as f64 * f64::from(BIN)) * w;
         weight += w;
     }
-    (weight > 0.0).then(|| (sum / weight) as f32 + BIN * 0.5)
+    (weight > 0.0).then_some((sum / weight) as f32 + BIN * 0.5)
 }
 
 /// Stretches of `x` (one polarity) above the knee that touch the ceiling.
