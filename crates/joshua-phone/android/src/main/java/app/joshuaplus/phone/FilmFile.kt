@@ -8,11 +8,11 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
 /** Units of time in the file, per second. */
-private const val TIMESCALE = 90_000L
+internal const val TIMESCALE = 90_000L
 private const val PICTURE = TIMESCALE / 30
 
 /** The next picture does not depend on others: the video can begin with it. */
-private const val KEY_PICTURE = 0x0200_0000
+internal const val KEY_PICTURE = 0x0200_0000
 private const val OTHER_PICTURE = 0x0101_0000
 
 /**
@@ -20,7 +20,7 @@ private const val OTHER_PICTURE = 0x0101_0000
  * was closed: Android's own `MediaMuxer` writes the index at the very end, and
  * a film without it is lost. This is an MP4 file in fragments (ISO 14496-12):
  * a header without pictures, and then, every half second, a small index
- * followed by the pictures it lists.
+ * followed by the pictures it lists. [FilmReader] reads it.
  */
 internal class FilmFile(to: File, private val size: Size, private val turned: Int) {
     private class Picture(val at: Long, val key: Boolean, val data: ByteArray)

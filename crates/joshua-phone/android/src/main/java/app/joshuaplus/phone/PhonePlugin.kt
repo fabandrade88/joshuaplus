@@ -12,6 +12,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
@@ -72,11 +73,18 @@ internal class CameraArgs {
 }
 
 @InvokeArg
-internal class VideoArgs {
+internal class FilmArgs {
     var film = ""
     var at = 0.0
-    var from = 0.0
-    var sound = ""
+    var copied = false
+    var look: Look? = null
+    var side = 0
+}
+
+@InvokeArg
+internal class VideoArgs {
+    lateinit var parts: Parts
+    lateinit var progress: Channel
     var to = ""
 }
 
@@ -234,16 +242,52 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun stopFilming(invoke: Invoke) = camera.stopFilm { invoke.finish(it::getOrThrow) }
 
+    // ── Videos to share ─────────────────────────────────────────────────────
+
+    /** Ends the video that is being made. */
+    @Volatile
+    private var making = Stop()
+
     @Command
-    fun filmRange(invoke: Invoke) {
-        val args = invoke.parseArgs(VideoArgs::class.java)
-        invoke.finishOn(files) { Video.range(File(args.film), args.at) }
+    fun filmShape(invoke: Invoke) {
+        val args = invoke.parseArgs(FilmArgs::class.java)
+        invoke.finishOn(files) { Video.shape(File(args.film)) }
     }
 
     @Command
-    fun joinVideo(invoke: Invoke) {
+    fun filmRange(invoke: Invoke) {
+        val args = invoke.parseArgs(FilmArgs::class.java)
+        invoke.finishOn(files) { Video.range(File(args.film), args.at, args.copied) }
+    }
+
+    @Command
+    fun filmStill(invoke: Invoke) {
+        val args = invoke.parseArgs(FilmArgs::class.java)
+        invoke.finishOn(files) {
+            value(Base64.encodeToString(Video.still(File(args.film), args.at, args.look, args.side), Base64.NO_WRAP))
+        }
+    }
+
+    @Command
+    fun makeVideo(invoke: Invoke) {
         val args = invoke.parseArgs(VideoArgs::class.java)
-        invoke.finishOn(files) { Video.join(File(args.film), args.from, File(args.sound), File(args.to)) }
+        val stop = Stop().also { making = it }
+        var told = 0.0
+        invoke.finishOn(files) {
+            Video.make(args.parts, File(args.to), stop) { done ->
+                // At most a hundred times.
+                if (done >= told + 0.01) {
+                    told = done
+                    args.progress.sendObject(value(done))
+                }
+            }
+        }
+    }
+
+    @Command
+    fun cancelVideo(invoke: Invoke) {
+        making.now()
+        invoke.resolve()
     }
 
     /** In the phone's own player. */

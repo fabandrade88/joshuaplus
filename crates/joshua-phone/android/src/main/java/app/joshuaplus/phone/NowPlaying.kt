@@ -32,6 +32,7 @@ internal class Song {
     var durationSecs = 0.0
     var positionSecs = 0.0
     var playing = false
+    var speed = 1f
 }
 
 /**
@@ -136,7 +137,7 @@ internal class NowPlaying(private val context: Context, private val events: Even
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(actions)
-                .setState(state, millis(song.positionSecs), if (song.playing) 1f else 0f)
+                .setState(state, millis(song.positionSecs), if (song.playing) song.speed else 0f)
                 .build()
         )
         if (shown) notifications.notify(PLAYER_NOTIFICATION, notification())
