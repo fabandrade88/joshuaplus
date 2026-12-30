@@ -8,6 +8,7 @@
 //   &paused=1 stops it. Its recordings: see phoneTakes.ts
 //   &folders=small|large|denied|offline adds folders of the user (large: 5,000 songs)
 //   Its playlists: see phoneLists.ts
+//   &android=1 says what the app says on Android
 //   &beats=none|odd|long|upbeat changes the open song's beat (long: 20 minutes)
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -16,6 +17,7 @@ import { mockLists } from "./phoneLists";
 import { mockTakes } from "./phoneTakes";
 
 const params = new URLSearchParams(location.search);
+if (params.get("android") === "1") Object.defineProperty(navigator, "userAgent", { value: "Android" });
 const state = params.get("state") ?? "home";
 const lang = params.get("lang") ?? "en";
 
