@@ -142,7 +142,8 @@ jobs:
     name: Rust and Swift (iPhone)
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
+    # Our Swift code uses what is new in the iOS 27 SDK.
+    runs-on: xcode-27
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '16.0'
     steps:

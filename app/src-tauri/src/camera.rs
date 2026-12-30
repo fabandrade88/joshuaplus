@@ -6,7 +6,6 @@
 //! film stays with its take (`joshua_core::take_video`), and a video to share
 //! is made from it with the mix as it is then.
 
-use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -244,7 +243,7 @@ pub async fn export_take_video(app: AppHandle, id: String) -> ApiResult<String> 
         let _ = std::fs::remove_file(&part.0);
         native::join_video(app, &film.path, range.from, &sound.0, &part.0)?;
         let io = |e: std::io::Error| ApiError::new("io", e.kind().to_string());
-        File::open(&part.0).and_then(|f| f.sync_all()).map_err(io)?;
+        joshua_core::security::flush_to_disk(&part.0).map_err(io)?;
         std::fs::rename(&part.0, &path).map_err(io)?;
         Ok(path.to_string_lossy().into_owned())
     })

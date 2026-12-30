@@ -256,6 +256,15 @@ pub fn atomic_write(dir: &Path, name: &str, bytes: &[u8], private: bool) -> Resu
     result
 }
 
+/// Waits until a finished file is really on the disk. The file is opened for
+/// writing because Windows refuses to flush one that is not.
+///
+/// # Errors
+/// I/O errors.
+pub fn flush_to_disk(path: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
 /// Characters that must never reach the UI or a file name: C0/C1 controls
 /// and Unicode bidi / invisible formatting characters (Trojan-Source style
 /// spoofing such as `song\u{202E}3pm.exe`).
