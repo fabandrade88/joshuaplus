@@ -50,21 +50,31 @@ pub fn start(app: AppHandle) {
 }
 
 fn tick(app: &AppHandle, state: &AppState) {
-    let levels = crate::devices::take_input_levels(state);
-    if !levels.is_empty() {
-        let _ = app.emit("input-levels", levels);
+    let ended = state.shared().is_ok_and(|s| s.take_ended());
+    if ended {
+        state.player.ended();
     }
-    let Ok(shared) = state.shared() else { return };
     if state.phone
         && let Some(engine) = lock(&state.engine).as_mut()
     {
         engine.collect_garbage();
     }
+    // Events would pile up for an interface that sleeps.
+    if crate::native::in_background() {
+        return;
+    }
+    let levels = crate::devices::take_input_levels(state);
+    if !levels.is_empty() {
+        let _ = app.emit("input-levels", levels);
+    }
+    let Ok(shared) = state.shared() else { return };
     let (rate, tracks) = match lock(&state.current).as_ref() {
         Some(song) => (song.session_rate, (song.project.tracks.len() + song.project.takes.len()).min(MAX_TRACKS)),
         None => return,
     };
-    let device_error = lock(&state.engine).as_ref().is_some_and(joshua_engine::Engine::has_device_error);
+    // A phone reports every change of route here, and plays on.
+    let device_error =
+        !state.phone && lock(&state.engine).as_ref().is_some_and(joshua_engine::Engine::has_device_error);
     let payload = TransportTick {
         position_secs: shared.position() as f64 / f64::from(rate.max(1)),
         playing: shared.is_playing(),
@@ -72,7 +82,7 @@ fn tick(app: &AppHandle, state: &AppState) {
         meters: shared.channels[..tracks].iter().map(|c| c.meter.take()).collect(),
         master: [shared.master_meter[0].take(), shared.master_meter[1].take()],
         song_meter: shared.song_bus.meter.take(),
-        ended: shared.take_ended(),
+        ended,
         device_error,
         recording: crate::recorder::is_recording(state),
     };

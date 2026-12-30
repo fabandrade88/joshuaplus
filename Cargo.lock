@@ -2113,6 +2113,7 @@ dependencies = [
  "joshua-core",
  "joshua-engine",
  "joshua-midi",
+ "joshua-phone",
  "log",
  "nix",
  "percent-encoding",
@@ -2170,6 +2171,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "joshua-phone"
+version = "0.5.8"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

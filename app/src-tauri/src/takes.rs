@@ -29,8 +29,9 @@ use crate::{devices, native};
 /// Time the system gets to change the sound route before devices are opened
 /// again: it reports the change to streams that are already running.
 const SETTLE: Duration = Duration::from_millis(300);
-/// How long a microphone may take to deliver sound (Bluetooth is slow).
-const FIRST_SOUND: Duration = Duration::from_secs(4);
+/// How long the microphone and the output may take to start (Bluetooth is
+/// slow).
+const FIRST_SOUND: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// Without sound for this long, something took the microphone away.
 const STALLED: Duration = Duration::from_millis(1_500);
@@ -215,9 +216,15 @@ fn open_microphone(app: &AppHandle, state: &AppState, place: &Place) -> ApiResul
     place.reopen(app, state)?;
     let rate = devices::open_system_input(state)?;
     let opened = Instant::now();
-    while !hears(state) {
+    // The song would stand still while its output opens, which looks like a
+    // recording that the phone interrupted.
+    while !(hears(state) && sounds(state)) {
         if opened.elapsed() > FIRST_SOUND {
-            return Err(ApiError::new("no_input", "the microphone delivers no sound"));
+            return Err(if hears(state) {
+                ApiError::no_audio()
+            } else {
+                ApiError::new("no_input", "the microphone delivers no sound")
+            });
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -230,6 +237,11 @@ fn waits(state: &AppState) -> u64 {
 
 fn hears(state: &AppState) -> bool {
     lock(&state.devices.inputs).iter().filter_map(|i| i.stream.as_ref()).any(|s| s.controls.frames() > 0)
+}
+
+/// The output runs (see `phone_player`, which opens it).
+fn sounds(state: &AppState) -> bool {
+    lock(&state.engine).as_ref().is_some_and(|e| !e.is_resting() && e.heartbeat() > 0)
 }
 
 fn close_microphone(app: &AppHandle, state: &AppState) {
@@ -247,6 +259,8 @@ fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     let _busy = lock(&state.takes.busy);
     recorder::note_latency(state);
     let Some(ended) = recorder::stop_capture(state, capture) else { return };
+    // The phone may be locked, and nothing plays any more.
+    let _awake = native::stay_awake(app);
     let waited = waits(state) > state.takes.waits.load(Ordering::Relaxed);
     let rate = lock(&state.current).as_ref().map_or(1, |s| s.session_rate.max(1));
     let place = Place { song_id: ended.song_id, secs: ended.start_pos as f64 / f64::from(rate), playing: false };
@@ -531,6 +545,7 @@ fn change_open_song(
         && let Ok(shared) = state.shared()
     {
         shared.play();
+        state.player.started();
     }
     changed.map(|()| view)
 }

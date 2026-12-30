@@ -16,6 +16,7 @@ mod mix;
 mod mp4_priming;
 mod native;
 mod phone;
+mod phone_player;
 mod player;
 mod recorder;
 mod settings;
@@ -34,7 +35,10 @@ use crate::state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(joshua_phone::init());
+    let result = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
@@ -60,6 +64,7 @@ pub fn run() {
                 state.jobs.start_worker(handle.clone());
                 state.jobs.start_separation_worker(handle.clone());
                 inbox::start(handle.clone());
+                phone_player::start(handle.clone());
                 ticker::start(handle);
                 return Ok(());
             }
@@ -109,6 +114,8 @@ pub fn run() {
             catalog::rescan_catalog_folder,
             catalog::remove_catalog_folder,
             catalog::import_catalog_song,
+            phone_player::set_play_queue,
+            phone_player::current_song,
             commands::cancel_job,
             commands::delete_song,
             commands::load_song,

@@ -2,6 +2,7 @@
   // The phone app's screens. They share the store and the backend with the
   // desktop app; only the layout is different.
   import { onMount } from "svelte";
+  import { api } from "../../api";
   import { app } from "../../app.svelte";
   import { catalog } from "../../catalog.svelte";
   import { takes } from "../../phoneTakes.svelte";
@@ -13,18 +14,31 @@
   onMount(() => {
     document.documentElement.classList.add("phone");
     void takes.init();
-    document.addEventListener("visibilitychange", takeSoundBack);
+    document.addEventListener("visibilitychange", catchUp);
     const unwatch = watchScreen();
     return () => {
-      document.removeEventListener("visibilitychange", takeSoundBack);
+      document.removeEventListener("visibilitychange", catchUp);
       unwatch();
     };
   });
 
-  /** A song opened during a call has no sound output: open it again after. */
-  function takeSoundBack(): void {
-    if (document.visibilityState !== "visible" || app.canPlay || app.songHeld || app.loadingId !== null) return;
-    void app.reopenSong(false);
+  // What comes next is decided while this page sleeps, so the backend has to
+  // know the list. Looking at another folder does not change it.
+  let queue: string[] = [];
+  $effect(() => {
+    const songs = app.playlist.map((s) => s.id);
+    if (songs.includes(app.song?.project.id ?? "")) queue = songs;
+    // A recording ends with its song: it needs the song that is open.
+    void api.setPlayQueue(queue, app.autoAdvance && !app.songHeld).catch(() => {});
+  });
+
+  /** Shows what happened while this page slept. */
+  async function catchUp(): Promise<void> {
+    if (document.visibilityState !== "visible") return;
+    await app.followSong();
+    // A song opened during a call has no sound output: open it again.
+    if (app.canPlay || app.songHeld || app.loadingId !== null) return;
+    await app.reopenSong(false);
   }
 
   $effect(() => {

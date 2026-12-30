@@ -33,6 +33,8 @@ const MAX_COPIES: usize = 8;
 /// that is only in the cloud is downloaded first.
 trait FolderAccess {
     fn pick(&self) -> ApiResult<Option<PickedFolder>>;
+    /// A new bookmark, if the folder was moved or renamed.
+    fn renew(&self, bookmark: &str) -> ApiResult<Option<PickedFolder>>;
     fn list(&self, bookmark: &str) -> ApiResult<Vec<FolderFile>>;
     fn copy(&self, bookmark: &str, path: &str, to: &Path) -> ApiResult<()>;
 }
@@ -40,6 +42,10 @@ trait FolderAccess {
 impl FolderAccess for AppHandle {
     fn pick(&self) -> ApiResult<Option<PickedFolder>> {
         native::pick_folder(self)
+    }
+
+    fn renew(&self, bookmark: &str) -> ApiResult<Option<PickedFolder>> {
+        native::renew_folder(self, bookmark)
     }
 
     fn list(&self, bookmark: &str) -> ApiResult<Vec<FolderFile>> {
@@ -165,12 +171,31 @@ fn add_folder(
     Ok(Some(scan))
 }
 
+/// What opens a folder now. A bookmark that is out of date still works, but
+/// may stop doing so: it is replaced at every chance.
+fn renewed(
+    ws: &Workspace,
+    imports: &FolderImports,
+    access: &impl FolderAccess,
+    id: &str,
+    bookmark: Bookmark,
+) -> Bookmark {
+    // Whether the folder can be read is for the next step to say.
+    let Ok(Some(folder)) = access.renew(bookmark.reveal()) else { return bookmark };
+    let new = Bookmark::new(folder.bookmark);
+    if let Err(e) = imports.change(ws, |catalog| catalog.renew_folder(id, &folder.name, new.clone())) {
+        log::warn!("could not renew the access to a folder: {e}");
+    }
+    new
+}
+
 fn rescan(ws: &Workspace, imports: &FolderImports, access: &impl FolderAccess, id: &str) -> ApiResult<Scan> {
     let bookmark = {
         let _file = lock(&imports.file);
         let catalog = Catalog::load(ws)?;
         catalog.folder(id).ok_or_else(|| catalog_error(CoreError::NotFound))?.bookmark.clone()
     };
+    let bookmark = renewed(ws, imports, access, id, bookmark);
     let files = list_files(access, &bookmark)?;
     imports.change(ws, |catalog| {
         let changes = catalog.rescan(ws, id, files)?;
@@ -203,6 +228,8 @@ fn import_song(
     if file.bytes > ws.limits().max_file_bytes {
         return Err(CoreError::from(RejectReason::TooLarge).into()); // before a long download
     }
+
+    let bookmark = renewed(ws, imports, access, folder, bookmark);
 
     // The copy is named after the title the user saw in the list, which the
     // song keeps if it has no tags.
@@ -326,6 +353,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     const SECRET: &str = "Ym9va21hcms=";
+    const RENEWED: &str = "bmV3IG9uZQ==";
 
     /// Answers like the system, with a real folder.
     struct Phone {
@@ -333,6 +361,8 @@ mod tests {
         gives_up: bool,
         /// What every call fails with, if anything.
         error: Option<&'static str>,
+        /// The folder was renamed: its bookmark is out of date.
+        moved: bool,
         copies: AtomicUsize,
     }
 
@@ -347,9 +377,15 @@ mod tests {
             Ok((!self.gives_up).then(|| PickedFolder { bookmark: SECRET.into(), name: "Band".into() }))
         }
 
+        fn renew(&self, bookmark: &str) -> ApiResult<Option<PickedFolder>> {
+            self.check()?;
+            let stale = self.moved && bookmark == SECRET;
+            Ok(stale.then(|| PickedFolder { bookmark: RENEWED.into(), name: "The Band".into() }))
+        }
+
         fn list(&self, bookmark: &str) -> ApiResult<Vec<FolderFile>> {
             self.check()?;
-            assert_eq!(bookmark, SECRET);
+            assert_eq!(bookmark, if self.moved { RENEWED } else { SECRET });
             let files = std::fs::read_dir(&self.dir).unwrap().flatten();
             let file = |e: std::fs::DirEntry| FolderFile {
                 path: e.file_name().into_string().unwrap(),
@@ -359,8 +395,9 @@ mod tests {
             Ok(files.map(file).collect())
         }
 
-        fn copy(&self, _: &str, path: &str, to: &Path) -> ApiResult<()> {
+        fn copy(&self, bookmark: &str, path: &str, to: &Path) -> ApiResult<()> {
             self.check()?;
+            assert_eq!(bookmark, if self.moved { RENEWED } else { SECRET });
             self.copies.fetch_add(1, Ordering::Relaxed);
             std::fs::copy(self.dir.join(path), to).map_err(|_| ApiError::new("file_gone", "gone"))?;
             Ok(())
@@ -384,7 +421,7 @@ mod tests {
             let tone = StereoBuffer::from_mono(8_000, tone).unwrap();
             joshua_core::wav::write_stereo_wav(&folder.join(name), &tone).unwrap();
         }
-        let phone = Phone { dir: folder, gives_up: false, error: None, copies: AtomicUsize::new(0) };
+        let phone = Phone { dir: folder, gives_up: false, error: None, moved: false, copies: AtomicUsize::new(0) };
         Setup { _dir: dir, ws, imports: FolderImports::default(), phone }
     }
 
@@ -454,6 +491,24 @@ mod tests {
         assert_eq!(s.ws.list_songs().unwrap().len(), 1);
         assert_eq!(s.listing().songs[0].song_id, Some(id));
         assert_eq!(std::fs::read_dir(s.ws.tmp_dir()).unwrap().count(), 0, "the copy is gone");
+    }
+
+    #[test]
+    fn the_access_to_a_folder_that_was_renamed_is_renewed() {
+        for (by, songs) in [("a tap", 1), ("a scan", 0)] {
+            let mut s = setup(&["a.wav"]);
+            let folder = s.add().folder;
+            s.phone.moved = true;
+            if songs == 1 {
+                s.tap(&folder, "a.wav").unwrap();
+            } else {
+                rescan(&s.ws, &s.imports, &s.phone, &folder).unwrap();
+            }
+            let catalog = Catalog::load(&s.ws).unwrap();
+            let known = catalog.folder(&folder).unwrap();
+            assert_eq!((known.bookmark.reveal(), known.name.as_str()), (RENEWED, "The Band"), "{by}");
+            assert_eq!(s.ws.list_songs().unwrap().len(), songs, "{by}");
+        }
     }
 
     #[test]

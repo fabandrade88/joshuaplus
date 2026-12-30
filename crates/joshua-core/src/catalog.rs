@@ -317,11 +317,19 @@ impl Catalog {
         files: Vec<FolderSong>,
     ) -> Result<Changes> {
         let changes = self.rescan(ws, id, files)?;
-        if let Some(folder) = self.folders.iter_mut().find(|f| f.id == id) {
-            folder.name = folder_name(name);
-            folder.bookmark = bookmark;
-        }
+        self.renew_folder(id, name, bookmark)?;
         Ok(changes)
+    }
+
+    /// Notes how the system finds a folder from now on, and what it is called.
+    ///
+    /// # Errors
+    /// [`CoreError::NotFound`] for an unknown folder.
+    pub fn renew_folder(&mut self, id: &str, name: &str, bookmark: Bookmark) -> Result<()> {
+        let folder = self.folders.iter_mut().find(|f| f.id == id).ok_or(CoreError::NotFound)?;
+        folder.name = folder_name(name);
+        folder.bookmark = bookmark;
+        Ok(())
     }
 
     /// Forgets a folder and its list. Its songs in the library stay, and

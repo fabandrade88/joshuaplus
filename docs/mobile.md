@@ -14,7 +14,9 @@ pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=
                   # recordings: see the parameters in preview/phoneTakes.ts
 ```
 
-`pnpm phone` uses the identifier `app.joshuaplus.mobile`, which is also what turns the phone behaviour on (`phone::is_phone`). Its library never mixes with the desktop app's.
+`pnpm phone` uses the identifier `app.joshuaplus.mobile`, which is also what turns the phone behaviour on (`phone::is_phone`). Its library never mixes with the desktop app's. What only the system can do has a stand-in there: a picked folder is an ordinary folder, sharing shows the file in the file manager, and the lock screen is missing.
+
+The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug --target aarch64-sim`, then `xcrun simctl install` and `launch`. It shows whether the app follows the lock screen, headphones and interruptions, but not everything: it keeps an app that has played awake after its sound session was closed (a minimal app does the same), and it opens the microphone of the Mac.
 
 ## What is different on a phone
 
@@ -31,9 +33,9 @@ pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=
   - The list is `.joshua/catalog.json`: names, sizes, dates and the bookmark that opens the folder again. The bookmark never reaches the interface, the log or an error message; the interface names a folder by its id and a song by its path, and only paths that the system listed are accepted. A damaged file counts as an empty catalogue. At most 20 folders and 20,000 songs.
   - A folder is read when it is added and when the user asks for it, not at every start. Titles come from the file names: reading tags would download files that are only in the cloud.
   - A song has one row: in the library once it is there, in its folder before that. Every import notes the file's folder, path, name, size and date with the song's id, so a new title, a moved file, or a folder removed and added again does not matter. A file with a new size is offered as a new version and becomes a second song; the first one stays. A file nobody made a note of is compared byte by byte with library songs of the same size after the copy, before it could be imported twice.
-  - `native.rs` reports `folder_denied` (choose the folder again), `folder_offline` and `file_gone`; other codes use the general texts.
+  - `native.rs` reports `folder_denied` (choose the folder again), `folder_offline` and `file_gone`; other codes use the general texts. A bookmark that went out of date, because the folder was moved or renamed, is replaced before every scan and copy.
   - The interface renders only the rows near the screen (`VirtualRows.svelte`). Try it with `&folders=small|large|denied|offline` in the preview; `large` has 5,000 songs.
-- **Sound** starts with the first song, not with the app, so opening Joshua+ does not stop other music.
+- **Sound** starts with the first song that is played, not with the app, so opening Joshua+ does not stop other music. See "Playing with the phone locked".
 - **The open song is read from disk while it plays** (`joshua_core::stream`); the desktop app keeps it decoded in memory. One thread decodes *pages*: 85 ms of every track, instruments and recordings, at the output rate. Finished pages go to the audio thread through a wait-free ring and come back through another. The audio thread only publishes where the playhead is and what loops, and the reader keeps the next 4 seconds ready, the start of the loop included.
   - *Together or not at all:* a page has all the tracks, so none can drift or drop out alone. If a page is late, the whole timeline waits in silence. `SharedState::underruns` counts this and the log mentions it; waiting after a seek does not count.
   - *Finding a place:* FLAC and WAV files say where every block belongs. Other formats (a song that is not separated) are indexed in the reader's spare time, so a jump in the first moments after opening one can take longer.
@@ -56,9 +58,30 @@ The musician plays along and records with the microphone the system is using. Th
 
 To measure on a real phone, since nothing here can: how late a take is with the built-in speaker and microphone, with a wired headset and with Bluetooth (record the metronome from the speaker, or tap along; compare with the click in the take); the rate each headset gives; how long the microphone takes to open; and that a call, the lock screen, unplugging the headphones, and closing the app from the app switcher each leave a take.
 
+## What the system does for the app
+
+`app/src-tauri/src/native.rs` has every function that asks the system for something. On an iPhone they reach Swift through a small Tauri plugin of our own, `crates/joshua-phone`; anywhere else `native/stand_in.rs` answers. The Swift side has one file per subject and no state that Rust could read elsewhere. Our Rust code stays free of `unsafe`: Tauri's plugin macro makes the call.
+
+- **Folders of other apps** (`Folders.swift`): the user picks a folder once and the app keeps a bookmark. A list has at most 5,000 songs, 12 folders deep, out of 50,000 entries looked at; hidden files, links and packages are left out, and files that are only in the cloud are listed under their real names. Copying one downloads it first, up to 1 GB.
+- **A provider that does not answer** never holds a caller for ever (`Patience.swift`): listing and copying give up with `folder_offline` after 60 seconds in which nothing moved, or 5 minutes if the provider does not say how far a download is. There is no limit to the whole time, and time in which iOS had stopped the app does not count. A failed copy leaves no file behind.
+- **The recording session** uses the mode `measurement`: iOS then leaves the microphone alone (no automatic gain, no filters), and the built-in speaker plays more quietly meanwhile. Bluetooth headphones keep playing in full quality, and the phone's own microphone records.
+
+## Playing with the phone locked
+
+The interface sleeps as soon as the phone is locked, so a thread of the backend does what playing needs (`phone_player.rs`):
+
+- **The lock screen** shows a song from the first time one is played. It is told only what it cannot know: iOS counts the seconds by itself. Its buttons use the same functions as the app's.
+- **The list goes on.** The interface says which songs surround the open one (`set_play_queue`); the thread opens the next one and sends `song-changed`. An interface that wakes up asks for the open song (`current_song`).
+- **The sound output is open only while something is heard.** It closes 2 seconds after a pause, and at once when headphones are unplugged or a call comes in. With the app out of sight the sound session is closed too, so nothing keeps a paused app awake (App Review Guideline 2.5.4). Everything that starts to play calls `PhonePlayer::started`, which opens the output without a delay.
+- **An output is replaced only if it stopped delivering sound.** iOS reports a change of headphones as an error although the stream plays on, and a gap would ruin a take.
+- **While recording,** the lock screen can pause but not leave the song.
+- **Separation waits** while nobody sees the app, even if a song plays: iOS closes apps that work that hard in the background, and the music would stop with them.
+
+To try on a real phone: the buttons on the lock screen, in Control Center and on headphones; a call and Siri during a song; Bluetooth headphones that come and go; a list that goes on for ten minutes with the phone locked; the first Play after a long pause with the phone locked; and in the battery settings, no background activity for a paused app.
+
 ## Building for iPhone
 
-Needs Xcode 26 or later with the iOS platform, `xcodegen`, and the phone in Developer Mode. The project in `src-tauri/gen/apple` is committed: do not run `tauri ios init` again unless Tauri asks for it, and then restore the `../../ios` source, the extra frameworks in `project.yml` and the icons.
+Needs Xcode 27 or later with the iOS platform, `xcodegen`, and the phone in Developer Mode. The project in `src-tauri/gen/apple` is committed: do not run `tauri ios init` again unless Tauri asks for it, and then restore the `../../ios` source (privacy manifest and translated permission texts), the script "Drop the camera text", the extra frameworks in `project.yml` and the icons.
 
 1. `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
 2. The first time only, let Xcode register the phone in your team: open `gen/apple/joshua-app.xcodeproj`, choose your team and the phone, and press Run. The build stops at "Build Rust Code", which only works through the Tauri command; by then the phone is registered.
@@ -77,7 +100,7 @@ Needs Xcode 26 or later with the iOS platform, `xcodegen`, and the phone in Deve
 
 With a free Apple account the installed app stops opening after 7 days; install it again.
 
-After changing `project.yml`, run `xcodegen generate` in `gen/apple`. The icon comes from `app/assets/icon-ios.svg`: 1024 px, no transparency.
+After changing `project.yml`, run `xcodegen generate` in `gen/apple`, without the folder `Externals` that a build leaves there. It also cuts `joshua-app_iOS/Info.plist` down to what `project.yml` says; the next build adds the rest again from `Info.plist` and `Info.ios.plist`. The icon comes from `app/assets/icon-ios.svg`: 1024 px, no transparency.
 
 Write down the time and memory shown under "Last separation", whether the phone gets hot, and whether the system closes the app.
 
@@ -95,16 +118,16 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | Guideline 5.1.1 | Privacy policy in App Store Connect and in the app | Screen done; `PRIVACY.md` must be on `main` |
 | Guideline 5.1.1 (iii) | Ask only for the data the task needs, with the system's picker | Songs and folders come from the system's picker; the app reads the chosen folder and no other |
 | Guideline 5.1.2 | Permission before sharing data with third parties, AI included | Nothing is shared |
-| Guideline 2.5.4 | Background modes only for their purpose | None used. Long separations: `BGContinuedProcessingTask` (iOS 26), never a silent audio stream |
+| Guideline 2.5.4 | Background modes only for their purpose | `audio`, for playing, and for a take recorded with it: the output and the session close when nothing is heard. Check on a device that a paused app is suspended. Separation waits while the app is out of sight; to go on: `BGContinuedProcessingTask` (iOS 26), never a silent audio stream |
 | Guideline 2.5.14 | Consent and a visible sign while recording | Done: the system asks at the first recording; a red bar with the time and the level stays on the screen until the microphone is closed |
-| Guideline 5.1.1 (ii) | Purpose strings match what the app does | `Info.plist` (shared with macOS) asks for the microphone, used only to record a take, and the camera, which the phone app does not use yet. The microphone text speaks of an audio interface: the phone needs its own, about recording yourself with a song |
+| Guideline 5.1.1 (ii) | Purpose strings match what the app does | The phone app has its own microphone text, in three languages (`Info.ios.plist`, `ios/*.lproj`); the camera text of the desktop app is removed by the build |
 | Guideline 3.1.1 | No license keys to unlock features | Cloud separation (own key) is not in the phone app |
 | Guidelines 5.2.2, 5.2.3 | Authorisation for third-party services; no media downloads | Lyrics are not in the phone app; only the user's own files |
 | Guideline 2.3.10 | No mention of other mobile platforms | Keep phone texts neutral |
 | Guideline 2.1 | Complete and tested on a device | Remove the "beta" mark from the phone app before submitting |
 | Privacy manifest | Collected data and required reason API | `ios/PrivacyInfo.xcprivacy`; compare with Xcode's privacy report |
 | Third-party SDKs | Manifest for listed SDKs | ONNX Runtime links Abseil and Protobuf, both listed: check at the first upload |
-| iCloud Backup | Exclude what can be made again | `ios/JoshuaPhone.m`; check on a device |
+| iCloud Backup | Exclude what can be made again | `Backup.swift` in `crates/joshua-phone`; check on a device |
 | Export compliance | Encryption questions | TLS comes from rustls, not from iOS: answer accordingly |
-| Upcoming requirements | Xcode 26 and the iOS 26 SDK or later | Needs Xcode |
+| Upcoming requirements | Xcode 26 and the iOS 26 SDK or later | Builds with Xcode 27 and the iOS 27 SDK |
 | App icon | 1024 × 1024, no transparency | Done |

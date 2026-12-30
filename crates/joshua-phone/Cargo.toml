@@ -1,0 +1,19 @@
+[package]
+name = "joshua-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Joshua+ on the iPhone: the Swift code that talks to iOS"
+# Tauri's build script finds the Swift package through this name.
+links = "joshua-phone"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+serde = "1.0"
+tauri = { version = "2.13.1", default-features = false, features = ["wry"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2.8", features = ["build"] }
+
+[lints]
+workspace = true

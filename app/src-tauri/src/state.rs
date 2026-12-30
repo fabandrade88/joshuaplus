@@ -62,6 +62,8 @@ pub struct AppState {
     pub videos: crate::video::VideoSaves,
     /// Songs on their way from the user's folders (phone app).
     pub catalog: crate::catalog::FolderImports,
+    /// Playing on with the phone locked.
+    pub player: crate::phone_player::PhonePlayer,
 }
 
 /// Locks ignoring poisoning: a panicked holder never leaves our data in an
@@ -96,6 +98,7 @@ impl AppState {
             takes: crate::takes::PhoneTakes::default(),
             videos: crate::video::VideoSaves::default(),
             catalog: crate::catalog::FolderImports::default(),
+            player: crate::phone_player::PhonePlayer::default(),
         }
     }
 
@@ -152,10 +155,11 @@ impl AppState {
         lock(&self.settings).separator == SeparatorChoice::Studio && !self.model_installed()
     }
 
-    /// Phones open the sound output with the first song instead of with the
-    /// app, so opening Joshua+ does not stop the music already playing.
+    /// Phones look for the sound output with the first song instead of with
+    /// the app, and open it when something plays (see `phone_player`).
     pub fn ensure_engine(&self) {
-        let running = lock(&self.engine).as_ref().is_some_and(|e| !e.has_device_error());
+        // The phone player replaces a stream that broke.
+        let running = lock(&self.engine).as_ref().is_some_and(|e| self.phone || !e.has_device_error());
         if !running {
             self.start_engine();
         }
@@ -166,9 +170,10 @@ impl AppState {
         let device = lock(&self.settings).output_device.clone();
         let mut engine = lock(&self.engine);
         *engine = None; // stop the old stream first
-        let result = Engine::start(device.as_deref()).or_else(|e| {
+        let start = if self.phone { Engine::start_resting } else { Engine::start };
+        let result = start(device.as_deref()).or_else(|e| {
             log::warn!("output device unavailable ({e}), falling back to default");
-            Engine::start(None)
+            start(None)
         });
         match result {
             Ok(e) => {

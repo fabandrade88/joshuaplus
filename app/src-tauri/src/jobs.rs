@@ -469,7 +469,10 @@ fn run_separation(app: &AppHandle, job: &Separation) {
         // Guideline 4.2.3): without it this fails with `model_missing`.
         let separator = state.separator()?;
         reporter.running();
-        let progress = |stage: ImportStage, p: f32| reporter.progress(stage, p);
+        let progress = |stage: ImportStage, p: f32| {
+            wait_until_seen(&job.cancel);
+            reporter.progress(stage, p);
+        };
         let stems = separate_song(&ws, &job.song_id, separator.as_ref(), state.stem_format(), &progress, &job.cancel)?;
         publish(&state, &ws, stems)
     };
@@ -478,6 +481,15 @@ fn run_separation(app: &AppHandle, job: &Separation) {
         // The song was deleted meanwhile, or the user changed their mind.
         Err(_) if job.cancel.load(Ordering::Relaxed) => reporter.failed(CoreError::Cancelled.into()),
         Err(e) => reporter.failed(e),
+    }
+}
+
+/// A phone that plays a song while it is locked keeps the app running, but
+/// only for the song: iOS closes apps that work this hard in the background,
+/// and the music would stop with it.
+fn wait_until_seen(cancel: &AtomicBool) {
+    while crate::native::in_background() && !cancel.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
