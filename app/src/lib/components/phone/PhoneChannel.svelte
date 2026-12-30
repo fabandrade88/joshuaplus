@@ -90,18 +90,16 @@
       {#if hint}<p>{hint}</p>{/if}
       {#each extras as extra (extra.label)}
         <label>
-          <span class="name"><span>{extra.label}</span><span class="db tabular">{extra.busy ? "…" : extra.text}</span></span>
+          <span class="name"><span>{extra.label}</span><span class="db tabular">{extra.text}</span></span>
           <input
             type="range"
             min={extra.min}
             max={extra.max}
             step="0.01"
             value={extra.value}
-            disabled={extra.busy}
             aria-valuetext={extra.text}
             style={`--fill:${color};--pct:${share(extra)}%`}
-            oninput={(e) => !extra.slow && extra.onchange(Number(e.currentTarget.value))}
-            onchange={(e) => extra.slow && extra.onchange(Number(e.currentTarget.value))}
+            oninput={(e) => extra.onchange(Number(e.currentTarget.value))}
           />
         </label>
       {/each}

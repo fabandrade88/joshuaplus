@@ -53,7 +53,7 @@ export const phoneHelpEn: PhoneHelp = {
       "Use headphones, best with a cable. With the speaker, the microphone records the song too.",
       "Do you have an audio interface? Connect it, tap {phone.input.title} and choose the channel: its bar moves when you play.",
       "Tap ● to record along with the song and {phone.record.stop} to finish.",
-      "The recording is kept as you played it. Set its volume with its bar. With separated instruments, {mix.balanceShort} puts it in place of the original instrument.",
+      "The recording is kept as you played it. Set its volume with its bar and, with separated instruments, mute the one you play with M.",
       "Does the recording sound late or early? Set it right in {phone.takes.timing}.",
     ],
   },

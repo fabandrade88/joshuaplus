@@ -4,6 +4,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod backfill;
+#[cfg(desktop)]
+mod balance;
 mod camera;
 mod catalog;
 mod commands;
@@ -182,7 +184,6 @@ pub fn run() {
             commands::start_recording,
             commands::stop_recording,
             commands::update_take,
-            commands::delete_take,
             takes::start_take,
             takes::stop_take,
             takes::list_takes,
@@ -194,8 +195,10 @@ pub fn run() {
             takes::save_left_recording,
             takes::discard_recording,
             mix::reset_mix,
-            mix::auto_balance,
-            mix::match_tone,
+            #[cfg(desktop)]
+            balance::auto_balance,
+            #[cfg(desktop)]
+            balance::match_tone,
             guide::get_lyrics,
             guide::set_lyrics,
             guide::set_lyrics_offset,

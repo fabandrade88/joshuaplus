@@ -53,7 +53,7 @@ export const phoneHelpDe: PhoneHelp = {
       "Nimm Kopfhörer, am besten mit Kabel. Über den Lautsprecher nimmt das Mikrofon auch den Song auf.",
       "Hast du ein Audio-Interface? Schließ es an, tippe auf {phone.input.title} und wähle den Kanal: Sein Balken bewegt sich, wenn du spielst.",
       "Tippe auf ●, um zum Song aufzunehmen, und auf {phone.record.stop}, um zu beenden.",
-      "Die Aufnahme bleibt, wie du gespielt hast. Ihre Lautstärke stellst du am Balken ein. Bei getrennten Instrumenten setzt {mix.balanceShort} sie an die Stelle des Originals.",
+      "Die Aufnahme bleibt, wie du gespielt hast. Ihre Lautstärke stellst du am Balken ein. Bei getrennten Instrumenten schaltest du deins mit M stumm.",
       "Klingt die Aufnahme zu spät oder zu früh? Stell es unter {phone.takes.timing} richtig.",
     ],
   },

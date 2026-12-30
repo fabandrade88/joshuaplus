@@ -1109,7 +1109,13 @@ class AppStore {
   }
 
   async deleteTake(id: string): Promise<void> {
-    const view = await this.guard(() => api.deleteTake(id));
+    const view = await this.guard(() => api.removeTake(id));
+    if (view) this.applySongView(view);
+  }
+
+  /** Hears a kept take in place of the one of the same input. */
+  async useTake(id: string): Promise<void> {
+    const view = await this.guard(() => api.useTake(id));
     if (view) this.applySongView(view);
   }
 

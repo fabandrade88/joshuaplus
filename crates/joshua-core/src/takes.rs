@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, RejectReason, Result};
-use crate::project::{SongProject, TakeSettings};
+use crate::project::{MAX_TAKES, SongProject, TakeSettings};
 use crate::recording::AlignedTake;
 use crate::security::{
     Limits, atomic_write, flush_to_disk, open_regular, random_suffix, resolve_within, sanitize_title,
@@ -32,11 +32,11 @@ use crate::workspace::{TAKES_DIR, Workspace, real_dir};
 
 const HISTORY_FILE: &str = "history.json";
 const HISTORY_VERSION: u32 = 1;
-/// Most takes a song can have before the user has to delete some to record.
-pub const MAX_KEPT_TAKES: usize = 100;
-/// Most takes read. Recordings saved after a crash may exceed the limit
-/// above.
-const MAX_READ_TAKES: usize = 2 * MAX_KEPT_TAKES;
+/// Most takes read. The app stops recording far below (see its `limits.rs`);
+/// recordings saved after a crash, or by a version with another limit, may
+/// exceed that.
+const MAX_READ_TAKES: usize = 200;
+const SAVED_TOGETHER_SECS: u64 = 5;
 /// Farthest a take can be moved by hand, in milliseconds.
 pub const MAX_SHIFT_MS: f32 = 500.0;
 /// Longest name of a take.
@@ -241,7 +241,9 @@ impl<'a> TakeHistory<'a> {
         resolve_within(&self.song_dir, file).is_ok_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
     }
 
-    fn number(&self) -> u32 {
+    /// Number of the next take.
+    #[must_use]
+    pub fn number(&self) -> u32 {
         next_take_number(self.takes.iter().map(|t| &t.settings))
     }
 
@@ -282,10 +284,88 @@ impl<'a> TakeHistory<'a> {
         entries
     }
 
-    /// Whether another take can be recorded.
+    /// How many takes the song has.
     #[must_use]
-    pub fn has_room(&self) -> bool {
-        self.takes.len() < MAX_KEPT_TAKES
+    pub fn count(&self) -> usize {
+        self.takes.len()
+    }
+
+    /// How many times the song was recorded. Takes of several inputs that were
+    /// recorded together count once; versions before 0.6 noted the time of each
+    /// one as it was saved, moments apart.
+    #[must_use]
+    pub fn recordings(&self) -> usize {
+        let mut times: Vec<u64> = self.takes.iter().map(|t| t.settings.created_unix).collect();
+        times.sort_unstable();
+        times.dedup_by(|time, first| *time - *first <= SAVED_TOGETHER_SECS);
+        times.len()
+    }
+
+    /// Adds takes that are in the song's folder already, one for each input
+    /// that was recorded. Each is heard in place of the one of its input, with
+    /// the level, place, room and tone the user gave that one, which is kept.
+    ///
+    /// # Errors
+    /// I/O errors.
+    pub fn record_over(&mut self, new: Vec<TakeSettings>) -> Result<()> {
+        for mut settings in new {
+            if let Some(old) = self.takes.iter().find(|t| t.active && t.settings.name == settings.name) {
+                let old = &old.settings;
+                (settings.gain_db, settings.pan, settings.room, settings.solo) =
+                    (old.gain_db, old.pan, old.room, old.solo);
+                // Same input, same instrument: its tone match still applies.
+                (settings.tone, settings.tone_eq, settings.body) = (old.tone, old.tone_eq, old.body);
+            }
+            self.takes.push(Take { settings, shift_ms: 0.0, active: false });
+            self.replace_heard(self.takes.len() - 1);
+        }
+        self.settle()
+    }
+
+    /// Hears a kept take in place of the one of the same input, as the user
+    /// left it. The takes of other inputs play on.
+    ///
+    /// # Errors
+    /// Unknown take or I/O errors.
+    pub fn choose(&mut self, id: &str) -> Result<()> {
+        let i = self.index(id)?;
+        self.replace_heard(i);
+        if self.takes.iter().filter(|t| t.active).count() > MAX_TAKES {
+            return Err(RejectReason::InvalidProject.into());
+        }
+        self.settle()
+    }
+
+    /// Deletes a take of one input among several. If it was heard, the newest
+    /// that is left of that input takes its place.
+    ///
+    /// # Errors
+    /// Unknown take or I/O errors.
+    pub fn delete_choice(&mut self, id: &str) -> Result<()> {
+        let take = &self.takes[self.index(id)?];
+        if take.active {
+            let name = take.settings.name.clone();
+            let left = (0..self.takes.len()).filter(|i| !self.takes[*i].active && self.takes[*i].settings.name == name);
+            if let Some(newest) = left.max_by_key(|i| self.takes[*i].settings.created_unix) {
+                self.replace_heard(newest);
+                self.settle()?;
+            }
+        }
+        self.delete(id)
+    }
+
+    /// Makes a take the one heard of its input, in the same place of the mixer.
+    fn replace_heard(&mut self, chosen: usize) {
+        let name = self.takes[chosen].settings.name.clone();
+        let place = self.takes.iter().position(|t| t.active && t.settings.name == name);
+        for take in self.takes.iter_mut().filter(|t| t.settings.name == name) {
+            take.active = false;
+        }
+        self.takes[chosen].active = true;
+        self.takes[chosen].settings.muted = false;
+        if let Some(place) = place {
+            self.takes.swap(place, chosen);
+        }
     }
 
     /// Saves a recording as the take that is heard; the others are kept.
@@ -334,21 +414,27 @@ impl<'a> TakeHistory<'a> {
     }
 
     fn play_only(&mut self, chosen: Option<usize>) -> Result<()> {
-        // Files another version could write over get a name of their own. The
-        // old name goes away once nothing refers to it.
+        for (i, take) in self.takes.iter_mut().enumerate() {
+            take.active = Some(i) == chosen;
+            if take.active {
+                (take.settings.muted, take.settings.solo) = (false, false);
+            }
+        }
+        self.settle()
+    }
+
+    /// Saves which takes are heard. The files of the others that another
+    /// version could write over get a name of their own first; the old name
+    /// goes away once nothing refers to it.
+    fn settle(&mut self) -> Result<()> {
         let mut renamed = Vec::new();
         for i in 0..self.takes.len() {
-            let heard = Some(i) == chosen;
-            if self.takes[i].active && !heard && parse_recorded(&self.takes[i].settings.file).is_none() {
+            if !self.takes[i].active && parse_recorded(&self.takes[i].settings.file).is_none() {
                 let old = self.takes[i].settings.file.clone();
                 if let Some(new) = self.second_name(&self.takes[i].settings)? {
                     self.takes[i].settings.file.clone_from(&new);
                     renamed.push((old, new));
                 }
-            }
-            self.takes[i].active = heard;
-            if heard {
-                (self.takes[i].settings.muted, self.takes[i].settings.solo) = (false, false);
             }
         }
         let saved = self.save();
@@ -597,12 +683,12 @@ mod tests {
     }
 
     #[test]
-    fn a_full_history_asks_the_user_instead_of_deleting() {
+    fn a_recording_is_saved_however_many_there_are() {
         let (_dir, ws, song) = library();
         record(&ws, &song, 1);
         let mut history = TakeHistory::open(&ws, &song).unwrap();
         let first = history.takes[0].clone();
-        for n in 2..=MAX_KEPT_TAKES as u32 {
+        for n in 2..=100_u32 {
             let mut take = first.clone();
             take.active = false;
             (take.settings.id, take.settings.file) = (format!("take-{n}"), recorded_name(1, 0, &format!("{n:016x}")));
@@ -614,13 +700,84 @@ mod tests {
             history.takes.push(take);
         }
         history.save().unwrap();
-        assert!(!TakeHistory::open(&ws, &song).unwrap().has_room());
-        // One that a crash left behind is saved all the same.
+        // One that a crash left behind, for instance.
         record(&ws, &song, 101);
-        assert_eq!(count(&ws, &song), MAX_KEPT_TAKES + 1);
-        TakeHistory::open(&ws, &song).unwrap().delete("take-7").unwrap();
-        TakeHistory::open(&ws, &song).unwrap().delete("take-8").unwrap();
-        assert!(TakeHistory::open(&ws, &song).unwrap().has_room());
+        assert_eq!(TakeHistory::open(&ws, &song).unwrap().count(), 101);
+    }
+
+    /// What the desktop app does: the sound of each input is in the song's
+    /// folder as `take-<n>.wav`, then the takes are added.
+    fn record_inputs(ws: &Workspace, song: &str, minute: u64, inputs: &[&str]) {
+        let mut history = TakeHistory::open(ws, song).unwrap();
+        let first = history.number();
+        let dir = ws.takes_dir(song).unwrap();
+        let new = inputs.iter().zip(first..).map(|(input, n)| {
+            write_stereo_wav(&dir.join(format!("take-{n}.wav")), &sound(n as f32 / 100.0, 800)).unwrap();
+            let file = format!("{TAKES_DIR}/take-{n}.wav");
+            TakeSettings::as_recorded(format!("take-{n}"), (*input).to_owned(), file, 0.0, minute * 60)
+        });
+        history.record_over(new.collect()).unwrap();
+    }
+
+    fn level(ws: &Workspace, song: &str, id: &str) -> u32 {
+        let take = list(ws, song).into_iter().find(|t| t.settings.id == id).unwrap();
+        let mut wav = hound::WavReader::open(ws.song_dir(song).unwrap().join(take.settings.file)).unwrap();
+        let first = wav.samples::<i32>().next().unwrap().unwrap();
+        (f64::from(first) / 83_886.08).round() as u32
+    }
+
+    #[test]
+    fn recording_over_an_input_keeps_what_was_there() {
+        let (_dir, ws, song) = library();
+        record_inputs(&ws, &song, 1, &["Drums", "Guitar"]);
+        let mut project = ws.load_project(&song).unwrap();
+        (project.takes[0].gain_db, project.takes[0].room, project.takes[0].muted) = (-4.0, 0.5, true);
+        project.takes[1].muted = true;
+        ws.save_project(&project).unwrap();
+        record_inputs(&ws, &song, 2, &["Drums"]);
+
+        assert_eq!(heard(&ws, &song), ["take-3", "take-2"], "in its place, and the guitar plays on");
+        let takes = ws.load_project(&song).unwrap().takes;
+        assert_eq!((takes[0].gain_db, takes[0].room, takes[0].muted), (-4.0, 0.5, false), "the mix of its input");
+        assert!(takes[1].muted, "nothing happens to another input");
+        let history = TakeHistory::open(&ws, &song).unwrap();
+        assert_eq!((history.count(), history.recordings()), (3, 2), "drums and guitar were recorded together");
+        // The first take has a name that an older version cannot write over.
+        let first = list(&ws, &song).into_iter().find(|t| t.settings.id == "take-1").unwrap();
+        assert!(!first.active && parse_recorded(&first.settings.file).is_some(), "{}", first.settings.file);
+        assert_eq!([1, 2, 3].map(|n| level(&ws, &song, &format!("take-{n}"))), [1, 2, 3], "each has its own sound");
+    }
+
+    #[test]
+    fn any_kept_take_of_an_input_can_be_heard_again() {
+        let (_dir, ws, song) = library();
+        for minute in 1..=3 {
+            record_inputs(&ws, &song, minute, &["Drums", "Guitar"]);
+        }
+        assert_eq!(heard(&ws, &song), ["take-5", "take-6"]);
+        TakeHistory::open(&ws, &song).unwrap().choose("take-1").unwrap();
+        assert_eq!(heard(&ws, &song), ["take-1", "take-6"]);
+        // Deleting the one that is heard brings back the newest that is left.
+        TakeHistory::open(&ws, &song).unwrap().delete_choice("take-1").unwrap();
+        assert_eq!(heard(&ws, &song), ["take-5", "take-6"]);
+        TakeHistory::open(&ws, &song).unwrap().delete_choice("take-3").unwrap();
+        assert_eq!(heard(&ws, &song), ["take-5", "take-6"], "a kept one goes without a trace in the mixer");
+        TakeHistory::open(&ws, &song).unwrap().delete_choice("take-5").unwrap();
+        assert_eq!(heard(&ws, &song), ["take-6"], "the last drums are gone");
+        assert_eq!([2, 4, 6].map(|n| level(&ws, &song, &format!("take-{n}"))), [2, 4, 6]);
+        let files = std::fs::read_dir(ws.takes_dir(&song).unwrap()).unwrap().count();
+        assert_eq!(files, 4, "three guitars and the history");
+    }
+
+    #[test]
+    fn two_takes_of_one_input_from_an_old_version_are_kept() {
+        let (_dir, ws, song) = library();
+        record_inputs(&ws, &song, 1, &["Drums", "Drums 2"]);
+        let mut project = ws.load_project(&song).unwrap();
+        project.takes[1].name = "Drums".into();
+        ws.save_project(&project).unwrap();
+        record_inputs(&ws, &song, 2, &["Drums"]);
+        assert_eq!((heard(&ws, &song), count(&ws, &song)), (vec!["take-3".to_owned()], 3));
     }
 
     #[test]

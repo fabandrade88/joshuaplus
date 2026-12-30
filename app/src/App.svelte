@@ -9,6 +9,7 @@
   import Home from "./lib/components/Home.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
   import ExportDialog from "./lib/components/ExportDialog.svelte";
+  import TakesDialog from "./lib/components/TakesDialog.svelte";
   import ExportsView from "./lib/components/ExportsView.svelte";
   import VideoStudio from "./lib/components/VideoStudio.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
@@ -92,6 +93,7 @@
 
 {#if !app.phone}
   <ExportDialog />
+  <TakesDialog />
   {#if app.view.kind === "song" && app.song && (app.chordsOn || app.lyricsOn)}<GuideWindow />{/if}
   {#if app.videoOpen}<VideoStudio />{/if}
 {/if}

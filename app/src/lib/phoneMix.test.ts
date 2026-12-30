@@ -5,7 +5,6 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn(), open: vi.fn() })
 vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: vi.fn() }));
 vi.mock("./api", () => ({ isApiError: () => false, api: {}, events: {} }));
 
-const { app } = await import("./app.svelte");
 const { i18n } = await import("./i18n/index.svelte");
 const { panExtra, panText, takeExtras } = await import("./phoneMix");
 
@@ -16,7 +15,6 @@ const take = (more: Partial<TakeSettings> = {}): TakeSettings => ({
 
 beforeEach(() => {
   i18n.locale = "en";
-  app.matchingTone = [];
 });
 
 describe("pan", () => {
@@ -30,14 +28,12 @@ describe("pan", () => {
 });
 
 describe("a take's settings", () => {
-  it("are all off for a take as it was played", () => {
-    expect(takeExtras(take()).map((e) => e.value)).toEqual([0, 0, 0, 0]);
+  it("are its place and the room, both off for a take as it was played", () => {
+    expect(takeExtras(take()).map((e) => [e.label, e.value])).toEqual([["Pan", 0], ["Room", 0]]);
   });
-  it("measure the original instrument once", () => {
-    const tone = (t: TakeSettings) => takeExtras(t)[2]!;
-    expect(tone(take()).slow).toBe(true);
-    expect(tone(take({ toneEq: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], tone: 0.4 }))).toMatchObject({ slow: false, value: 0.4 });
-    app.matchingTone = ["take-1"];
-    expect(tone(take()).busy).toBe(true);
+  it("can still turn off a tone match from before", () => {
+    const matched = take({ toneEq: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], tone: 0.4, body: 0.3 });
+    expect(takeExtras(matched).map((e) => e.value)).toEqual([0, 0, 0.4, 0.3]);
+    expect(takeExtras({ ...matched, tone: 0, body: 0 })).toHaveLength(4);
   });
 });

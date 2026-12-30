@@ -3,6 +3,7 @@
   // into a single "Song" strip, leaving room for recording channels later.
   import { app } from "../app.svelte";
   import { i18n } from "../i18n/index.svelte";
+  import { keptTakes } from "../keptTakes.svelte";
   import { STEM_COLORS, stemLabelKey } from "../stems";
   import ChannelStrip from "./ChannelStrip.svelte";
   import ClickPedal from "./ClickPedal.svelte";
@@ -19,6 +20,12 @@
   // appear (first take, an interface plugged in), the song's tracks fold into
   // one strip so nothing hides off screen. Expanding them is the user's call.
   const hasExtra = $derived(app.liveInputs.length > 0 || !!app.drums?.connected || takes.length > 0);
+  // The song with other takes, or another song.
+  $effect(() => {
+    void app.song;
+    void keptTakes.refresh();
+  });
+
   let seen = "";
   $effect(() => {
     const key = `${project?.id ?? ""}:${hasExtra}`;
@@ -126,6 +133,10 @@
         <div class="group takes">
           <header>
             <span class="group-name">{i18n.t("record.takes")}</span>
+            <button class="toggle" title={i18n.t("record.keptOpen")} onclick={() => (keptTakes.open = true)}>
+              <Icon name="mic" size={13} />
+              <span class="toggle-text tabular">{i18n.t("record.keptShort", { n: keptTakes.recordings, max: keptTakes.most })}</span>
+            </button>
             <button class="toggle" title={i18n.t("mix.balanceHint")} disabled={app.balancing} onclick={() => app.autoBalance()}>
               <Icon name="spark" size={13} />
               <span class="toggle-text">{app.balancing ? i18n.t("mix.balancing") : i18n.t("mix.balanceShort")}</span>

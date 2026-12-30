@@ -24,7 +24,7 @@ beforeEach(() => {
     importCatalogSong: vi.fn(async () => "copied"),
     listCatalog: vi.fn(async () => []),
   });
-  app.info = { phone: true, modelInstalled: true, limits: { separatedSongs: 10, lists: 1 } } as typeof app.info;
+  app.info = { phone: true, modelInstalled: true, limits: { separatedSongs: 10, lists: 2, takes: 5 } } as typeof app.info;
   app.jobs = [];
 });
 
@@ -56,7 +56,7 @@ describe("the limit of separated songs", () => {
   });
 
   it("does not exist on a computer", () => {
-    app.info = { phone: false, limits: { separatedSongs: null, lists: null } } as typeof app.info;
+    app.info = { phone: false, limits: { separatedSongs: null, lists: null, takes: 10 } } as typeof app.info;
     app.songs = library(60, 0);
     expect(app.separationsFull).toBe(false);
   });

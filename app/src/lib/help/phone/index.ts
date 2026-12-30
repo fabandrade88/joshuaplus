@@ -92,7 +92,7 @@ export const TOPICS: Topic[] = [
       { kind: "icon", icon: "headphones" },
       { kind: "line", label: "phone.input.title", value: { text: "USB" } },
       { kind: "controls", lit: "record" },
-      { kind: "button", icon: "spark", label: "mix.balanceShort", second: true },
+      { kind: "mixer", lit: "level" },
       { kind: "line", label: "phone.takes.timing", value: { text: "10 ms" } },
     ],
   },

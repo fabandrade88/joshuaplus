@@ -5,7 +5,8 @@ What goes into App Store Connect, in the three languages of the app. Limits (App
 The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which uses invented songs only: `app/preview/store.ts`.
 
 - Category: Music. Second category: Photo & Video
-- Support address: https://github.com/fabandrade88/joshuaplus/issues
+- Support address: https://github.com/fabandrade88/joshuaplus/blob/main/SUPPORT.md (has to be on `main` before the app is sent for review)
+- Contact and support e-mail: suporte@automacao247.com
 - Privacy policy: https://github.com/fabandrade88/joshuaplus/blob/main/PRIVACY.md
 
 ## Answers in App Store Connect
@@ -25,7 +26,7 @@ The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which
 >
 > There is no account, no purchase and no advertising. Songs, recordings and videos stay on the device.
 >
-> Limits, the same for everybody: 10 separated songs at a time and one playlist. "Free up" at the end of a song's screen makes room for another song. Nothing in the app is locked or sold.
+> Limits, the same for everybody: 10 separated songs at a time, five recordings of each song and two playlists. "Free up" at the end of a song's screen makes room for another song. Nothing in the app is locked or sold.
 >
 > Background audio: the song goes on with the screen locked and is controlled from the lock screen. Nothing runs in the background when no song plays and nothing is being recorded.
 >
@@ -61,7 +62,7 @@ PLAY ALONG
 
 RECORD YOURSELF
 • With the microphone of the iPhone or with a USB audio interface
-• As many takes as you like, each saved exactly as you played it
+• Up to 5 takes of every song, each saved exactly as you played it
 
 MAKE A VIDEO
 • Film yourself while you play, with the good sound of your recording
@@ -69,7 +70,7 @@ MAKE A VIDEO
 
 BRING YOUR SONGS
 • From the Files app or from a whole folder of yours
-• A playlist for your band, your lessons or your next concert
+• Two playlists, for your band, your lessons or your next concert
 • Goes on playing with the screen locked
 
 PRIVATE
@@ -103,7 +104,7 @@ TOQUE JUNTO
 
 GRAVE-SE
 • Com o microfone do iPhone ou com uma interface de áudio USB
-• Quantas gravações quiser, cada uma salva exatamente como você tocou
+• Até 5 gravações por música, cada uma salva exatamente como você tocou
 
 FAÇA UM VÍDEO
 • Filme-se tocando, com o som bom da sua gravação
@@ -111,7 +112,7 @@ FAÇA UM VÍDEO
 
 TRAGA SUAS MÚSICAS
 • Do app Arquivos ou de uma pasta inteira sua
-• Uma lista para a banda, as aulas ou o próximo show
+• Duas listas, para a banda, as aulas ou o próximo show
 • Continua tocando com a tela bloqueada
 
 PRIVADO
@@ -145,7 +146,7 @@ MITSPIELEN
 
 AUFNEHMEN
 • Mit dem Mikrofon des iPhones oder einem USB-Audiointerface
-• So viele Aufnahmen, wie du willst, jede genau so gespeichert, wie du gespielt hast
+• Bis zu 5 Aufnahmen je Song, jede genau so gespeichert, wie du gespielt hast
 
 VIDEO ERSTELLEN
 • Film dich beim Spielen, mit dem guten Ton deiner Aufnahme
@@ -153,7 +154,7 @@ VIDEO ERSTELLEN
 
 DEINE SONGS
 • Aus der App „Dateien“ oder aus einem ganzen Ordner von dir
-• Eine Liste für die Band, den Unterricht oder das nächste Konzert
+• Zwei Listen, für die Band, den Unterricht oder das nächste Konzert
 • Spielt bei gesperrtem Bildschirm weiter
 
 PRIVAT

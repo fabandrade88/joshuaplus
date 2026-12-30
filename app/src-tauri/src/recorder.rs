@@ -22,12 +22,13 @@ use joshua_core::project::{MAX_TAKES, TakeSettings};
 use joshua_core::recording::{AlignedTake, Marker, center_one_sided, fit_alignment, render_take};
 use joshua_core::saturation::{self, Saturation};
 use joshua_core::security::random_suffix;
-use joshua_core::takes::next_take_number;
+use joshua_core::takes::TakeHistory;
 use joshua_core::wav::StereoWavWriter;
 use joshua_engine::input::{InputControls, RecordRx};
 use tauri::AppHandle;
 
 use crate::error::{ApiError, ApiResult};
+use crate::limits::Limits;
 use crate::native;
 use crate::state::{AppState, lock};
 
@@ -188,6 +189,10 @@ pub fn arm(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     if kept + armed.len() > MAX_TAKES || stems + kept + armed.len() > MAX_TRACKS {
         return Err(ApiError::new("too_many_takes", "delete some takes first"));
     }
+    // The phone app asks before it opens the microphone.
+    if !state.phone && !armed.is_empty() {
+        Limits::of(state.phone).allow_take(TakeHistory::open(&ws, &song_id)?.recordings())?;
+    }
     for j in &replaced {
         if let Some(ch) = shared.channels.get(stems + j).filter(|_| stems + j < MAX_TRACKS) {
             ch.set_mute(true);
@@ -233,9 +238,8 @@ pub fn arm(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     Ok(start_pos)
 }
 
-/// Indices of the takes a new recording replaces: those of the same inputs,
-/// which are deleted. On a phone it is all that are heard, and they stay in
-/// the song's history.
+/// Indices of the takes a new recording replaces: those of the same inputs, on
+/// a phone all that are heard. They stay in the song's history.
 fn replaced_takes(phone: bool, take_names: &[String], armed: &[&str]) -> Vec<usize> {
     let is_replaced = |name: &str| phone || armed.iter().any(|input| take_name(input) == name);
     (0..take_names.len()).filter(|i| is_replaced(&take_names[*i])).collect()
@@ -413,10 +417,11 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
 
     let mut outcome = Stopped { song_id: rec.song_id.clone(), start_pos: rec.start_pos, ..Stopped::default() };
     let mut new_takes = Vec::new();
-    let mut project = ws.load_project(&rec.song_id)?;
+    let project = ws.load_project(&rec.song_id)?;
     let song_len = (project.duration_secs * f64::from(out_rate)) as i64;
     let takes_dir = ws.takes_dir(&rec.song_id)?;
-    let mut next_id = next_take_number(project.takes.iter());
+    let mut next_id = TakeHistory::open(&ws, &rec.song_id)?.number();
+    let created_unix = unix_now(); // the same for all: one recording
 
     for input in rec.inputs {
         outcome.overflowed |= input.controls.overflowed.load(Ordering::Relaxed);
@@ -453,7 +458,7 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
                 name: take_name(&name),
                 file,
                 offset_secs: take.start as f64 / f64::from(out_rate),
-                created_unix: unix_now(),
+                created_unix,
                 gain_db: 0.0,
                 pan: 0.0,
                 muted: false,
@@ -481,16 +486,7 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
 
     outcome.added = new_takes.len();
     if !new_takes.is_empty() {
-        // Keep the in-memory mixer edits, then add the takes.
-        crate::ticker::flush_dirty(state);
-        project = ws.load_project(&rec.song_id)?;
-        let old_files = merge_takes(&mut project.takes, new_takes);
-        ws.save_project(&project)?;
-        if let Ok(dir) = ws.song_dir(&rec.song_id) {
-            for file in old_files {
-                let _ = std::fs::remove_file(dir.join(file));
-            }
-        }
+        crate::takes::edit(state, &rec.song_id, |takes| takes.record_over(new_takes))?;
     }
     Ok(outcome)
 }
@@ -535,40 +531,9 @@ pub fn finish_take(
 }
 
 /// Name of the take recorded from an input (also how a new take finds the
-/// one it replaces).
+/// ones of the same input).
 fn take_name(input_name: &str) -> String {
     joshua_core::security::sanitize_title(input_name).chars().take(80).collect()
-}
-
-/// Adds freshly recorded takes to a song. A take from an input that already
-/// has one replaces it in place, keeping its level, pan, room and solo, so
-/// recording again is "record over"; older extra takes of that input (from
-/// before takes were replaced) go too. Returns the replaced files (relative
-/// to the song folder) to delete once the project is saved.
-fn merge_takes(takes: &mut Vec<TakeSettings>, new: Vec<TakeSettings>) -> Vec<String> {
-    let mut old_files = Vec::new();
-    for mut t in new {
-        let Some(first) = takes.iter().position(|o| o.name == t.name) else {
-            takes.push(t);
-            continue;
-        };
-        let old = &takes[first];
-        (t.gain_db, t.pan, t.room, t.solo) = (old.gain_db, old.pan, old.room, old.solo);
-        // Same input, same instrument: its tone match still applies.
-        (t.tone, t.tone_eq, t.body) = (old.tone, old.tone_eq, old.body);
-        let name = t.name.clone();
-        old_files.push(std::mem::replace(&mut takes[first], t).file);
-        let mut j = 0;
-        takes.retain(|o| {
-            let extra = j != first && o.name == name;
-            j += 1;
-            if extra {
-                old_files.push(o.file.clone());
-            }
-            !extra
-        });
-    }
-    old_files
 }
 
 #[cfg(test)]
@@ -577,40 +542,6 @@ mod tests {
     use super::*;
     use joshua_core::mixer::SharedState;
     use joshua_engine::input::InputTap;
-
-    fn take(id: u32, name: &str) -> TakeSettings {
-        TakeSettings {
-            id: format!("take-{id}"),
-            name: name.into(),
-            file: format!("takes/take-{id}.wav"),
-            offset_secs: 0.0,
-            created_unix: 0,
-            gain_db: 0.0,
-            pan: 0.0,
-            muted: false,
-            solo: false,
-            room: 0.3,
-            tone: 0.0,
-            tone_eq: [0.0; joshua_core::tone::TONE_BANDS],
-            body: 0.0,
-        }
-    }
-
-    #[test]
-    fn recording_again_replaces_the_take_of_the_same_input() {
-        let mut old_drums = take(1, "Yamaha AG06MK2");
-        old_drums.gain_db = -4.0;
-        old_drums.room = 0.5;
-        old_drums.muted = true;
-        // take-5 is an older duplicate of the same input.
-        let mut takes = vec![old_drums, take(2, "SPD-SX PRO"), take(5, "Yamaha AG06MK2")];
-        let removed = merge_takes(&mut takes, vec![take(3, "Yamaha AG06MK2"), take(4, "Guitar DI")]);
-        assert_eq!(removed, ["takes/take-1.wav", "takes/take-5.wav"]);
-        let ids: Vec<_> = takes.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, ["take-3", "take-2", "take-4"], "replaced in place, duplicates gone, new input appended");
-        // The new drums take keeps the old mix but is heard.
-        assert_eq!((takes[0].gain_db, takes[0].room, takes[0].muted), (-4.0, 0.5, false));
-    }
 
     fn capture_info() -> CaptureInfo {
         let song_id = "song".into();

@@ -258,8 +258,8 @@ mockIPC(
           phone: params.get("phone") === "1",
           limits:
             params.get("phone") === "1"
-              ? { separatedSongs: Number(params.get("limit") ?? 10), lists: 1 }
-              : { separatedSongs: null, lists: null },
+              ? { separatedSongs: Number(params.get("limit") ?? 10), lists: 2, takes: 5 }
+              : { separatedSongs: null, lists: null, takes: 10 },
           modelSizeMb: 136,
           cloudConfigured: false,
           audio: { device: "MacBook Pro Speakers", sampleRate: 48000, channels: 2 },
@@ -377,6 +377,15 @@ mockIPC(
         if (cmd === "reset_mix") return mix;
         const result = { mix, takes: mix.takes.map((t, i) => ({ id: t.id, stem: i === 0 ? "drums" : null, gainDb: t.gainDb })) };
         return new Promise((r) => setTimeout(() => r(result), 1200));
+      }
+      case "list_takes": {
+        // Two inputs, recorded together three times.
+        const takes = [3, 2, 1].flatMap((n) =>
+          (project.takes ?? []).map((t, i) => ({
+            ...t, id: `take-${2 * n + i}`, active: n === 3, createdUnix: 1798600000 + n * 5400, shiftMs: 0, lengthSecs: 200 + n, bytes: 57e6 + n * 1e5, filmBytes: null,
+          })),
+        );
+        return { takes, recordings: 3, newShiftMs: 0, input: null };
       }
       case "list_output_devices":
         return [{ id: "coreaudio:speakers", name: "MacBook Pro Speakers", isDefault: true }];

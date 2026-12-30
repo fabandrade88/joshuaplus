@@ -14,19 +14,19 @@ const NAMES: Record<string, Names> = {
   en: {
     songs: ["Sunday Groove", "Paper Boats", "Harbour Lights", "Slow Tide", "Morning Bell", "Copper Wire", "New idea (demo)"],
     artists: ["The Session Band", "Lena Ferro", "Quarto Norte"],
-    lists: ["Sunday Band"],
+    lists: ["Sunday Band", "Lessons"],
     microphone: "iPhone Microphone",
   },
   "pt-BR": {
     songs: ["Groove de Domingo", "Barcos de Papel", "Luzes do Porto", "Maré Lenta", "Sino da Manhã", "Fio de Cobre", "Ideia nova (demo)"],
     artists: ["The Session Band", "Lena Ferro", "Quarto Norte"],
-    lists: ["Banda do Domingo"],
+    lists: ["Banda do Domingo", "Aulas"],
     microphone: "Microfone do iPhone",
   },
   de: {
     songs: ["Sunday Groove", "Papierboote", "Hafenlichter", "Stille Flut", "Morgenglocke", "Kupferdraht", "Neue Idee (Demo)"],
     artists: ["The Session Band", "Lena Ferro", "Quarto Norte"],
-    lists: ["Sonntagsband"],
+    lists: ["Sonntagsband", "Unterricht"],
     microphone: "iPhone-Mikrofon",
   },
 };

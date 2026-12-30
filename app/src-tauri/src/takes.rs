@@ -22,6 +22,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::camera;
 use crate::commands::{SongView, start_playback};
 use crate::error::{ApiError, ApiResult};
+use crate::limits::Limits;
 use crate::microphone::{self, Listening, Place, STARTING};
 use crate::native;
 use crate::phone::phone_state;
@@ -134,9 +135,7 @@ pub async fn start_take(app: AppHandle, film: bool) -> ApiResult<TakeStarted> {
         let _busy = lock(&state.takes.busy);
         refuse_while_recording(state)?;
         let place = Place::of(state)?;
-        if !TakeHistory::open(&state.workspace()?, &place.song_id)?.has_room() {
-            return Err(ApiError::new("too_many_takes", "delete some takes first"));
-        }
+        Limits::of(state.phone).allow_take(TakeHistory::open(&state.workspace()?, &place.song_id)?.count())?;
         let microphone = microphone::open(app, state, &place)?;
         state.takes.waits.store(waits(state), Ordering::Relaxed);
         begin(app, state, film.then_some(place.secs)).inspect_err(|_| {
@@ -457,7 +456,7 @@ pub fn forget_song(state: &AppState, ws: &Workspace, id: &str) -> ApiResult<()> 
 /// Changes the takes of a song that may be open: what the user changed is
 /// saved first, and the engine keeps playing the old takes until the song is
 /// opened again.
-fn edit<T>(
+pub fn edit<T>(
     state: &AppState,
     song_id: &str,
     change: impl FnOnce(&mut TakeHistory<'_>) -> joshua_core::Result<T>,
@@ -499,6 +498,8 @@ fn change_open_song(
 pub struct TakeList {
     /// Every take of the open song, the newest first.
     pub takes: Vec<TakeEntry>,
+    /// How many of [`Limits::takes`](crate::limits::Limits) they are.
+    pub recordings: usize,
     /// How far new takes are moved, in milliseconds (`set_record_offset`).
     pub new_shift_ms: f32,
     /// What was recorded from last.
@@ -516,15 +517,30 @@ pub async fn list_takes(app: AppHandle) -> ApiResult<TakeList> {
 
 /// The takes of the open song.
 pub fn take_list(state: &AppState) -> ApiResult<TakeList> {
-    let takes = TakeHistory::open(&state.workspace()?, &Place::of(state)?.song_id)?.entries();
+    let ws = state.workspace()?;
+    let history = TakeHistory::open(&ws, &Place::of(state)?.song_id)?;
+    let (takes, recordings) = (history.entries(), recordings(state, &history));
     let settings = lock(&state.settings);
-    Ok(TakeList { takes, new_shift_ms: settings.record_offset_ms, input: settings.phone_inputs.first().cloned() })
+    Ok(TakeList {
+        takes,
+        recordings,
+        new_shift_ms: settings.record_offset_ms,
+        input: settings.phone_inputs.first().cloned(),
+    })
 }
 
-/// Makes a take the one that is heard with the song.
+fn recordings(state: &AppState, history: &TakeHistory<'_>) -> usize {
+    if state.phone { history.count() } else { history.recordings() }
+}
+
+/// Makes a take the one that is heard with the song; on a computer, the one of
+/// its input.
 #[tauri::command]
 pub async fn use_take(app: AppHandle, id: String) -> ApiResult<SongView> {
-    blocking(app, move |app, state| change_open_song(app, state, |takes| takes.activate(&id))).await
+    blocking(app, move |app, state| {
+        change_open_song(app, state, |takes| if state.phone { takes.activate(&id) } else { takes.choose(&id) })
+    })
+    .await
 }
 
 /// Moves a take in time, in milliseconds (positive: earlier).
@@ -536,10 +552,14 @@ pub async fn shift_take(app: AppHandle, id: String, ms: f32) -> ApiResult<SongVi
     blocking(app, move |app, state| change_open_song(app, state, |takes| takes.set_shift(&id, ms))).await
 }
 
-/// Deletes a take for good.
+/// Deletes a take for good. On a computer the newest that is left of its input
+/// is heard then.
 #[tauri::command]
 pub async fn remove_take(app: AppHandle, id: String) -> ApiResult<SongView> {
-    blocking(app, move |app, state| change_open_song(app, state, |takes| takes.delete(&id))).await
+    blocking(app, move |app, state| {
+        change_open_song(app, state, |takes| if state.phone { takes.delete(&id) } else { takes.delete_choice(&id) })
+    })
+    .await
 }
 
 /// Renames a take. The song plays on.

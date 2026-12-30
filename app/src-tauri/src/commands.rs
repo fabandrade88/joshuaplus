@@ -841,35 +841,6 @@ pub fn update_take(state: State<'_, AppState>, id: String, patch: TrackPatch) ->
     })
 }
 
-/// Deletes a take (file and track) and reloads the song.
-#[tauri::command]
-pub async fn delete_take(app: AppHandle, id: String) -> ApiResult<SongView> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        if crate::recorder::is_recording(&state) {
-            return Err(ApiError::new("recording", "stop the recording first"));
-        }
-        flush_dirty(&state);
-        let ws = state.workspace()?;
-        let song_id = lock(&state.current).as_ref().map(|s| s.project.id.clone()).ok_or_else(ApiError::no_song)?;
-        let mut project = ws.load_project(&song_id)?;
-        let j = project.takes.iter().position(|t| t.id == id).ok_or_else(|| ApiError::invalid("no such take"))?;
-        let take = project.takes.remove(j);
-        ws.save_project(&project)?;
-        if let Ok(path) = joshua_core::security::resolve_within(&ws.song_dir(&song_id)?, &take.file) {
-            let _ = std::fs::remove_file(path);
-        }
-        let pos = state.shared().map(|s| s.position()).unwrap_or(0);
-        let view = load_song_blocking(&app, &song_id)?;
-        if let Ok(shared) = state.shared() {
-            shared.seek(pos);
-        }
-        Ok(view)
-    })
-    .await
-    .map_err(|_| ApiError::new("internal", "delete crashed"))?
-}
-
 /// Manual alignment fine-tuning for future takes (milliseconds).
 #[tauri::command]
 pub fn set_record_offset(state: State<'_, AppState>, ms: f32) -> ApiResult<()> {

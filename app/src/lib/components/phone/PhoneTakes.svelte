@@ -28,7 +28,6 @@
 
   const heard = $derived(app.song?.project.takes ?? []);
   const active = $derived(takes.active);
-  const separated = $derived(!!app.song && app.isSeparated(app.song.project));
   const bytes = $derived(takes.list.reduce((sum, t) => sum + t.bytes + (t.filmBytes ?? 0), 0));
   const locked = $derived(takes.changing || takes.phase !== "idle");
 
@@ -82,14 +81,6 @@
       {/each}
       {@render song()}
     </ul>
-    {#if separated}
-      <div class="balance">
-        <button class="option" disabled={locked || app.balancing} onclick={() => app.autoBalance()}>
-          <Icon name="spark" size={18} />{i18n.t(app.balancing ? "mix.balancing" : "mix.balanceShort")}
-        </button>
-        <p class="hint">{i18n.t("phone.mix.balanceHint")}</p>
-      </div>
-    {/if}
   {/if}
 
   <button class="line" disabled={locked || !takes.canRecord} onclick={() => (microphone.choosing = true)}>
@@ -132,7 +123,7 @@
 
   {#if takes.list.length > 0}
     <button class="line" aria-expanded={listed} onclick={() => (listed = !listed)}>
-      <span class="tabular">{i18n.t("phone.takes.all", { n: takes.list.length, size: formatSize(bytes, i18n.locale) })}</span>
+      <span class="tabular">{i18n.t("phone.takes.all", { n: takes.list.length, max: takes.most, size: formatSize(bytes, i18n.locale) })}</span>
       <span class="arrow" class:open={listed}><Icon name="back" size={18} /></span>
     </button>
     {#if listed}
@@ -200,20 +191,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  .balance {
-    display: grid;
-    gap: 8px;
-    padding: 12px 0 4px;
-  }
-  .balance .option {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    border-color: var(--accent);
-    color: var(--accent);
-    font-weight: 600;
   }
   .left {
     display: grid;

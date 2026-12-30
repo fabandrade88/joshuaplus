@@ -121,7 +121,6 @@ export const api = {
   startRecording: (video = false) => invoke<number>("start_recording", { video }),
   stopRecording: () => invoke<RecordingResult>("stop_recording"),
   updateTake: (id: string, patch: TrackPatch) => invoke<void>("update_take", { id, patch }),
-  deleteTake: (id: string) => invoke<SongView>("delete_take", { id }),
   // Recording in the phone app; the result comes with `take-finished`.
   openMicrophone: () => invoke<Listening>("open_microphone"),
   closeMicrophone: () => invoke<void>("close_microphone"),

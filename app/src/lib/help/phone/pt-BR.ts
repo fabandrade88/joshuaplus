@@ -53,7 +53,7 @@ export const phoneHelpPtBR: PhoneHelp = {
       "Use fones, de preferência com fio. Com o alto-falante, o microfone grava a música também.",
       "Tem uma interface de áudio? Conecte-a, toque em {phone.input.title} e escolha o canal: a barra dele se mexe quando você toca.",
       "Toque em ● para gravar junto com a música e em {phone.record.stop} para terminar.",
-      "A gravação fica guardada como você tocou. Ajuste o volume dela na barra. Com os instrumentos separados, {mix.balanceShort} a põe no lugar do instrumento original.",
+      "A gravação fica guardada como você tocou. Ajuste o volume dela na barra e, com os instrumentos separados, silencie em M o que você toca.",
       "A gravação soa atrasada ou adiantada? Acerte em {phone.takes.timing}.",
     ],
   },

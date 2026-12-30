@@ -36,7 +36,7 @@ export interface AppInfo {
   /** Running as the phone app. */
   phone: boolean;
   /** How much may be kept; `null` is without a limit. */
-  limits: { separatedSongs: number | null; lists: number | null };
+  limits: { separatedSongs: number | null; lists: number | null; takes: number };
   /** No other app sees the library: exports are deleted after a day. */
   privateLibrary: boolean;
 }
@@ -144,7 +144,7 @@ export interface TakeSettings {
   body?: number;
 }
 
-/** A take in the phone app's list: heard with the song, or kept. */
+/** A take in the list of a song: heard with it, or kept. */
 export interface TakeEntry extends TakeSettings {
   active: boolean;
   /** Moved by the user, in milliseconds (positive: earlier). */
@@ -157,6 +157,8 @@ export interface TakeEntry extends TakeSettings {
 
 export interface TakeList {
   takes: TakeEntry[];
+  /** How many of `limits.takes` they are. */
+  recordings: number;
   /** How far new takes are moved, in milliseconds. */
   newShiftMs: number;
   /** What was recorded from last. */

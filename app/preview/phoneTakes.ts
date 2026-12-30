@@ -137,7 +137,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
           return null;
         case "remove_take_film":
           takes = takes.map((t) => (t.id === args.id ? { ...t, filmBytes: null } : t));
-          return { takes: structuredClone(takes), newShiftMs, input };
+          return { takes: structuredClone(takes), recordings: takes.length, newShiftMs, input };
         case "open_film":
           return { width: 1920, height: 1080, part: { from: 0, to: 214.4 }, outline: Array.from({ length: 160 }, (_, i) => (i < 6 || i > 150 ? 4 : 150 + 100 * Math.sin(i / 9) * Math.sin(i * 1.7))), choices: { format: "filmed", cover: false, title: false, artist: false, line: "" } };
         case "film_still":
@@ -167,7 +167,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
           if (recordingSince !== null) setTimeout(finish, params.get("saving") === "1" ? 60_000 : 300);
           return null;
         case "list_takes":
-          return { takes: structuredClone(takes), newShiftMs, input: used ? input : null };
+          return { takes: structuredClone(takes), recordings: takes.length, newShiftMs, input: used ? input : null };
         case "use_take":
           activate(args.id);
           return view();

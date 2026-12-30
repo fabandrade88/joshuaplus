@@ -15,8 +15,6 @@ import type { LeftRecording, Listening, PhoneInput, SavedTake, SongView, TakeEnt
 /** Farthest a take can be moved, and by how much a press of a button does. */
 export const MAX_SHIFT_MS = 300;
 export const SHIFT_STEP_MS = 5;
-/** Takes a song keeps at most (`MAX_KEPT_TAKES` in the backend). */
-const MAX_TAKES = 100;
 /** The song is loaded again for every move, so wait for the last press. */
 const SHIFT_AFTER_MS = 500;
 /** If the result of a recording never arrives, the screen must not wait. */
@@ -57,6 +55,11 @@ class PhoneTakes {
     return listed + this.unsaved.filter((r) => r.songId === songId).length;
   }
 
+  /** How many a song keeps. */
+  get most(): number {
+    return app.info?.limits.takes ?? 0;
+  }
+
   get canRecord(): boolean {
     return this.phase === "idle" && !this.changing && app.canPlay && app.loadingId === null;
   }
@@ -90,8 +93,8 @@ class PhoneTakes {
       if (this.phase === "starting") this.phase = "recording";
     } catch (e) {
       this.release();
-      const full = isApiError(e) && e.code === "too_many_takes";
-      this.notice = full ? i18n.t("phone.takes.full", { n: MAX_TAKES }) : microphoneProblem(e);
+      const full = isApiError(e) && e.code === "take_limit";
+      this.notice = full ? i18n.t("phone.takes.full", { n: this.most }) : microphoneProblem(e);
     }
   }
 
