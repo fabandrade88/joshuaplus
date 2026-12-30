@@ -157,12 +157,13 @@ fn shared_name(url: &tauri::Url) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_path, shared_name};
-    use std::path::Path;
+    use super::shared_name;
 
     #[cfg(unix)]
     #[test]
     fn picked_files_are_recognised_as_paths_or_addresses() {
+        use super::file_path;
+        use std::path::Path;
         let song = Some(Path::new("/tmp/Minha Canção.mp3"));
         assert_eq!(file_path("/tmp/Minha Canção.mp3").as_deref(), song);
         assert_eq!(file_path("file:///tmp/Minha%20Can%C3%A7%C3%A3o.mp3").as_deref(), song);
