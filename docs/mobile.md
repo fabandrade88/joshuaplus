@@ -11,6 +11,7 @@ cd app
 pnpm phone        # the real app in a phone-sized window, with its own library
 pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=0: before the download)
                   # &state=song&whole=1: a song that is not separated
+                  # recordings: see the parameters in preview/phoneTakes.ts
 ```
 
 `pnpm phone` uses the identifier `app.joshuaplus.mobile`, which is also what turns the phone behaviour on (`phone::is_phone`). Its library never mixes with the desktop app's.
@@ -27,7 +28,21 @@ pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=
 - **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song waits for its turn. Temporary copies are removed after the import; a file the user owns never is.
 - **Sound** starts with the first song, not with the app, so opening Joshua+ does not stop other music.
 - **Memory with a song open:** the player keeps all stems decoded in memory (about 550 MB for 4 minutes). Opening a song while another one is separated peaked at 2.5 GB on the iPhone. Phones with less memory will need stems read from disk.
-- **Left out for now:** MIDI, audio inputs, recording, video, lyrics, cloud separation, update check.
+- **Left out for now:** MIDI, a choice of audio inputs, video, lyrics, cloud separation, update check.
+
+## Recording on a phone
+
+The musician plays along and records with the microphone the system is using. The recorder is the desktop's (`recorder.rs`): the same capture, the same alignment to the song's clock, and the same rule that a take is saved as it arrived. A phone take has no room, tone, body or level of its own, and is not balanced. What only the phone does is in `app/src-tauri/src/takes.rs`:
+
+- **Opening the microphone.** The first recording asks for permission (`native::request_microphone`). Every recording changes the audio session (`native::set_recording_session`), starts the output again, because its rate and latency may be others now, and opens the system's input. The microphone is closed when the recording ends. Input and output may run at different rates; under 32 kHz (some Bluetooth headsets) the screen says that the quality is low.
+- **What arrives is on disk at once.** The sound and the markers for the alignment go to `.joshua/recordings/<id>/` (`capture.rs`), readable up to the last half second at any moment. The folder is removed only once the take is saved, or when the user deletes it.
+- **The phone can end a recording.** A thread looks at it four times a second and saves it when the song ends or is paused, when no sound arrives for 1.5 s (a call), when the headphones or the microphone change, when the disk is full, and after the app was stopped in the background.
+- **After a closed app** the next start saves what was recorded and says so. It tries once: if that fails, or closes the app again, the recording stays in the list of unsaved ones, where the user can try again or delete it.
+- **Earlier takes are kept** (`joshua_core::takes`), up to 100 for a song; then the user has to delete some. One take plays with the song. `project.json` lists only that one, in the format it always had. The others are in `takes/history.json`, with how far the user moved each one in time. The history is written before the project, and every kept file has a name (`rec-<time>-<start>-<id>.wav`) that no other version writes to and that is enough to find it again if the history is damaged. An older app opens such a song with the take that is heard and leaves the rest alone.
+- **Timing.** The alignment uses the latency the system reports. What it does not know (above all Bluetooth) is corrected by hand, up to 300 ms, next to the take; the sound on disk does not change. `record_offset_ms` is where new takes start.
+- **Speaker.** Without headphones the microphone also records the song. The screen says so before the first take, and nothing is done to the sound.
+
+To measure on a real phone, since nothing here can: how late a take is with the built-in speaker and microphone, with a wired headset and with Bluetooth (record the metronome from the speaker, or tap along; compare with the click in the take); the rate each headset gives; how long the microphone takes to open; and that a call, the lock screen, unplugging the headphones, and closing the app from the app switcher each leave a take.
 
 ## Building for iPhone
 
@@ -68,8 +83,8 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | Guideline 5.1.1 | Privacy policy in App Store Connect and in the app | Screen done; `PRIVACY.md` must be on `main` |
 | Guideline 5.1.2 | Permission before sharing data with third parties, AI included | Nothing is shared |
 | Guideline 2.5.4 | Background modes only for their purpose | None used. Long separations: `BGContinuedProcessingTask` (iOS 26), never a silent audio stream |
-| Guideline 2.5.14 | Consent and a visible sign while recording | With recording |
-| Guideline 5.1.1 (ii) | Purpose strings match what the app does | `Info.plist` (shared with macOS) already asks for microphone and camera, which the phone app does not use yet |
+| Guideline 2.5.14 | Consent and a visible sign while recording | Done: the system asks at the first recording; a red bar with the time and the level stays on the screen until the microphone is closed |
+| Guideline 5.1.1 (ii) | Purpose strings match what the app does | `Info.plist` (shared with macOS) asks for the microphone, used only to record a take, and the camera, which the phone app does not use yet. The microphone text speaks of an audio interface: the phone needs its own, about recording yourself with a song |
 | Guideline 3.1.1 | No license keys to unlock features | Cloud separation (own key) is not in the phone app |
 | Guidelines 5.2.2, 5.2.3 | Authorisation for third-party services; no media downloads | Lyrics are not in the phone app; only the user's own files |
 | Guideline 2.3.10 | No mention of other mobile platforms | Keep phone texts neutral |
