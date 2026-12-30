@@ -218,12 +218,12 @@
   }
   .level span {
     position: absolute;
-    top: -8px;
-    left: calc(var(--level) - 10px);
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: var(--c);
+    top: -10px;
+    left: calc(var(--level) - 7px);
+    width: 14px;
+    height: 24px;
+    border-radius: var(--radius-s);
+    background: var(--text);
   }
   .level.chosen span {
     outline: 2px solid var(--accent);
@@ -316,7 +316,7 @@
   .controls .play {
     width: 56px;
     height: 56px;
-    border-radius: 50%;
+    border-radius: var(--radius);
     background: var(--accent);
     color: var(--accent-ink);
   }
