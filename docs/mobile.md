@@ -50,6 +50,23 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - *A loop ends* when the microphone opens or a take is changed: the song is loaded again.
 - **Left out for now:** MIDI, several inputs at once, the video studio (texts, picture formats, cuts), looking up lyrics, cloud separation, update check.
 
+## Practising at another speed or in another key
+
+A song plays at 50 to 150 % of its speed in its own key, and up to six semitones higher or lower at its own speed, or both, while it plays (`PhoneSpeed.svelte`, `practice::set_practice`, `joshua_core::practice`). Only the phone app has this: `player::stream_session` prepares the session for it (`Session::for_practice`, 1.3 MB). Without that, and at 100 % in the original key, the mixer runs the code it always did: 31 minutes of random blocks gave the same bits as before.
+
+- **For practising only.** Speed and key are atomics in `SharedState`, not in `project.json`. They stay while the song is open, also when the microphone opens it again. Another song starts as it is, so a list that goes on by itself does too.
+- **A recording is always at the original speed and key.** `recorder::arm`, where every recording starts, puts them back, and `set_practice` refuses until it ends. The practice, recording and camera screens say so before. Exports and videos have a `SharedState` of their own, which nobody changes. After the recording the song stays as it is.
+- **What is stretched:** two buses at most. The mixer applies volumes, pan, tone and room first and mixes everything that plays notes into one, and the drums into the other. Drums keep their key: they are tuned to sound like drums, not to the song. A song that is not separated is one bus, drums included.
+- **Takes** follow the speed. With another key they follow too, unless they are drums, which `StreamTrack::are_drums` tells from the sound when the song is opened (25 ms a take): the share of strokes in the energy, and cymbals. It was right for 29 instruments of six songs and three takes.
+- **The metronome** and its count-in are not stretched. Their beats are placed anew: over four minutes every click is within 0.03 ms of its beat in the song, at every speed.
+- **How it is stretched** (`practice/stretch.rs`): a phase vocoder that follows the ridges of the spectrum (phase gradient heap integration, Průša and Holighaus 2017), with the same correction left and right. Before every attack the sound is cut and starts anew with the original samples, so the first milliseconds of a stroke are exactly the recorded ones. Another key is stretching plus resampling; the envelope of the spectrum stays, so voices do not sound like cartoons.
+- **The position is the one that is heard.** The stretcher takes song from ahead instead of delaying it, so there is nothing to add: bars, lyrics, chords, the lock screen and the end of the song are right, and play, pause, a jump and the click are immediate. The price is that a fader is heard later: 70 ms at 70 %, 105 ms at 50 %, 45 ms at 130 %. Chords are shown in the key that is heard. The lock screen gets the speed as its playback rate, since iOS counts the seconds itself.
+- **Loudness** stays within 1 dB. The peaks of a record that was limited to the last bit grow by 3 to 5 dB, because stretching moves the partials against each other; the limiter of the phone's output catches them.
+
+Measured against signals that can be played at the other speed for real, at 70 %: the first 5 ms of drum strokes correlate 1.00 with the original (Signalsmith Stretch 0.71), are at most 0.2 ms from their place (9.6 ms) and have no echo before them (45 dB below; 18 dB); the spectrum of a voice is 2.6 dB from the truth (3.9 dB). With six instruments at 48 kHz on an M4 Pro, per second of sound: 0.9 ms as it is, 17 ms at 70 or 130 %, 20 to 26 ms with another key as well, 9 to 15 ms for a song that is not separated. 99.9 % of the 10 ms blocks took less than 0.5 ms, and a jump at most 0.7 ms.
+
+To try on a real phone: whether it sounds good, with headphones, at 70 % and three semitones lower; an hour of it with the phone locked, for the battery and `underruns` in the log, also with Bluetooth headphones and next to a separation; and the clock of the lock screen at 50 and 150 %.
+
 ## Recording on a phone
 
 The musician plays along and records with one input: the phone's microphone, a headset or an audio interface. The recorder is the desktop's (`recorder.rs`): the same capture, the same alignment to the song's clock, and the same rule that a take is saved as it arrived. A phone take begins without room, tone, body or a level of its own, and is not balanced by itself. What only the phone does is in `app/src-tauri/src/takes.rs` and `microphone.rs`:
@@ -96,7 +113,7 @@ To check on a real phone: that the hands match the sound (built-in speaker, wire
 
 The interface sleeps as soon as the phone is locked, so a thread of the backend does what playing needs (`phone_player.rs`):
 
-- **The lock screen** shows a song from the first time one is played. It is told only what it cannot know: iOS counts the seconds by itself. Its buttons use the same functions as the app's.
+- **The lock screen** shows a song from the first time one is played. It is told only what it cannot know: iOS counts the seconds by itself, at the speed the song is practised at. Its buttons use the same functions as the app's.
 - **The list goes on.** The interface says which songs surround the open one (`set_play_queue`); the thread opens the next one and sends `song-changed`. An interface that wakes up asks for the open song (`current_song`).
 - **The sound output is open only while something is heard.** It closes 2 seconds after a pause, and at once when headphones are unplugged or a call comes in. With the app out of sight the sound session is closed too, so nothing keeps a paused app awake (App Review Guideline 2.5.4). Everything that starts to play calls `PhonePlayer::started`, which opens the output without a delay.
 - **An output is replaced only if it stopped delivering sound.** iOS reports a change of headphones as an error although the stream plays on, and a gap would ruin a take.
