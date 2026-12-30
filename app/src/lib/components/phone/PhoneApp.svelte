@@ -2,6 +2,7 @@
   // The phone app's screens. They share the store and the backend with the
   // desktop app; only the layout is different.
   import { onMount } from "svelte";
+  import { api } from "../../api";
   import { app } from "../../app.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
   import PhoneAbout from "./PhoneAbout.svelte";
@@ -10,7 +11,22 @@
 
   onMount(() => {
     document.documentElement.classList.add("phone");
-    return watchScreen();
+    const follow = () => void app.followSong();
+    document.addEventListener("visibilitychange", follow);
+    const unwatch = watchScreen();
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      unwatch();
+    };
+  });
+
+  // What comes next is decided while this page sleeps, so the backend has to
+  // know the list. Looking at another folder does not change it.
+  let queue: string[] = [];
+  $effect(() => {
+    const songs = app.playlist.map((s) => s.id);
+    if (songs.includes(app.song?.project.id ?? "")) queue = songs;
+    void api.setPlayQueue(queue, app.autoAdvance).catch(() => {});
   });
 
   $effect(() => {

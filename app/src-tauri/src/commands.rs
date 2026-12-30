@@ -445,7 +445,9 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
         let _ = engine.shared().take_ended(); // stale "ended" of the previous song
         audio_ready = true;
     }
-    let cover = if project.has_cover { cover_url(&ws, &project.id, false) } else { None };
+    if state.phone {
+        state.player.keep_peaks(&project.id, &peaks);
+    }
     let mut current = lock(&state.current);
     // Edits made to the previous song while this one was decoding.
     if let Some(old) = current.as_ref().filter(|s| s.dirty)
@@ -454,7 +456,12 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
         log::warn!("could not save previous song: {e}");
     }
     *current = Some(LoadedSong { project: project.clone(), dirty: false, superseded: false, session_rate: rate });
-    Ok(SongView { project, peaks, audio_ready, cover })
+    Ok(song_view(&ws, project, peaks, audio_ready))
+}
+
+pub(crate) fn song_view(ws: &Workspace, project: SongProject, peaks: Vec<Vec<u8>>, audio_ready: bool) -> SongView {
+    let cover = if project.has_cover { cover_url(ws, &project.id, false) } else { None };
+    SongView { project, peaks, audio_ready, cover }
 }
 
 pub(crate) fn with_song<T>(state: &AppState, f: impl FnOnce(&mut LoadedSong) -> ApiResult<T>) -> ApiResult<T> {
@@ -489,6 +496,7 @@ pub(crate) fn start_playback(state: &AppState) -> ApiResult<()> {
             }
         }
         shared.play();
+        state.player.started();
         Ok(())
     })
 }

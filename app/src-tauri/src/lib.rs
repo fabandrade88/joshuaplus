@@ -15,6 +15,7 @@ mod mix;
 mod mp4_priming;
 mod native;
 mod phone;
+mod phone_player;
 mod player;
 mod recorder;
 mod settings;
@@ -60,6 +61,7 @@ pub fn run() {
                 state.jobs.start_worker(handle.clone());
                 state.jobs.start_separation_worker(handle.clone());
                 inbox::start(handle.clone());
+                phone_player::start(handle.clone());
                 ticker::start(handle);
                 return Ok(());
             }
@@ -103,6 +105,8 @@ pub fn run() {
             phone::import_picked,
             phone::separate_song,
             phone::free_song_space,
+            phone_player::set_play_queue,
+            phone_player::current_song,
             commands::cancel_job,
             commands::delete_song,
             commands::load_song,

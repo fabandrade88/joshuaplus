@@ -69,6 +69,10 @@ export const api = {
   cancelJob: (id: number) => invoke<boolean>("cancel_job", { id }),
   deleteSong: (id: string) => invoke<void>("delete_song", { id }),
   loadSong: (id: string) => invoke<SongView>("load_song", { id }),
+  /** Phone app: the songs around the open one, for a phone that is locked. */
+  setPlayQueue: (songs: string[], autoAdvance: boolean) => invoke<void>("set_play_queue", { songs, autoAdvance }),
+  /** Phone app: the song the backend has open. */
+  currentSong: () => invoke<SongView | null>("current_song"),
   play: () => invoke<void>("play"),
   pause: () => invoke<void>("pause"),
   seek: (seconds: number) => invoke<void>("seek", { seconds }),
@@ -148,6 +152,8 @@ export const events = {
   onJob: (cb: (u: JobUpdate) => void): Promise<UnlistenFn> => listen<JobUpdate>("job-update", (e) => cb(e.payload)),
   onTransport: (cb: (t: TransportTick) => void): Promise<UnlistenFn> =>
     listen<TransportTick>("transport", (e) => cb(e.payload)),
+  /** Phone app: the list went on to another song by itself. */
+  onSongChanged: (cb: () => void): Promise<UnlistenFn> => listen<string>("song-changed", () => cb()),
   onLibraryChanged: (cb: () => void): Promise<UnlistenFn> => listen("library-changed", () => cb()),
   onConvertProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> =>
     listen<{ done: number; total: number }>("convert-progress", (e) => cb(e.payload)),

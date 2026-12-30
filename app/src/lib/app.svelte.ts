@@ -207,6 +207,7 @@ class AppStore {
     await Promise.all([
       events.onJob((u) => this.onJob(u)),
       events.onTransport((t) => this.onTransport(t)),
+      events.onSongChanged(() => void this.followSong()),
       events.onLibraryChanged(() => void this.refreshLibrary()),
       events.onConvertProgress((p) => {
         if (this.converting) this.converting = p;
@@ -249,7 +250,11 @@ class AppStore {
     });
     await this.refreshInfo();
     i18n.locale = this.info?.locale ? matchLocale(this.info.locale) : i18n.locale;
-    if (this.phone) return this.refreshLibrary(); // the store updates the app; no instruments yet
+    if (this.phone) {
+      // The system may have closed this page, but not the song it plays.
+      await this.followSong();
+      return this.refreshLibrary(); // the store updates the app; no instruments yet
+    }
     void this.refreshInputs();
     void this.refreshDrums();
     await this.refreshLibrary();
@@ -732,15 +737,30 @@ class AppStore {
     if (seq !== this.loadSeq) return; // a newer click won; ignore this result
     this.loadingId = null;
     if (!view) return;
+    this.showOpened(view);
+    if (show) this.view = { kind: "song" };
+    if (!view.audioReady) this.notify(i18n.t("song.noAudio"));
+    else if (autoplay) await this.guard(() => api.play());
+  }
+
+  private showOpened(view: SongView): void {
     this.song = view;
     this.instrumentsReady = false;
-    if (show) this.view = { kind: "song" };
     this.loop = null;
     this.loopEnabled = false;
     this.meters = [...view.project.tracks, ...(view.project.takes ?? [])].map(() => 0);
     this.transport = idleTransport();
-    if (!view.audioReady) this.notify(i18n.t("song.noAudio"));
-    else if (autoplay) await this.guard(() => api.play());
+  }
+
+  /** Phone app: shows the song the backend has open. While the phone is
+   *  locked this page sleeps, and the list goes on without it. */
+  async followSong(): Promise<void> {
+    if (!this.phone || this.loadingId !== null) return;
+    const seq = this.loadSeq;
+    const view = await api.currentSong().catch(() => null);
+    // A song the user opened meanwhile wins.
+    if (!view || seq !== this.loadSeq || view.project.id === this.song?.project.id) return;
+    this.showOpened(view);
   }
 
   async deleteSong(id: string): Promise<void> {
@@ -755,7 +775,8 @@ class AppStore {
   private onTransport(t: TransportTick): void {
     this.transport = t;
     this.lastTickAt = performance.now();
-    if (t.ended && this.autoAdvance && this.nextSong && this.loadingId === null) void this.playNext();
+    // On a phone the backend goes on by itself, also with the screen locked.
+    if (t.ended && !this.phone && this.autoAdvance && this.nextSong && this.loadingId === null) void this.playNext();
     this.useNewInstruments();
     this.meters = t.meters.map((m, i) => Math.max(m, (this.meters[i] ?? 0) * METER_DECAY));
     this.songMeter = Math.max(t.songMeter, this.songMeter * METER_DECAY);

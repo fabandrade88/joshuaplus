@@ -194,11 +194,15 @@ pub fn set_recording_session(app: &AppHandle, recording: bool) -> ApiResult<()> 
     if !state.phone {
         return Ok(());
     }
-    // The output does not survive the change.
+    // The output does not survive the change. The phone player opens it again
+    // afterwards, and not in the middle of it.
+    state.player.set_recording(false);
     if let Some(engine) = lock(&state.engine).as_mut() {
         engine.rest()?;
     }
-    system::set_recording_session(app, recording)
+    system::set_recording_session(app, recording)?;
+    state.player.set_recording(recording);
+    Ok(())
 }
 
 // ── Folders of other apps ───────────────────────────────────────────────────
