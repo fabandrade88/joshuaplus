@@ -8,6 +8,7 @@ import Foundation
 import Tauri
 import UIKit
 import WebKit
+import os
 
 final class PhonePlugin: Plugin {
   private let sound = SoundSession()
@@ -221,6 +222,13 @@ final class PhonePlugin: Plugin {
   private func endTask(_ id: Int) {
     guard let task = backgroundTasks.removeValue(forKey: id) else { return }
     UIApplication.shared.endBackgroundTask(task)
+  }
+
+  /// What the app may still take before iOS closes it. The system answers 0
+  /// where it sets no limit, as in the simulator.
+  @objc func freeMemory(_ invoke: Invoke) {
+    let left = os_proc_available_memory()
+    invoke.resolve(["value": left > 0 ? left : Int(ProcessInfo.processInfo.physicalMemory)])
   }
 
   // MARK: Files

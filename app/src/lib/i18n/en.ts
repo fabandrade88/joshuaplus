@@ -692,6 +692,7 @@ export const en = {
   "phone.edit.copied": "This way, the picture stays exactly as it was filmed.",
   "phone.edit.copiedCut": "This way, the picture stays exactly as it was filmed, and it can begin up to half a second before the music. With a format or a text it begins exactly at the cut.",
   "error.interrupted": "The video could not be finished, because Joshua+ left the screen too often. Keep it open until the video is ready.",
+  "error.low_memory": "This device does not have enough memory to separate songs. Everything else in Joshua+ works.",
   "phone.record.title": "Recordings",
   "phone.record.start": "Record",
   "phone.record.hint": "Press ● below to record yourself with the song. Use headphones: through the speaker, the microphone also records the song.",

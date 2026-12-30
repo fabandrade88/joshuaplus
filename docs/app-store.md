@@ -8,6 +8,31 @@ The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which
 - Support address: https://github.com/fabandrade88/joshuaplus/issues
 - Privacy policy: https://github.com/fabandrade88/joshuaplus/blob/main/PRIVACY.md
 
+## Answers in App Store Connect
+
+- **App privacy:** see the table in `PRIVACY.md`. Looking up lyrics sends the song's title, artist, album and length to LRCLIB, when the user taps for it. Declare "Search history / other user content" only if LRCLIB keeps it: ask when registering there. Without the lookup the answer is "Data not collected".
+- **Encryption:** only what is in iOS (`ITSAppUsesNonExemptEncryption` is `false`; the app has no encryption of its own). No papers, France included.
+- **Age rating:** nothing from the list. No web browser, no chat, no content of other users.
+- **Content rights:** the app has no content of others; lyrics come from LRCLIB if the user asks.
+- **Digital Services Act:** say whether you are a trader. A trader's address, phone number and e-mail appear in the store in the EU.
+- **Version:** 1.0.0 for the first one in the store.
+
+## Notes for App Review
+
+> Joshua+ splits a song into instruments on the device, so that a musician can mute one and play it.
+>
+> How to try it: (1) Tap "Import songs" and choose the song attached to these notes, after saving it in the Files app. (2) Open it and tap "Separate instruments". The app asks before it downloads the separation engine, one file of 136 MB with the weights of a neural network. It is data, not code, and is checked before it is used. (3) Keep the app open for two or three minutes. (4) Mute an instrument with M and press play. (5) The red dot records you with the song, the camera button films you. Use headphones.
+>
+> There is no account, no purchase and no advertising. Songs, recordings and videos stay on the device.
+>
+> Background audio: the song goes on with the screen locked and is controlled from the lock screen. Nothing runs in the background when no song plays and nothing is being recorded.
+>
+> The app opens only files the user has. It downloads no music, and files protected by streaming services do not open.
+>
+> Lyrics: only when the user taps "Look up lyrics", from LRCLIB (lrclib.net). Its authorization is attached.
+
+Attach: an own song of about a minute, LRCLIB's authorization, and a short film of the app recording with a USB interface, which App Review may not have.
+
 ## English
 
 - name: Joshua+

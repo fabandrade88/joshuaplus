@@ -7,6 +7,9 @@
   <true/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
+  <!-- Encrypts only through iOS (joshua-ai, `tls`), which needs no papers. -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
   <!-- A song goes on playing with the screen locked, and for nothing else:
        App Review Guideline 2.5.4. -->
   <key>UIBackgroundModes</key>

@@ -59,6 +59,7 @@ struct Record {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(joshua_ai::tls())
         .timeout_global(Some(Duration::from_secs(10)))
         .http_status_as_error(false)
         .user_agent(concat!("Joshua+/", env!("CARGO_PKG_VERSION"), " (https://github.com/fabandrade88/joshuaplus)"))

@@ -191,6 +191,7 @@ impl Settings {
         if self.output_device.as_deref().is_some_and(|d| d.len() > 512) {
             self.output_device = None;
         }
+        #[cfg(desktop)]
         if self.cloud_key.as_deref().is_some_and(|k| !joshua_ai::cloud::is_plausible_key(k)) {
             self.cloud_key = None;
         }

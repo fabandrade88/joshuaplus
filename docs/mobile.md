@@ -255,7 +255,9 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | Privacy manifest | Collected data and required reason API | `ios/PrivacyInfo.xcprivacy`; compare with Xcode's privacy report |
 | Third-party SDKs | Manifest for listed SDKs | ONNX Runtime links Abseil and Protobuf, both listed: check at the first upload |
 | iCloud Backup | Exclude what can be made again | `Backup.swift` in `crates/joshua-phone`; check on a device |
-| Export compliance | Encryption questions | TLS comes from rustls, not from iOS: answer accordingly |
+| Export compliance | Encryption that is not part of iOS needs a declaration for France | Done: on an iPhone TLS comes from iOS (`joshua_ai::tls`), `ITSAppUsesNonExemptEncryption` is `false`. Keep rustls and ring out of the iPhone app: `cargo tree -p joshua-app --target aarch64-apple-ios -i ring` |
+| Guideline 2.1, memory | iOS closes an app that takes too much | `phone::check_memory` refuses to separate where 1.55 GB are not free; try it on an iPhone with 3 or 4 GB |
+| Guideline 2.5.19 | No hidden features | The cloud service of the desktop app is not compiled into the phone app |
 | Upcoming requirements | Xcode 26 and the iOS 26 SDK or later | Builds with Xcode 27 and the iOS 27 SDK |
 | App icon | 1024 × 1024, no transparency | Done |
 

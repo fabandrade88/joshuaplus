@@ -224,6 +224,11 @@ pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
     system::request_microphone(app)
 }
 
+/// How many bytes the app may still take before the system closes it.
+pub fn free_memory(app: &AppHandle) -> ApiResult<u64> {
+    system::free_memory(app)
+}
+
 /// Something to record from: the phone's microphone, a headset, an audio
 /// interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

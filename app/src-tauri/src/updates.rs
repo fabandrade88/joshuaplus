@@ -48,6 +48,7 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 /// Network failure or an unexpected answer.
 pub fn latest_tag() -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(joshua_ai::tls())
         .timeout_global(Some(Duration::from_secs(8)))
         .max_redirects(0)
         .http_status_as_error(false)

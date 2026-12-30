@@ -57,6 +57,10 @@ pub fn request_microphone(_app: &AppHandle) -> ApiResult<bool> {
     Ok(true)
 }
 
+pub fn free_memory(_app: &AppHandle) -> ApiResult<u64> {
+    Ok(u64::MAX)
+}
+
 /// The input of the last recording session.
 static INPUT: Mutex<Option<String>> = Mutex::new(None);
 

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use joshua_ai::HTDEMUCS_6S;
+#[cfg(desktop)]
 use joshua_ai::cloud::LalalSeparator;
 use joshua_core::folders::Folder;
 use joshua_core::metronome::{ClickSound, ClickTrack, plan_count_in};
@@ -355,6 +356,7 @@ pub fn move_song(state: State<'_, AppState>, id: String, folder: Option<String>)
 pub async fn download_model(app: AppHandle) -> ApiResult<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
+        crate::phone::check_memory(&app)?;
         let report = |p: f32| {
             let _ = app.emit("model-progress", p);
         };
@@ -366,6 +368,7 @@ pub async fn download_model(app: AppHandle) -> ApiResult<()> {
 
 /// Validates a LALAL.AI key against the service and stores it.
 /// Returns the processing minutes left on the account.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn set_cloud_key(app: AppHandle, key: String) -> ApiResult<f64> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -380,6 +383,7 @@ pub async fn set_cloud_key(app: AppHandle, key: String) -> ApiResult<f64> {
     .map_err(|_| ApiError::new("internal", "validation crashed"))?
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub fn clear_cloud_key(state: State<'_, AppState>) -> ApiResult<()> {
     {

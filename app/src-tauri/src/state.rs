@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
+#[cfg(desktop)]
 use joshua_ai::cloud::LalalSeparator;
 use joshua_ai::separator::{Accelerator, Footprint};
 use joshua_ai::{HTDEMUCS_6S, ModelStore, NeuralSeparator};
@@ -211,13 +212,14 @@ impl AppState {
     /// The separator chosen in the settings. The studio engine requires the
     /// model to be installed (the import worker downloads it first).
     pub fn separator(&self) -> ApiResult<Arc<dyn Separator>> {
-        let (choice, key) = {
-            let s = lock(&self.settings);
-            (s.separator, s.cloud_key.clone())
-        };
+        let choice = lock(&self.settings).separator;
         match choice {
             SeparatorChoice::Quick => Ok(Arc::new(SpectralSeparator::default())),
+            #[cfg(mobile)]
+            SeparatorChoice::Cloud => Err(ApiError::new("cloud", "not on a phone")),
+            #[cfg(desktop)]
             SeparatorChoice::Cloud => {
+                let key = lock(&self.settings).cloud_key.clone();
                 let key = key.ok_or_else(|| ApiError::new("cloud_key_missing", "no cloud API key"))?;
                 Ok(Arc::new(LalalSeparator::new(&key).map_err(|e| ApiError::new("cloud", e.to_string()))?))
             }

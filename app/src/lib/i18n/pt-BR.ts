@@ -694,6 +694,7 @@ export const ptBR: Messages = {
   "phone.edit.copied": "Assim, a imagem fica exatamente como foi filmada.",
   "phone.edit.copiedCut": "Assim, a imagem fica exatamente como foi filmada e pode começar até meio segundo antes da música. Com um formato ou um texto, ela começa exatamente no corte.",
   "error.interrupted": "Não foi possível terminar o vídeo, porque o Joshua+ saiu da tela muitas vezes. Deixe-o aberto até o vídeo ficar pronto.",
+  "error.low_memory": "Este aparelho não tem memória suficiente para separar músicas. O resto do Joshua+ funciona.",
   "phone.record.title": "Gravações",
   "phone.record.start": "Gravar",
   "phone.record.hint": "Toque em ● embaixo para se gravar junto com a música. Use fones: com o alto-falante, o microfone grava a música também.",

@@ -113,11 +113,27 @@ pub fn import_opened(app: &AppHandle, addresses: Vec<String>) {
     });
 }
 
+/// What separating takes at its peak (1.67 GB measured on an iPhone, with a
+/// 4:10 song), less what the app has in use before.
+const SEPARATION_BYTES: u64 = 1_550_000_000;
+
+/// Refuses to separate where the system would close the app for the memory it
+/// takes. Everything else works there.
+pub fn check_memory(app: &AppHandle) -> ApiResult<()> {
+    if !app.state::<AppState>().phone {
+        return Ok(());
+    }
+    let free = crate::native::free_memory(app)?;
+    log::info!("memory for separating: {} MB", free / 1_000_000);
+    if free < SEPARATION_BYTES { Err(ApiError::new("low_memory", "not enough memory to separate")) } else { Ok(()) }
+}
+
 /// Separates the instruments of a song of the library.
 #[tauri::command]
 pub async fn separate_song(app: AppHandle, id: String) -> ApiResult<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = phone_state(&app)?;
+        check_memory(&app)?;
         if state.needs_model() {
             return Err(ApiError::new("model_missing", "studio engine not installed"));
         }

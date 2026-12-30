@@ -694,6 +694,7 @@ export const de: Messages = {
   "phone.edit.copied": "So bleibt das Bild genau, wie es gefilmt wurde.",
   "phone.edit.copiedCut": "So bleibt das Bild genau, wie es gefilmt wurde, und kann bis zu einer halben Sekunde vor der Musik beginnen. Mit einem Format oder einem Text beginnt es genau am Schnitt.",
   "error.interrupted": "Das Video konnte nicht fertig werden, weil Joshua+ zu oft vom Bildschirm verschwand. Lass es geöffnet, bis das Video fertig ist.",
+  "error.low_memory": "Dieses Gerät hat nicht genug Arbeitsspeicher, um Songs zu trennen. Alles andere in Joshua+ funktioniert.",
   "phone.record.title": "Aufnahmen",
   "phone.record.start": "Aufnehmen",
   "phone.record.hint": "Tippe unten auf ●, um dich zum Song aufzunehmen. Nutze Kopfhörer: Über den Lautsprecher nimmt das Mikrofon auch den Song auf.",

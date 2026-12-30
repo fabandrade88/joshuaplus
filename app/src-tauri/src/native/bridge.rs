@@ -136,6 +136,10 @@ pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
     call::<Answer<bool>>(app, "requestMicrophone", json!({})).map(|a| a.value)
 }
 
+pub fn free_memory(app: &AppHandle) -> ApiResult<u64> {
+    call::<Answer<u64>>(app, "freeMemory", json!({})).map(|a| a.value)
+}
+
 pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<InputChange> {
     call_sound(app, "setRecordingSession", json!({ "on": recording, "input": input }))
 }

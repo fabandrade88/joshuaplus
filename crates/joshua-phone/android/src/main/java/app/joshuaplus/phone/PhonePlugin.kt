@@ -7,6 +7,7 @@ package app.joshuaplus.phone
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.AudioManager
@@ -178,6 +179,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun endTask(invoke: Invoke) {
         running.end(invoke.parseArgs(TaskArgs::class.java).id)
         invoke.resolve()
+    }
+
+    /**
+     * What the app may take before the system closes it. Android sets no limit
+     * for native memory: half of what the phone has is safe with others open.
+     */
+    @Command
+    fun freeMemory(invoke: Invoke) {
+        val memory = ActivityManager.MemoryInfo()
+        activity.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        invoke.finish { value(memory.totalMem / 2) }
     }
 
     // ── Recording ───────────────────────────────────────────────────────────

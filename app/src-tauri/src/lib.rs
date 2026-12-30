@@ -162,7 +162,9 @@ pub fn run() {
             commands::move_song,
             commands::reorder_folder,
             commands::download_model,
+            #[cfg(desktop)]
             commands::set_cloud_key,
+            #[cfg(desktop)]
             commands::clear_cloud_key,
             devices::list_audio_inputs,
             devices::get_inputs,
