@@ -61,5 +61,8 @@ describe("chords", () => {
     expect(read(transposed(g, -4))).toEqual(["Eb", "Eb", "Cm", "Ab5"]);
     expect(read(transposed(chart("Bbm", [chord(10, "minor", "Bbm")]), -6))).toEqual(["Em", "Em"]);
     expect(read(transposed(chart("Em", [chord(4, "minor", "Em")]), 1))).toEqual(["Fm", "Fm"]);
+    app.chords = g;
+    app.transport.key = 2;
+    expect(practice.chords?.key).toBe("A");
   });
 });

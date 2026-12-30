@@ -47,6 +47,8 @@ class Practice {
   /** The song is not as it was recorded. */
   readonly on = $derived(this.speed !== 1 || this.key !== 0);
   readonly percent = $derived(Math.round(this.speed * 100));
+  /** The chords of the open song in the key that is heard. */
+  readonly chords = $derived(app.chords && transposed(app.chords, this.key));
 
   /** "70 %", as the language writes it. */
   get speedText(): string {
