@@ -115,6 +115,7 @@ class PhoneTakes {
     else if (f.ending === "interrupted" || f.ending === "inputChanged" || f.ending === "diskFull")
       this.notice = i18n.t(`phone.record.${f.ending}`, { name });
     else if (f.overflowed) this.notice = i18n.t("phone.record.overflow", { name });
+    else if (f.waited) this.notice = i18n.t("phone.record.waited", { name });
     else if (f.take.saturatedDb !== null) this.notice = i18n.t("phone.record.saturated", { name });
     else app.notify(i18n.t("phone.record.saved", { name }));
     void this.refresh();

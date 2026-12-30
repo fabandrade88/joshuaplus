@@ -7,6 +7,7 @@
 //! recording itself is [`recorder`]'s, as on the desktop, and the list of
 //! takes is [`joshua_core::takes`]'.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,8 @@ pub struct PhoneTakes {
     busy: Mutex<()>,
     /// Takes saved at the start, until the interface has shown them.
     recovered: Mutex<Vec<SavedTake>>,
+    /// How often the song had waited for the disk when the recording began.
+    waits: AtomicU64,
 }
 
 /// A recording that became a take.
@@ -98,6 +101,9 @@ struct TakeFinished {
     error: Option<ApiError>,
     /// Some sound was lost because the disk could not keep up.
     overflowed: bool,
+    /// The song stopped for a moment because the disk was late, and the
+    /// musician played on: a part of the take is out of time.
+    waited: bool,
     /// The song with the new take, open again.
     song: Option<SongView>,
 }
@@ -131,6 +137,7 @@ pub async fn start_take(app: AppHandle) -> ApiResult<TakeStarted> {
             return Err(ApiError::new("microphone_denied", "the microphone is not allowed"));
         }
         let started = open_microphone(app, state, &place).and_then(|rate| {
+            state.takes.waits.store(waits(state), Ordering::Relaxed);
             recorder::start(state, false)?;
             Ok(rate)
         });
@@ -217,6 +224,10 @@ fn open_microphone(app: &AppHandle, state: &AppState, place: &Place) -> ApiResul
     Ok(rate)
 }
 
+fn waits(state: &AppState) -> u64 {
+    state.shared().map_or(0, |s| s.underruns())
+}
+
 fn hears(state: &AppState) -> bool {
     lock(&state.devices.inputs).iter().filter_map(|i| i.stream.as_ref()).any(|s| s.controls.frames() > 0)
 }
@@ -236,6 +247,7 @@ fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     let _busy = lock(&state.takes.busy);
     recorder::note_latency(state);
     let Some(ended) = recorder::stop_capture(state, capture) else { return };
+    let waited = waits(state) > state.takes.waits.load(Ordering::Relaxed);
     let rate = lock(&state.current).as_ref().map_or(1, |s| s.session_rate.max(1));
     let place = Place { song_id: ended.song_id, secs: ended.start_pos as f64 / f64::from(rate), playing: false };
     let saved = save(state, ended.capture);
@@ -245,7 +257,8 @@ fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     close_microphone(app, state);
     let song = place.reopen(app, state).inspect_err(|e| log::warn!("could not open the song again: {e}")).ok();
     let (take, error) = saved.map_or_else(|e| (None, Some(e)), |take| (take, None));
-    let _ = app.emit("take-finished", TakeFinished { ending, take, error, overflowed: ended.overflowed, song });
+    let finished = TakeFinished { ending, take, error, overflowed: ended.overflowed, waited, song };
+    let _ = app.emit("take-finished", finished);
 }
 
 /// Saves a recording as the take that is heard, exactly as it arrived (see
@@ -595,14 +608,16 @@ mod tests {
     use joshua_core::StereoBuffer;
     use joshua_core::capture::CaptureInfo;
     use joshua_core::decode::decode_file;
+    use joshua_core::export::render_mix;
     use joshua_core::import::{ImportOptions, import_song};
+    use joshua_core::mixer::{METRONOME, SharedState};
     use joshua_core::recording::AlignedTake;
     use joshua_core::separation::StemFormat;
     use joshua_core::wav::{StereoWavWriter, write_stereo_wav};
 
     use super::*;
     use crate::jobs::JobQueue;
-    use crate::player::build_session;
+    use crate::player::open_session;
     use crate::state::LoadedSong;
 
     const RATE: u32 = 22_050;
@@ -764,6 +779,19 @@ mod tests {
         assert!(rename(&state, "take-99", "x").is_err() && rename(&state, "../x", "x").is_err());
     }
 
+    /// The left side of the song with nothing but its take.
+    fn take_alone(ws: &Workspace, song: &str, phone: bool) -> Vec<f32> {
+        let (session, _) = open_session(ws, &ws.load_project(song).unwrap(), RATE, phone).unwrap();
+        let (mut sound, end) = (Vec::new(), session.length);
+        let mute = |s: &SharedState| [0, METRONOME].into_iter().for_each(|i| s.channels[i].set_mute(true));
+        let mut sink = |left: &[f32], _: &[f32]| {
+            sound.extend_from_slice(left);
+            Ok(())
+        };
+        render_mix(Box::new(session), &mute, 0, end, &mut sink, &|_| {}, &false.into()).unwrap();
+        sound
+    }
+
     #[test]
     fn a_moved_take_is_heard_earlier_or_later() {
         let (_dir, state, ws, song) = phone();
@@ -773,11 +801,13 @@ mod tests {
             let id = edit(&state, &song, |takes| takes.add(recording, 1, &take, 0.0)).unwrap().id;
             for (ms, moved) in [(0.0, 0i64), (20.0, -441), (-20.0, 441), (500.0, -11_025)] {
                 edit(&state, &song, |takes| takes.set_shift(&id, ms)).unwrap();
-                let (session, _) = build_session(&ws, &ws.load_project(&song).unwrap(), RATE).unwrap();
-                let heard = |i: i64| session.tracks[1].left().get(i as usize).copied().unwrap_or(0.0) > 0.4;
-                let (from, to) = (start + moved, start + moved + 2_000);
-                for i in [from - 2, from + 1, to - 2, to + 1].into_iter().filter(|i| *i >= 0) {
-                    assert_eq!(heard(i), (from..to).contains(&i), "take at {start} moved by {ms} ms, frame {i}");
+                for phone in [false, true] {
+                    let sound = take_alone(&ws, &song, phone);
+                    let heard = |i: i64| sound.get(i as usize).copied().unwrap_or(0.0) > 0.4;
+                    let (from, to) = (start + moved, start + moved + 2_000);
+                    for i in [from - 2, from + 1, to - 2, to + 1].into_iter().filter(|i| *i >= 0) {
+                        assert_eq!(heard(i), (from..to).contains(&i), "take at {start} moved by {ms} ms, frame {i}");
+                    }
                 }
             }
         }

@@ -1,7 +1,7 @@
 // Recording and takes of the phone app, mocked. URL parameters:
 //   &takes=1|4 opens a song with that many takes (none without it);
 //   &mic=denied|phone refuses the microphone, or offers a telephone-quality one;
-//   &count=1 keeps the count-in running; &ending=interrupted|saturated|full ends a
+//   &count=1 keeps the count-in running; &ending=interrupted|saturated|waited|full ends a
 //   recording that way; &left=1 shows recordings left by a closed app
 import { emit } from "@tauri-apps/api/event";
 import type { LeftRecordings, SongProject, TakeEntry, TransportTick } from "../src/lib/types";
@@ -44,14 +44,14 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     const ending = params.get("ending");
     if (ending === "full") {
       left.unsaved = [{ id: "fedcba9876543210", songId: project.id, title: project.title, createdUnix: NOW, lengthSecs: 214, bytes: 62_000_000 }];
-      void emit("take-finished", { ending: "stopped", take: null, error: { code: "io", message: "" }, overflowed: false, song: view() });
+      void emit("take-finished", { ending: "stopped", take: null, error: { code: "io", message: "" }, overflowed: false, waited: false, song: view() });
       return;
     }
     const n = takes.length + 1;
     takes = [entry(n, `Take ${n}`, 0, 0, 96), ...takes];
     activate(`take-${n}`);
     const take = { id: `take-${n}`, name: `Take ${n}`, songId: project.id, title: project.title, saturatedDb: ending === "saturated" ? -9.5 : null };
-    void emit("take-finished", { ending: ending === "interrupted" ? ending : "stopped", take, error: null, overflowed: false, song: view() });
+    void emit("take-finished", { ending: ending === "interrupted" ? ending : "stopped", take, error: null, overflowed: false, waited: ending === "waited", song: view() });
   }
 
   view();

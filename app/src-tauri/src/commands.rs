@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
-use crate::player::{apply_mix, build_session};
+use crate::player::{apply_mix, open_session};
 use crate::settings::{LOCALES, SeparatorChoice};
 use crate::state::{AppState, LoadedSong, lock};
 use crate::ticker::flush_dirty;
@@ -437,7 +437,7 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
         state.ensure_engine();
     }
     let rate = lock(&state.engine).as_ref().map_or(project.sample_rate, |e| e.info().sample_rate);
-    let (session, peaks) = build_session(&ws, &project, rate)?;
+    let (session, peaks) = open_session(&ws, &project, rate, state.phone)?;
 
     let mut audio_ready = false;
     if let Some(engine) = lock(&state.engine).as_mut() {
@@ -872,7 +872,7 @@ pub async fn export_mix(app: AppHandle, include_click: Option<bool>) -> ApiResul
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (ws, project, rate) = flush_and_project(&state)?;
-        let (session, _) = build_session(&ws, &project, rate)?;
+        let (session, _) = open_session(&ws, &project, rate, state.phone)?;
         let end = session.length;
         let path = joshua_core::workspace::new_export_path_in(&state.export_dir()?, &project.title, "mix", "wav")?;
         let mut writer = joshua_core::wav::StereoWavWriter::create(&path, rate)?;

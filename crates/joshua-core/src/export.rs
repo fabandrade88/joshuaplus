@@ -3,6 +3,9 @@
 //! bus, takes, tone, room) — minus anything live (inputs, count-in).
 //! [`render_mastered`] then masters it for sharing: streaming loudness and a
 //! look-ahead limiter instead of the playback safety clipper.
+//!
+//! A session that is read from disk gives the same result as one in memory:
+//! here the mixer waits for the reader.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -40,6 +43,7 @@ pub fn render_mix(
     // settles them so the export does not fade in.
     shared.seek(start);
     shared.play();
+    mixer.wait(start, 1, cancel)?;
     let mut one = [0.0f32; 2];
     mixer.render(&shared, &mut one, 2);
     shared.seek(start);
@@ -53,6 +57,7 @@ pub fn render_mix(
             return Err(CoreError::Cancelled);
         }
         let n = usize::try_from(end - pos).unwrap_or(BLOCK).min(BLOCK);
+        mixer.wait(pos, n, cancel)?;
         mixer.render(&shared, &mut inter[..n * 2], 2);
         for (i, f) in inter[..n * 2].chunks_exact(2).enumerate() {
             l[i] = f[0];

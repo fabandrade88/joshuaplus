@@ -2137,7 +2137,9 @@ dependencies = [
  "hound",
  "image",
  "libc",
+ "log",
  "proptest",
+ "rtrb",
  "rubato",
  "rustfft",
  "serde",
@@ -2155,6 +2157,7 @@ dependencies = [
  "cpal",
  "joshua-core",
  "rtrb",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

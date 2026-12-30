@@ -8,8 +8,10 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::audio::{StereoBuffer, db_to_gain};
+use crate::error::Result;
 use crate::metronome::{ClickTrack, CountIn, MAX_COUNT_IN_CLICKS, mix_sound};
 use crate::room::Room;
+use crate::stream::{Page, Stream};
 use crate::tone::{TONE_BANDS, ToneEq};
 
 /// Maximum number of tracks (stems + recorded takes) in a session.
@@ -177,6 +179,7 @@ pub struct SharedState {
     click_voice: AtomicU32,
     /// Set when playback reached the end of the song (playlist advance).
     ended: AtomicBool,
+    underruns: AtomicU64,
     /// Monitoring level of each live input (0 = not heard).
     pub monitor_gain: [AtomicF32; MAX_MONITORS],
 }
@@ -205,6 +208,7 @@ impl Default for SharedState {
             count_in_len: AtomicUsize::new(0),
             click_voice: AtomicU32::new(0),
             ended: AtomicBool::new(false),
+            underruns: AtomicU64::new(0),
             monitor_gain: std::array::from_fn(|_| AtomicF32::new(0.0)),
         }
     }
@@ -274,6 +278,13 @@ impl SharedState {
         self.ended.swap(false, Ordering::AcqRel)
     }
 
+    /// How many times a playing song stopped for a moment because the disk was
+    /// late (songs that are read while they play). Seeking does not count.
+    #[must_use]
+    pub fn underruns(&self) -> u64 {
+        self.underruns.load(Ordering::Relaxed)
+    }
+
     /// Selects the click voice (`ClickSound::index`).
     pub fn set_click_voice(&self, index: usize) {
         self.click_voice.store(u32::try_from(index).unwrap_or(0), Ordering::Relaxed);
@@ -294,13 +305,38 @@ impl SharedState {
     }
 }
 
+/// The sound of all tracks: stems first, then recorded takes.
+#[derive(Debug)]
+enum Sound {
+    Memory(Vec<StereoBuffer>),
+    /// Read from disk while it plays.
+    Disk(Stream),
+}
+
+/// What there is to play from one frame of the timeline on.
+enum Part<'a> {
+    Memory(&'a [StereoBuffer], usize),
+    Disk(&'a Page, usize),
+}
+
+impl<'a> Part<'a> {
+    /// Both sides of track `i`; empty past its end.
+    fn track(&self, i: usize) -> (&'a [f32], &'a [f32]) {
+        match self {
+            Self::Memory(tracks, from) => tracks.get(i).map_or((&[], &[]), |t| {
+                (t.left().get(*from..).unwrap_or_default(), t.right().get(*from..).unwrap_or_default())
+            }),
+            Self::Disk(page, from) => page.track(i, *from),
+        }
+    }
+}
+
 /// Audio material of the currently loaded song, at the device sample rate.
 #[derive(Debug)]
 pub struct Session {
     pub sample_rate: u32,
-    /// Stems first (`..stems`), then recorded takes.
-    pub tracks: Vec<StereoBuffer>,
-    /// How many of `tracks` are song stems (routed through the song bus).
+    sound: Sound,
+    /// How many of the tracks are song stems (routed through the song bus).
     pub stems: usize,
     pub click: Box<ClickTrack>,
     pub length: i64,
@@ -329,10 +365,57 @@ impl Session {
         stems.extend(takes.into_iter().take(room));
         Self {
             sample_rate,
-            tracks: stems,
+            sound: Sound::Memory(stems),
             stems: n_stems,
             click: Box::new(click),
             length: i64::try_from(length).unwrap_or(i64::MAX),
+        }
+    }
+
+    /// A song that is read from disk while it plays: `stream` has its stems
+    /// (the first `stems` tracks) and then its takes.
+    #[must_use]
+    pub fn from_disk(sample_rate: u32, stream: Stream, stems: usize, click: ClickTrack) -> Self {
+        let length = i64::try_from(stream.length()).unwrap_or(i64::MAX);
+        Self { sample_rate, stems, click: Box::new(click), length, sound: Sound::Disk(stream) }
+    }
+
+    /// Number of tracks, stems and takes.
+    #[must_use]
+    pub fn tracks(&self) -> usize {
+        let tracks = match &self.sound {
+            Sound::Memory(tracks) => tracks.len(),
+            Sound::Disk(stream) => stream.tracks(),
+        };
+        tracks.min(MAX_TRACKS)
+    }
+
+    /// What there is to play from frame `pos` on, and for how many frames (at
+    /// most `n`). `None` while it has not been read from disk.
+    fn part(&self, pos: i64, n: usize) -> Option<(Part<'_>, usize)> {
+        let pos = usize::try_from(pos).ok()?;
+        match &self.sound {
+            Sound::Memory(tracks) => Some((Part::Memory(tracks, pos), n)),
+            Sound::Disk(stream) => {
+                let (page, from, left) = stream.page(pos as u64)?;
+                Some((Part::Disk(page, from), n.min(left)))
+            }
+        }
+    }
+
+    /// Whether playback can start at frame `pos`, or has to wait for the disk.
+    fn ready(&self, pos: i64, region: Option<(i64, i64)>) -> bool {
+        let frame = |f: i64| u64::try_from(f).unwrap_or(0);
+        match &self.sound {
+            Sound::Memory(_) => true,
+            Sound::Disk(stream) => stream.ready(frame(pos), region.map(|(a, b)| (frame(a), frame(b)))),
+        }
+    }
+
+    /// Tells the reader, if there is one, where the playhead is.
+    fn follow(&self, pos: i64, region: Option<(i64, i64)>) {
+        if let Sound::Disk(stream) = &self.sound {
+            stream.follow(pos, region);
         }
     }
 }
@@ -355,6 +438,9 @@ pub struct Mixer {
     /// Tone equaliser of each track and the control version it was built from.
     tone: [ToneEq; MAX_TRACKS],
     tone_seen: [u32; MAX_TRACKS],
+    /// The song is playing. Not after a jump, until its next frames have been
+    /// read from disk.
+    flowing: bool,
 }
 
 impl Default for Mixer {
@@ -368,6 +454,7 @@ impl Default for Mixer {
             send_r: vec![0.0; BLOCK],
             tone: [ToneEq::default(); MAX_TRACKS],
             tone_seen: [u32::MAX; MAX_TRACKS],
+            flowing: false,
         }
     }
 }
@@ -386,6 +473,7 @@ impl Mixer {
         // New tracks, maybe a new rate: rebuild every tone filter.
         self.tone = [ToneEq::default(); MAX_TRACKS];
         self.tone_seen = [u32::MAX; MAX_TRACKS];
+        self.flowing = false;
         if let Some(s) = session.as_deref() {
             if s.sample_rate != self.room.rate() {
                 self.room.tune(s.sample_rate);
@@ -409,6 +497,15 @@ impl Mixer {
         self.session.as_deref()
     }
 
+    /// Waits until `frames` frames from `pos` on can be rendered. Only for
+    /// renders that do not happen in real time.
+    pub(crate) fn wait(&mut self, pos: i64, frames: usize, cancel: &AtomicBool) -> Result<()> {
+        match self.session.as_deref_mut().map(|s| &mut s.sound) {
+            Some(Sound::Disk(stream)) => stream.wait(u64::try_from(pos).unwrap_or(0), frames, cancel),
+            _ => Ok(()),
+        }
+    }
+
     /// Fills `out` (interleaved, `channels` wide) with the next block.
     pub fn render(&mut self, shared: &SharedState, out: &mut [f32], channels: usize) {
         let channels = channels.max(1);
@@ -420,7 +517,11 @@ impl Mixer {
     fn render_block(&mut self, shared: &SharedState, out: &mut [f32], channels: usize) {
         out.fill(0.0);
         let frames = out.len() / channels;
+        if let Some(Sound::Disk(stream)) = self.session.as_deref_mut().map(|s| &mut s.sound) {
+            stream.receive();
+        }
         let Some(session) = self.session.as_deref() else { return };
+        let tracks = session.tracks();
         if frames == 0 {
             return;
         }
@@ -429,11 +530,12 @@ impl Mixer {
         let mut pos = shared.position.load(Ordering::Relaxed);
         if seek != NO_SEEK {
             pos = seek.clamp(0, session.length);
+            self.flowing = false;
             self.room.clear();
             self.tone.iter_mut().for_each(ToneEq::reset);
         }
         // Takes whose tone changed get their filters rebuilt (no allocation).
-        for i in session.stems..session.tracks.len().min(MAX_TRACKS) {
+        for i in session.stems..tracks {
             let ch = &shared.channels[i];
             let version = ch.tone_version.load(Ordering::Acquire);
             if version != self.tone_seen[i] {
@@ -443,6 +545,8 @@ impl Mixer {
         }
         if !shared.is_playing() {
             shared.position.store(pos, Ordering::Relaxed);
+            session.follow(pos, shared.loop_region());
+            self.flowing = false;
             // A paused song has no room tail (nor filter memory) to resume into.
             self.room.clear();
             self.tone.iter_mut().for_each(ToneEq::reset);
@@ -450,10 +554,10 @@ impl Mixer {
         }
 
         // Target gains (solo applies to stems only; the click is never soloed out).
-        let any_solo = shared.channels[..session.tracks.len()].iter().any(ChannelControl::is_solo);
+        let any_solo = shared.channels[..tracks].iter().any(ChannelControl::is_solo);
         let [bus_l, bus_r] = shared.song_bus.target(false);
         let mut targets = [[0.0f32; 2]; MAX_TRACKS + 1];
-        for (i, t) in targets.iter_mut().enumerate().take(session.tracks.len()) {
+        for (i, t) in targets.iter_mut().enumerate().take(tracks) {
             let ch = &shared.channels[i];
             let [l, r] = ch.target(any_solo && !ch.is_solo());
             // Stems go through the song bus; recorded takes do not.
@@ -464,7 +568,7 @@ impl Mixer {
         let ramp = Ramp { start: &start_gains, end: &targets, frames };
         // Room sends (post-fader) of the recorded takes.
         let mut send_targets = [0.0f32; MAX_TRACKS];
-        for (i, t) in send_targets.iter_mut().enumerate().take(session.tracks.len()).skip(session.stems) {
+        for (i, t) in send_targets.iter_mut().enumerate().take(tracks).skip(session.stems) {
             *t = shared.channels[i].send();
         }
         let start_sends = self.sends;
@@ -482,6 +586,22 @@ impl Mixer {
 
         let mut done = 0usize;
         while done < frames {
+            // A loop ending past the audio (bar math vs. resampled length)
+            // wraps at the real end instead of stopping playback.
+            let loop_region = shared.loop_region().map(|(a, b)| (a, b.min(session.length))).filter(|(a, b)| a < b);
+            let next = match loop_region {
+                Some((a, b)) if pos >= b => {
+                    // Past the end, not at it: the loop was set behind the playhead.
+                    self.flowing &= pos == b;
+                    a
+                }
+                _ => pos,
+            };
+            // The count-in too starts once the music can follow it in time.
+            self.flowing = self.flowing || session.ready(next, loop_region);
+            if !self.flowing {
+                break;
+            }
             let remaining_ci = shared.count_in_remaining.load(Ordering::Relaxed);
             if remaining_ci > 0 {
                 let n = usize::try_from(remaining_ci).unwrap_or(usize::MAX).min(frames - done);
@@ -497,14 +617,7 @@ impl Mixer {
                 done += n;
                 continue;
             }
-            // A loop ending past the audio (bar math vs. resampled length)
-            // wraps at the real end instead of stopping playback.
-            let loop_region = shared.loop_region().map(|(a, b)| (a, b.min(session.length))).filter(|(a, b)| a < b);
-            if let Some((a, b)) = loop_region {
-                if pos >= b {
-                    pos = a;
-                }
-            }
+            pos = next;
             // With a loop active, playback before B runs into the loop and wraps.
             let seg_end = match loop_region {
                 Some((_, b)) if pos < b => b.min(session.length),
@@ -521,13 +634,24 @@ impl Mixer {
                 pos = loop_region.map_or(session.length, |(a, _)| a);
                 continue;
             }
-            render_segment(shared, session, &ramp, &mut sends, &mut self.tone, pos, done, n, out, channels);
+            let Some((part, n)) = session.part(pos, n) else {
+                shared.underruns.fetch_add(1, Ordering::Relaxed);
+                self.flowing = false;
+                break;
+            };
+            render_segment(shared, session, &part, &ramp, &mut sends, &mut self.tone, pos, done, n, out, channels);
             pos += n as i64;
             done += n;
         }
-        self.gains = targets;
+        // While the next frames are on the disk, the whole timeline waits.
+        // Then the sound fades in, as after loading a song.
+        self.gains = if self.flowing { targets } else { [[0.0; 2]; MAX_TRACKS + 1] };
         self.sends = send_targets;
         shared.position.store(pos, Ordering::Relaxed);
+        session.follow(pos, shared.loop_region());
+        // Nothing moves during a wait, the room's echo included.
+        let frames = if self.flowing { frames } else { done };
+        let out = &mut out[..frames * channels];
 
         // The shared room, added under the dry signal.
         let (send_l, send_r) = (&mut self.send_l[..frames], &mut self.send_r[..frames]);
@@ -611,6 +735,7 @@ fn write_frame(out: &mut [f32], channels: usize, frame: usize, l: f32, r: f32) {
 fn render_segment(
     shared: &SharedState,
     session: &Session,
+    part: &Part<'_>,
     ramp: &Ramp<'_>,
     sends: &mut Sends<'_>,
     tone: &mut [ToneEq; MAX_TRACKS],
@@ -620,16 +745,13 @@ fn render_segment(
     out: &mut [f32],
     channels: usize,
 ) {
-    let Ok(start) = usize::try_from(pos) else { return };
-    for (i, track) in session.tracks.iter().enumerate() {
-        let (left, right) = (track.left(), track.right());
+    for i in 0..session.tracks() {
+        let (left, right) = part.track(i);
         let to_room = sends.active && i >= session.stems && (sends.start[i] > 0.0 || sends.end[i] > 0.0);
         let eq = tone.get_mut(i).filter(|e| e.is_active());
         let mut eq = eq;
         let mut peak = 0.0f32;
-        for f in 0..n {
-            let idx = start + f;
-            let (Some(&l), Some(&r)) = (left.get(idx), right.get(idx)) else { break };
+        for (f, (&l, &r)) in left.iter().zip(right).take(n).enumerate() {
             let (l, r) = match eq.as_deref_mut() {
                 Some(e) => e.process(l, r),
                 None => (l, r),
@@ -722,6 +844,9 @@ fn render_click_chunks(
         at += len;
     }
 }
+
+#[cfg(test)]
+mod disk_tests;
 
 #[cfg(test)]
 mod tests {
@@ -825,7 +950,7 @@ mod tests {
         // A take longer than the song is cut at the song's end.
         let take = StereoBuffer::new(SR, vec![0.4; 5_000], vec![0.4; 5_000]).unwrap();
         let s = Session::with_takes(SR, vec![stem], vec![take], no_click());
-        assert_eq!((s.stems, s.tracks.len(), s.length), (1, 2, 1_000));
+        assert_eq!((s.stems, s.tracks(), s.length), (1, 2, 1_000));
         mixer.swap_session(Some(Box::new(s)));
         shared.play();
         shared.song_bus.set_mute(true);
@@ -902,7 +1027,7 @@ mod tests {
     fn with_takes_never_exceeds_max_tracks() {
         let buf = || StereoBuffer::new(SR, vec![0.0; 10], vec![0.0; 10]).unwrap();
         let s = Session::with_takes(SR, (0..10).map(|_| buf()).collect(), (0..10).map(|_| buf()).collect(), no_click());
-        assert_eq!((s.stems, s.tracks.len()), (10, MAX_TRACKS));
+        assert_eq!((s.stems, s.tracks()), (10, MAX_TRACKS));
     }
 
     #[test]

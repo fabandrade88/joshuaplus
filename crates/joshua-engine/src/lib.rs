@@ -383,6 +383,12 @@ impl Engine {
         self.controller.detach_monitor(slot)
     }
 
+    /// Frees what the audio thread has handed back. Call it now and then: a
+    /// song that is read from disk keeps a thread and its files until then.
+    pub fn collect_garbage(&mut self) {
+        self.controller.collect_garbage();
+    }
+
     /// Replaces the click track (after a tempo correction).
     ///
     /// # Errors

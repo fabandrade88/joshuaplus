@@ -560,6 +560,7 @@ export const de: Messages = {
   "phone.record.inputChanged": "Kopfhörer oder Mikrofon haben gewechselt, deshalb wurde die Aufnahme gestoppt. Was bis dahin aufgenommen wurde, ist als „{name}“ gespeichert.",
   "phone.record.diskFull": "Der Speicher dieses Geräts ist voll, deshalb wurde die Aufnahme gestoppt. Was bis dahin aufgenommen wurde, ist als „{name}“ gespeichert.",
   "phone.record.overflow": "„{name}“ ist gespeichert, aber das Gerät kam nicht hinterher: Es kann Ton fehlen.",
+  "phone.record.waited": "„{name}“ ist gespeichert, aber der Song hat kurz angehalten, während du gespielt hast. Ein Teil der Aufnahme liegt vielleicht neben dem Takt.",
   "phone.record.saturated": "„{name}“ ist so gespeichert, wie es ankam, aber es war zu laut für das Mikrofon, und die lautesten Stellen sind verzerrt. Geh beim nächsten Mal weiter weg oder spiele leiser.",
   "phone.record.unsaved": "Die Aufnahme konnte nicht im Song gespeichert werden. Sie bleibt erhalten, siehe „Aufnahmen“.",
   "phone.record.recovered": "Joshua+ wurde geschlossen, während du „{title}“ aufgenommen hast. Was bis dahin aufgenommen wurde, ist im Song gespeichert.",

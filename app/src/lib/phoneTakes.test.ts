@@ -35,7 +35,7 @@ function song(heard: number[]): SongView {
 }
 
 const finished = (f: Partial<TakeFinished>) =>
-  backend.finished?.({ ending: "stopped", take: null, error: null, overflowed: false, song: null, ...f });
+  backend.finished?.({ ending: "stopped", take: null, error: null, overflowed: false, waited: false, song: null, ...f });
 const saved = (n: number) => ({ id: `take-${n}`, name: `Take ${n}`, songId: "song-1", title: "Song", saturatedDb: null });
 
 beforeEach(async () => {
@@ -93,6 +93,12 @@ describe("recording on the phone", () => {
     await takes.start();
     finished({ ending: "stopped", error: { code: "io", message: "" }, song: song([3]) });
     expect(takes.notice).toBe(i18n.t("phone.record.unsaved"));
+  });
+
+  it("says when a part of the take is out of time", async () => {
+    await takes.start();
+    finished({ waited: true, take: saved(3), song: song([3]) });
+    expect(takes.notice).toBe(i18n.t("phone.record.waited", { name: "Take 3" }));
   });
 
   it("does not put a saved take into another song", async () => {

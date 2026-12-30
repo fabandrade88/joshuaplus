@@ -32,6 +32,7 @@ pub struct TransportTick {
 pub fn start(app: AppHandle) {
     let spawned = std::thread::Builder::new().name("joshua-ticker".into()).spawn(move || {
         let mut last_save = Instant::now();
+        let mut underruns = 0;
         loop {
             std::thread::sleep(TICK);
             let state = app.state::<AppState>();
@@ -39,6 +40,7 @@ pub fn start(app: AppHandle) {
             if last_save.elapsed() >= AUTOSAVE_EVERY {
                 last_save = Instant::now();
                 flush_dirty(&state);
+                note_underruns(&state, &mut underruns);
             }
         }
     });
@@ -53,6 +55,11 @@ fn tick(app: &AppHandle, state: &AppState) {
         let _ = app.emit("input-levels", levels);
     }
     let Ok(shared) = state.shared() else { return };
+    if state.phone
+        && let Some(engine) = lock(&state.engine).as_mut()
+    {
+        engine.collect_garbage();
+    }
     let (rate, tracks) = match lock(&state.current).as_ref() {
         Some(song) => (song.session_rate, (song.project.tracks.len() + song.project.takes.len()).min(MAX_TRACKS)),
         None => return,
@@ -70,6 +77,16 @@ fn tick(app: &AppHandle, state: &AppState) {
         recording: crate::recorder::is_recording(state),
     };
     let _ = app.emit("transport", payload);
+}
+
+/// Says in the log when the song had to wait for the disk since the last
+/// look (`seen`). The count starts again with the audio engine.
+fn note_underruns(state: &AppState, seen: &mut u64) {
+    let count = state.shared().map_or(0, |shared| shared.underruns());
+    if count > *seen {
+        log::warn!("the disk was late {} times: the song waited", count - *seen);
+    }
+    *seen = count;
 }
 
 /// Writes pending mixer changes of the current song to disk.

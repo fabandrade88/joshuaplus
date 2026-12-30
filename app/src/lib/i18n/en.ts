@@ -558,6 +558,7 @@ export const en = {
   "phone.record.inputChanged": "The headphones or the microphone changed, so the recording stopped. What was recorded until then is saved as “{name}”.",
   "phone.record.diskFull": "This device is out of space, so the recording stopped. What was recorded until then is saved as “{name}”.",
   "phone.record.overflow": "“{name}” is saved, but this device could not keep up: some sound may be missing.",
+  "phone.record.waited": "“{name}” is saved, but the song stopped for a moment while you played. Part of the recording may be out of time.",
   "phone.record.saturated": "“{name}” is saved as it arrived, but it was too loud for the microphone and its loudest sounds are distorted. Next time, move farther away or play softer.",
   "phone.record.unsaved": "The recording could not be saved in the song. It is kept, see “Recordings”.",
   "phone.record.recovered": "Joshua+ was closed while you were recording “{title}”. What was recorded until then is saved in the song.",

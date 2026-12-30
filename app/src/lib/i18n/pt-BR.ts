@@ -560,6 +560,7 @@ export const ptBR: Messages = {
   "phone.record.inputChanged": "O fone ou o microfone mudou, e a gravação parou. O que foi gravado até ali está salvo como “{name}”.",
   "phone.record.diskFull": "O aparelho está sem espaço, e a gravação parou. O que foi gravado até ali está salvo como “{name}”.",
   "phone.record.overflow": "“{name}” foi salva, mas o aparelho não acompanhou: pode faltar um trecho do som.",
+  "phone.record.waited": "“{name}” foi salva, mas a música parou por um instante enquanto você tocava. Uma parte da gravação pode ficar fora do tempo.",
   "phone.record.saturated": "“{name}” foi salva como chegou, mas o som estava alto demais para o microfone e os trechos mais fortes estão distorcidos. Na próxima, afaste-se um pouco ou toque mais leve.",
   "phone.record.unsaved": "Não foi possível salvar a gravação na música. Ela está guardada, veja em “Gravações”.",
   "phone.record.recovered": "O Joshua+ foi fechado enquanto você gravava “{title}”. O que foi gravado até ali está salvo na música.",

@@ -178,6 +178,8 @@ export interface TakeFinished {
   take: SavedTake | null;
   error: ApiError | null;
   overflowed: boolean;
+  /** The song stopped for a moment while recording: a part is out of time. */
+  waited: boolean;
   song: SongView | null;
 }
 
