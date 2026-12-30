@@ -42,13 +42,15 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - *Broken files:* a damaged block is silent. A file that ends early or cannot be read is silent from there on, and the log says so once.
   - *Exports* use the same reader and wait for it. They give the same samples as from memory.
   - Measured on an M4 Pro with six instruments of a 4:10 song, 44.1 kHz FLAC played at 48 kHz: 17 MB of memory (730 MB decoded), under 5 ms to open it, 1–3 % of one core while playing, 6 ms from a seek to the sound (10 ms at worst, also with every core busy), no underruns. The mastered export took 6.4 s. Not measured on a phone yet.
-- **Left out for now:** MIDI, a choice of audio inputs, video, lyrics, cloud separation, update check.
+- **Left out for now:** MIDI, several inputs at once, video, lyrics, cloud separation, update check.
 
 ## Recording on a phone
 
-The musician plays along and records with the microphone the system is using. The recorder is the desktop's (`recorder.rs`): the same capture, the same alignment to the song's clock, and the same rule that a take is saved as it arrived. A phone take has no room, tone, body or level of its own, and is not balanced. What only the phone does is in `app/src-tauri/src/takes.rs`:
+The musician plays along and records with one input: the phone's microphone, a headset or an audio interface. The recorder is the desktop's (`recorder.rs`): the same capture, the same alignment to the song's clock, and the same rule that a take is saved as it arrived. A phone take has no room, tone, body or level of its own, and is not balanced. What only the phone does is in `app/src-tauri/src/takes.rs` and `microphone.rs`:
 
 - **Opening the microphone.** The first recording asks for permission (`native::request_microphone`). Every recording changes the audio session (`native::set_recording_session`), starts the output again, because its rate and latency may be others now, and opens the system's input. The microphone is closed when the recording ends. Input and output may run at different rates; under 32 kHz (some Bluetooth headsets) the screen says that the quality is low.
+- **Choosing the input.** The screen "Input" is a sound check: the microphone is open, every channel shows its level, and nothing is recorded. iOS lists what is connected only in a recording session, so this cannot be a plain setting. The choice is kept for each input (`phone_inputs` in the settings), a missing one is replaced by what iOS chooses, and an interface that comes or goes is followed. The sound check ends when nobody sees the app.
+- **Channels.** iOS gives an app two input channels unless it asks for all of them (`setPreferredInputNumberOfChannels`). One channel or a pair of neighbours is recorded; until the user chooses, the first two.
 - **What arrives is on disk at once.** The sound and the markers for the alignment go to `.joshua/recordings/<id>/` (`capture.rs`), readable up to the last half second at any moment. The folder is removed only once the take is saved, or when the user deletes it.
 - **The phone can end a recording.** A thread looks at it four times a second and saves it when the song ends or is paused, when no sound arrives for 1.5 s (a call), when the headphones or the microphone change, when the disk is full, and after the app was stopped in the background.
 - **After a closed app** the next start saves what was recorded and says so. It tries once: if that fails, or closes the app again, the recording stays in the list of unsaved ones, where the user can try again or delete it.
@@ -56,7 +58,7 @@ The musician plays along and records with the microphone the system is using. Th
 - **Timing.** The alignment uses the latency the system reports. What it does not know (above all Bluetooth) is corrected by hand, up to 300 ms, next to the take; the sound on disk does not change. `record_offset_ms` is where new takes start.
 - **Speaker.** Without headphones the microphone also records the song. The screen says so before the first take, and nothing is done to the sound.
 
-To measure on a real phone, since nothing here can: how late a take is with the built-in speaker and microphone, with a wired headset and with Bluetooth (record the metronome from the speaker, or tap along; compare with the click in the take); the rate each headset gives; how long the microphone takes to open; and that a call, the lock screen, unplugging the headphones, and closing the app from the app switcher each leave a take.
+To measure on a real phone, since nothing here can: how late a take is with the built-in speaker and microphone, with a wired headset and with Bluetooth (record the metronome from the speaker, or tap along; compare with the click in the take); the rate each headset gives; that an interface shows all its channels, and where the song is heard when the phone's own microphone is chosen with an interface connected; how long the microphone takes to open; and that a call, the lock screen, unplugging the headphones, and closing the app from the app switcher each leave a take.
 
 ## What the system does for the app
 

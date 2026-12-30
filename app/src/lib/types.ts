@@ -152,13 +152,41 @@ export interface TakeList {
   takes: TakeEntry[];
   /** How far new takes are moved, in milliseconds. */
   newShiftMs: number;
+  /** What was recorded from last. */
+  input: PhoneInput | null;
+}
+
+/** Something the phone can record from. */
+export interface AudioInput {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/** What the phone's open microphone hears. */
+export interface Listening {
+  /** Everything that is connected; the active one is open. */
+  inputs: AudioInput[];
+  /** Channels of the active input, and the ones that are recorded. */
+  channels: number;
+  firstChannel: number;
+  stereo: boolean;
+  /** The microphone sounds like a phone call. */
+  lowQuality: boolean;
+}
+
+/** An input that was recorded from. */
+export interface PhoneInput {
+  id: string;
+  name: string;
+  channels: number;
+  firstChannel: number;
+  stereo: boolean;
 }
 
 export interface TakeStarted {
   fromSecs: number;
-  sampleRate: number;
-  /** The microphone sounds like a phone call. */
-  lowQuality: boolean;
+  microphone: Listening;
 }
 
 /** A recording that became a take. */

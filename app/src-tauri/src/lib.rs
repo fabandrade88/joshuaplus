@@ -12,6 +12,7 @@ mod error;
 mod guide;
 mod inbox;
 mod jobs;
+mod microphone;
 mod mix;
 mod mp4_priming;
 mod native;
@@ -115,6 +116,10 @@ pub fn run() {
             catalog::remove_catalog_folder,
             catalog::import_catalog_song,
             phone_player::set_play_queue,
+            microphone::open_microphone,
+            microphone::close_microphone,
+            microphone::choose_input,
+            microphone::choose_channels,
             phone_player::current_song,
             commands::cancel_job,
             commands::delete_song,

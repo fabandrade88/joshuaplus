@@ -7,7 +7,7 @@
 //! recording itself is [`recorder`]'s, as on the desktop, and the list of
 //! takes is [`joshua_core::takes`]'.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -18,35 +18,32 @@ use joshua_core::workspace::Workspace;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::commands::{SongView, load_song_blocking};
+use crate::commands::SongView;
 use crate::error::{ApiError, ApiResult};
+use crate::microphone::{self, Listening, Place, STARTING};
+use crate::native;
 use crate::phone::phone_state;
 use crate::recorder::{self, finish_take};
+use crate::settings::PhoneInput;
 use crate::state::{AppState, lock};
 use crate::ticker::flush_dirty;
-use crate::{devices, native};
 
-/// Time the system gets to change the sound route before devices are opened
-/// again: it reports the change to streams that are already running.
-const SETTLE: Duration = Duration::from_millis(300);
-/// How long the microphone and the output may take to start (Bluetooth is
-/// slow).
-const FIRST_SOUND: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// Without sound for this long, something took the microphone away.
 const STALLED: Duration = Duration::from_millis(1_500);
-/// Changes of the route this soon still come from opening the microphone.
-const STARTING: Duration = Duration::from_secs(1);
 /// What is played at the end of the song arrives this much later at most.
 const TAIL: Duration = Duration::from_millis(300);
-/// Below this sample rate a recording sounds like a phone call.
-const LOW_QUALITY_BELOW: u32 = 32_000;
 
 /// State of recording in the phone app.
 #[derive(Debug, Default)]
 pub struct PhoneTakes {
-    /// Held while a recording starts, is saved or while takes change.
-    busy: Mutex<()>,
+    /// Held while a recording starts, is saved or while takes change, and
+    /// while the microphone opens or closes.
+    pub busy: Mutex<()>,
+    /// The open microphone.
+    pub microphone: Mutex<Option<Listening>>,
+    /// Somebody watches over the sound check.
+    pub watched: AtomicBool,
     /// Takes saved at the start, until the interface has shown them.
     recovered: Mutex<Vec<SavedTake>>,
     /// How often the song had waited for the disk when the recording began.
@@ -72,9 +69,8 @@ pub struct SavedTake {
 pub struct TakeStarted {
     /// Song time (seconds) the recording starts from.
     pub from_secs: f64,
-    pub sample_rate: u32,
-    /// The microphone sounds like a phone call (Bluetooth headsets).
-    pub low_quality: bool,
+    /// What is recorded.
+    pub microphone: Listening,
 }
 
 /// Why a recording ended.
@@ -109,7 +105,7 @@ struct TakeFinished {
     song: Option<SongView>,
 }
 
-async fn blocking<T: Send + 'static>(
+pub async fn blocking<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&AppHandle, &AppState) -> ApiResult<T> + Send + 'static,
 ) -> ApiResult<T> {
@@ -134,16 +130,10 @@ pub async fn start_take(app: AppHandle) -> ApiResult<TakeStarted> {
         if !TakeHistory::open(&state.workspace()?, &place.song_id)?.has_room() {
             return Err(ApiError::new("too_many_takes", "delete some takes first"));
         }
-        if !native::request_microphone(app)? {
-            return Err(ApiError::new("microphone_denied", "the microphone is not allowed"));
-        }
-        let started = open_microphone(app, state, &place).and_then(|rate| {
-            state.takes.waits.store(waits(state), Ordering::Relaxed);
-            recorder::start(state, false)?;
-            Ok(rate)
-        });
-        let sample_rate = started.inspect_err(|_| {
-            close_microphone(app, state);
+        let microphone = microphone::open(app, state, &place)?;
+        state.takes.waits.store(waits(state), Ordering::Relaxed);
+        recorder::start(state, false).inspect_err(|_| {
+            microphone::close(app, state);
             if let Err(e) = place.reopen(app, state) {
                 log::warn!("could not open the song again: {e}");
             }
@@ -151,7 +141,7 @@ pub async fn start_take(app: AppHandle) -> ApiResult<TakeStarted> {
         if let Some(capture) = recorder::active_capture(state) {
             watch_over(app.clone(), capture);
         }
-        Ok(TakeStarted { from_secs: place.secs, sample_rate, low_quality: sample_rate < LOW_QUALITY_BELOW })
+        Ok(TakeStarted { from_secs: place.secs, microphone })
     })
     .await
 }
@@ -169,88 +159,12 @@ pub async fn stop_take(app: AppHandle) -> ApiResult<()> {
     .await
 }
 
-fn refuse_while_recording(state: &AppState) -> ApiResult<()> {
+pub fn refuse_while_recording(state: &AppState) -> ApiResult<()> {
     if recorder::is_recording(state) { Err(ApiError::new("recording", "stop the recording first")) } else { Ok(()) }
-}
-
-/// The open song and where its playhead is.
-#[derive(Debug)]
-struct Place {
-    song_id: String,
-    secs: f64,
-    playing: bool,
-}
-
-impl Place {
-    fn of(state: &AppState) -> ApiResult<Self> {
-        let shared = state.shared().ok();
-        let current = lock(&state.current);
-        let song = current.as_ref().ok_or_else(ApiError::no_song)?;
-        let position = shared.as_ref().map_or(0, |s| s.position());
-        let secs = position as f64 / f64::from(song.session_rate.max(1));
-        // Playing at the very end starts over, and so does recording.
-        let secs = if secs >= song.project.duration_secs - 0.01 { 0.0 } else { secs };
-        Ok(Self { song_id: song.project.id.clone(), secs, playing: shared.is_some_and(|s| s.is_playing()) })
-    }
-
-    /// Loads the song again with the playhead where it was.
-    fn reopen(&self, app: &AppHandle, state: &AppState) -> ApiResult<SongView> {
-        let view = load_song_blocking(app, &self.song_id)?;
-        let rate = lock(&state.current).as_ref().map_or(0, |s| s.session_rate);
-        if let Ok(shared) = state.shared() {
-            shared.seek((self.secs * f64::from(rate)) as i64);
-        }
-        Ok(view)
-    }
-}
-
-/// Changes the system's sound to recording and opens the microphone. The
-/// output starts again too: its rate and latency may be others now.
-fn open_microphone(app: &AppHandle, state: &AppState, place: &Place) -> ApiResult<u32> {
-    if let Ok(shared) = state.shared() {
-        shared.pause();
-    }
-    native::set_recording_session(app, true)?;
-    std::thread::sleep(SETTLE);
-    state.start_engine();
-    place.reopen(app, state)?;
-    let rate = devices::open_system_input(state)?;
-    let opened = Instant::now();
-    // The song would stand still while its output opens, which looks like a
-    // recording that the phone interrupted.
-    while !(hears(state) && sounds(state)) {
-        if opened.elapsed() > FIRST_SOUND {
-            return Err(if hears(state) {
-                ApiError::no_audio()
-            } else {
-                ApiError::new("no_input", "the microphone delivers no sound")
-            });
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    Ok(rate)
 }
 
 fn waits(state: &AppState) -> u64 {
     state.shared().map_or(0, |s| s.underruns())
-}
-
-fn hears(state: &AppState) -> bool {
-    lock(&state.devices.inputs).iter().filter_map(|i| i.stream.as_ref()).any(|s| s.controls.frames() > 0)
-}
-
-/// The output runs (see `phone_player`, which opens it).
-fn sounds(state: &AppState) -> bool {
-    lock(&state.engine).as_ref().is_some_and(|e| !e.is_resting() && e.heartbeat() > 0)
-}
-
-fn close_microphone(app: &AppHandle, state: &AppState) {
-    devices::close_inputs(state);
-    if let Err(e) = native::set_recording_session(app, false) {
-        log::warn!("could not leave the recording session: {e}");
-    }
-    std::thread::sleep(SETTLE);
-    state.start_engine();
 }
 
 /// Ends a recording, saves it and tells the interface. Does nothing if it is
@@ -268,7 +182,7 @@ fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     if let Err(e) = &saved {
         log::warn!("could not save the take: {e}");
     }
-    close_microphone(app, state);
+    microphone::close(app, state);
     let song = place.reopen(app, state).inspect_err(|e| log::warn!("could not open the song again: {e}")).ok();
     let (take, error) = saved.map_or_else(|e| (None, Some(e)), |take| (take, None));
     let finished = TakeFinished { ending, take, error, overflowed: ended.overflowed, waited, song };
@@ -557,6 +471,8 @@ pub struct TakeList {
     pub takes: Vec<TakeEntry>,
     /// How far new takes are moved, in milliseconds (`set_record_offset`).
     pub new_shift_ms: f32,
+    /// What was recorded from last.
+    pub input: Option<PhoneInput>,
 }
 
 #[tauri::command]
@@ -564,7 +480,8 @@ pub async fn list_takes(app: AppHandle) -> ApiResult<TakeList> {
     blocking(app, |_, state| {
         let _busy = lock(&state.takes.busy);
         let takes = TakeHistory::open(&state.workspace()?, &Place::of(state)?.song_id)?.entries();
-        Ok(TakeList { takes, new_shift_ms: lock(&state.settings).record_offset_ms })
+        let settings = lock(&state.settings);
+        Ok(TakeList { takes, new_shift_ms: settings.record_offset_ms, input: settings.phone_inputs.first().cloned() })
     })
     .await
 }

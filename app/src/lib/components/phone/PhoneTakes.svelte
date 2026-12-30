@@ -5,6 +5,7 @@
   import { app } from "../../app.svelte";
   import { formatDate, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
+  import { inputText, microphone } from "../../microphone.svelte";
   import { MAX_SHIFT_MS, SHIFT_STEP_MS, takes } from "../../phoneTakes.svelte";
   import type { TakeEntry, TakeSettings } from "../../types";
   import Icon from "../Icon.svelte";
@@ -59,6 +60,12 @@
       {#each heard as take (take.id)}{@render channel(take)}{/each}
     </ul>
   {/if}
+
+  <button class="line" disabled={locked || !takes.canRecord} onclick={() => (microphone.choosing = true)}>
+    <span>{i18n.t("phone.input.title")}</span>
+    <span class="sub source">{takes.lastInput ? inputText(takes.lastInput) : i18n.t("phone.input.automatic")}</span>
+    <span class="arrow forth"><Icon name="back" size={18} /></span>
+  </button>
 
   {#if active}
     <button class="line" aria-expanded={timing} onclick={() => (timing = !timing)}>
@@ -188,6 +195,15 @@
     color: var(--text-dim);
     transform: rotate(-90deg);
     transition: transform 0.12s;
+  }
+  .arrow.forth {
+    transform: rotate(180deg);
+  }
+  .source {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .arrow.open {
     transform: rotate(90deg);

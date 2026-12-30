@@ -5,9 +5,11 @@
   import { api } from "../../api";
   import { app } from "../../app.svelte";
   import { catalog } from "../../catalog.svelte";
+  import { microphone } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
   import PhoneAbout from "./PhoneAbout.svelte";
+  import PhoneInput from "./PhoneInput.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
   import PhoneSong from "./PhoneSong.svelte";
 
@@ -55,7 +57,9 @@
 </script>
 
 <main>
-  {#if app.view.kind === "song" && app.song}
+  {#if microphone.choosing}
+    <PhoneInput />
+  {:else if app.view.kind === "song" && app.song}
     <PhoneSong />
   {:else if app.view.kind === "about"}
     <PhoneAbout />

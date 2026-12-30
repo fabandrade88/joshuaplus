@@ -129,6 +129,13 @@ impl InputControls {
         self.device_changed.swap(false, Ordering::Relaxed)
     }
 
+    /// Peak of each of the first `channels` channels since the last call
+    /// (resets them).
+    #[must_use]
+    pub fn take_channel_levels(&self, channels: u16) -> Vec<f32> {
+        self.meters.iter().take(usize::from(channels)).map(AtomicF32::take).collect()
+    }
+
     /// Peak of the routed channels since the last call (resets them).
     #[must_use]
     pub fn take_routed_level(&self) -> f32 {

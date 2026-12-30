@@ -22,12 +22,13 @@
 </script>
 
 <footer class:listening>
-  {#if listening && takes.lowQuality}<p>{i18n.t("phone.record.lowQuality")}</p>{/if}
+  {#if listening && takes.source?.lowQuality}<p>{i18n.t("phone.record.lowQuality")}</p>{/if}
   <div class="row">
     <span class="dot" aria-hidden="true"></span>
     <span class="status" role="status">{status}</span>
     {#if listening && !app.transport.countingIn}<span class="time tabular">{formatTime(takes.elapsedSecs)}</span>{/if}
   </div>
+  {#if listening && takes.source?.text}<span class="source">{takes.source.text}</span>{/if}
   <div class="level" role="meter" aria-label={i18n.t("phone.record.level")} aria-valuemin="0" aria-valuemax="1" aria-valuenow={level}>
     <span style={`width:${level * 100}%`}></span>
   </div>
@@ -78,6 +79,13 @@
   }
   .time {
     font-size: var(--fs-title);
+  }
+  .source {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-size: var(--fs-small);
   }
   .level {
     height: 6px;

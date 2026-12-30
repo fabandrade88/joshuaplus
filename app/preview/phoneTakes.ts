@@ -1,10 +1,11 @@
 // Recording and takes of the phone app, mocked. URL parameters:
 //   &takes=1|4 opens a song with that many takes (none without it);
-//   &mic=denied|phone refuses the microphone, or offers a telephone-quality one;
+//   &mic=denied|phone|none refuses the microphone, offers a telephone-quality one or
+//   finds none; &mic=usb connects an interface with four channels;
 //   &count=1 keeps the count-in running; &ending=interrupted|saturated|waited|full ends a
 //   recording that way; &left=1 shows recordings left by a closed app
 import { emit } from "@tauri-apps/api/event";
-import type { LeftRecordings, SongProject, TakeEntry, TransportTick } from "../src/lib/types";
+import type { LeftRecordings, Listening, PhoneInput, SongProject, TakeEntry, TransportTick } from "../src/lib/types";
 
 const DAY = 86_400;
 const NOW = Date.UTC(2026, 11, 30, 19, 5) / 1000;
@@ -31,6 +32,24 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     };
   }
   let recordingSince: number | null = null;
+  const mic = params.get("mic");
+  const connected = [
+    ...(mic === "usb" ? [{ id: "usb", name: "AG06MK2", channels: 4 }] : []),
+    { id: "phone", name: mic === "phone" ? "AirPods de Ana" : "Microfone do iPhone", channels: 1 },
+  ];
+  let input: PhoneInput = { ...connected[0]!, firstChannel: 0, stereo: mic === "usb" };
+  let used = params.get("takes") !== null;
+  let levels: ReturnType<typeof setInterval> | undefined;
+
+  function listen(): Listening {
+    if (mic === "denied") throw { code: "microphone_denied", message: "" };
+    if (mic === "none") throw { code: "no_input", message: "" };
+    used = true;
+    clearInterval(levels);
+    levels = setInterval(() => void emit("channel-levels", Array.from({ length: input.channels }, (_, i) => (i === 1 ? 0.3 + Math.random() * 0.2 : 0.004))), 50);
+    const { channels, firstChannel, stereo } = input;
+    return { inputs: connected.map(({ id, name }) => ({ id, name, active: id === input.id })), channels, firstChannel, stereo, lowQuality: mic === "phone" };
+  }
 
   const view = () => {
     const heard = takes.filter((t) => t.active).map(({ active: _a, shiftMs: _s, lengthSecs: _l, bytes: _b, ...take }) => take);
@@ -57,17 +76,32 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   view();
   return {
     /** Answers a command, or returns `undefined` if it is not one of these. */
-    answer(cmd: string, args: { id: string; name: string; ms: number }): unknown {
+    answer(cmd: string, args: { id: string; name: string; ms: number; firstChannel: number; stereo: boolean }): unknown {
       switch (cmd) {
-        case "start_take":
-          if (params.get("mic") === "denied") throw { code: "microphone_denied", message: "" };
+        case "open_microphone":
+          return listen();
+        case "close_microphone":
+          clearInterval(levels);
+          return null;
+        case "choose_input": {
+          const chosen = connected.find((i) => i.id === args.id);
+          if (chosen) input = { ...chosen, firstChannel: 0, stereo: chosen.channels > 1 };
+          return listen();
+        }
+        case "choose_channels":
+          input = { ...input, firstChannel: args.firstChannel, stereo: args.stereo };
+          return listen();
+        case "start_take": {
+          const microphone = listen();
+          clearInterval(levels);
           recordingSince = performance.now();
-          return { fromSecs: 0, sampleRate: 48_000, lowQuality: params.get("mic") === "phone" };
+          return { fromSecs: 0, microphone };
+        }
         case "stop_take":
           if (recordingSince !== null) setTimeout(finish, params.get("saving") === "1" ? 60_000 : 300);
           return null;
         case "list_takes":
-          return { takes: structuredClone(takes), newShiftMs };
+          return { takes: structuredClone(takes), newShiftMs, input: used ? input : null };
         case "use_take":
           activate(args.id);
           return view();

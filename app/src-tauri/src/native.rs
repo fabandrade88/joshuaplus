@@ -184,12 +184,31 @@ pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
     system::request_microphone(app)
 }
 
+/// Something to record from: the phone's microphone, a headset, an audio
+/// interface.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioInput {
+    pub id: String,
+    /// As the system calls it, in the user's language.
+    pub name: String,
+    /// The one that would be recorded now.
+    pub active: bool,
+}
+
+/// What the phone can record from. Complete only while the system's sound is
+/// prepared for recording.
+pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
+    system::audio_inputs(app)
+}
+
 /// Prepares the system's sound for recording while playing, or puts it back
 /// to playing only, and returns once the change is in effect. Open inputs
 /// after switching it on and close them before switching it off. While it is
 /// on, the output stays open (so that a take starts at once) and the lock
-/// screen cannot leave the song.
-pub fn set_recording_session(app: &AppHandle, recording: bool) -> ApiResult<()> {
+/// screen cannot leave the song. `input` is what to record from; the system
+/// chooses if it is `None` or not connected.
+pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<()> {
     let state = app.state::<AppState>();
     if !state.phone {
         return Ok(());
@@ -200,7 +219,7 @@ pub fn set_recording_session(app: &AppHandle, recording: bool) -> ApiResult<()> 
     if let Some(engine) = lock(&state.engine).as_mut() {
         engine.rest()?;
     }
-    system::set_recording_session(app, recording)?;
+    system::set_recording_session(app, recording, input)?;
     state.player.set_recording(recording);
     Ok(())
 }

@@ -19,6 +19,7 @@ import type {
   FolderColor,
   JobUpdate,
   LeftRecordings,
+  Listening,
   MetronomePatch,
   RecordingResult,
   SavedTake,
@@ -117,6 +118,10 @@ export const api = {
   updateTake: (id: string, patch: TrackPatch) => invoke<void>("update_take", { id, patch }),
   deleteTake: (id: string) => invoke<SongView>("delete_take", { id }),
   // Recording in the phone app; the result comes with `take-finished`.
+  openMicrophone: () => invoke<Listening>("open_microphone"),
+  closeMicrophone: () => invoke<void>("close_microphone"),
+  chooseInput: (id: string) => invoke<Listening>("choose_input", { id }),
+  chooseChannels: (firstChannel: number, stereo: boolean) => invoke<Listening>("choose_channels", { firstChannel, stereo }),
   startTake: () => invoke<TakeStarted>("start_take"),
   stopTake: () => invoke<void>("stop_take"),
   listTakes: () => invoke<TakeList>("list_takes"),
@@ -189,6 +194,12 @@ export const events = {
     listen<DevicesChanged>("audio-devices-changed", (e) => cb(e.payload)),
   onTakeFinished: (cb: (f: TakeFinished) => void): Promise<UnlistenFn> =>
     listen<TakeFinished>("take-finished", (e) => cb(e.payload)),
+  /** Phone app: the open microphone changed, or was closed, without the user. */
+  onMicrophone: (cb: (now: Listening | null) => void): Promise<UnlistenFn> =>
+    listen<Listening | null>("microphone", (e) => cb(e.payload)),
+  /** Phone app: every channel of the open microphone, while nothing is recorded. */
+  onChannelLevels: (cb: (levels: number[]) => void): Promise<UnlistenFn> =>
+    listen<number[]>("channel-levels", (e) => cb(e.payload)),
   onInputLevels: (cb: (levels: number[]) => void): Promise<UnlistenFn> =>
     listen<number[]>("input-levels", (e) => cb(e.payload)),
   onDrumHit: (cb: (hit: DrumHit) => void): Promise<UnlistenFn> => listen<DrumHit>("drum-hit", (e) => cb(e.payload)),

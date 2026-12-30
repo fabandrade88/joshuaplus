@@ -59,9 +59,18 @@ final class PhonePlugin: Plugin {
     answer(invoke, on: soundQueue) { [sound] in try sound.setOutput(on) }
   }
 
+  private struct RecordingArgs: Decodable {
+    let on: Bool
+    let input: String?
+  }
+
   @objc func setRecordingSession(_ invoke: Invoke) throws {
-    let on = try invoke.parseArgs(SwitchArgs.self).on
-    answer(invoke, on: soundQueue) { [sound] in try sound.setRecording(on) }
+    let args = try invoke.parseArgs(RecordingArgs.self)
+    answer(invoke, on: soundQueue) { [sound] in try sound.setRecording(args.on, from: args.input) }
+  }
+
+  @objc func audioInputs(_ invoke: Invoke) {
+    soundQueue.async { [sound] in invoke.resolve(sound.inputs()) }
   }
 
   @objc func requestMicrophone(_ invoke: Invoke) {

@@ -5,9 +5,9 @@
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { api, events, isApiError } from "./api";
 import { app } from "./app.svelte";
-import type { MessageKey } from "./i18n/en";
 import { i18n } from "./i18n/index.svelte";
-import type { LeftRecording, SavedTake, SongView, TakeEntry, TakeFinished } from "./types";
+import { inputText, microphone, microphoneProblem } from "./microphone.svelte";
+import type { LeftRecording, Listening, PhoneInput, SavedTake, SongView, TakeEntry, TakeFinished } from "./types";
 
 /** Farthest a take can be moved, and by how much a press of a button does. */
 export const MAX_SHIFT_MS = 300;
@@ -19,17 +19,14 @@ const SHIFT_AFTER_MS = 500;
 /** If the result of a recording never arrives, the screen must not wait. */
 const RESULT_WITHIN_MS = 4000;
 
-const START_PROBLEMS: Record<string, MessageKey> = {
-  microphone_denied: "phone.record.denied",
-  no_input: "phone.record.noInput",
-  too_many_takes: "phone.takes.full",
-};
-
 class PhoneTakes {
   phase = $state<"idle" | "starting" | "recording" | "saving">("idle");
   /** Song time the recording started from. */
   private from = $state(0);
-  lowQuality = $state(false);
+  /** What is being recorded. */
+  source = $state<{ text: string; lowQuality: boolean } | null>(null);
+  /** What was recorded from last. */
+  lastInput = $state<PhoneInput | null>(null);
   /** What the user has to read, until they close it. */
   notice = $state<string | null>(null);
   /** Takes of the open song, the newest first. */
@@ -66,6 +63,7 @@ class PhoneTakes {
   /** Call it once, when the phone app starts. */
   async init(): Promise<void> {
     await events.onTakeFinished((f) => this.onFinished(f));
+    await microphone.init();
     // The system may have reloaded this page in the middle of a recording.
     await api.stopTake().catch(() => undefined);
     await this.refreshLeft();
@@ -79,13 +77,18 @@ class PhoneTakes {
     try {
       const started = await api.startTake();
       this.from = started.fromSecs;
-      this.lowQuality = started.lowQuality;
+      this.showSource(started.microphone);
       if (this.phase === "starting") this.phase = "recording";
     } catch (e) {
       this.release();
-      const problem = START_PROBLEMS[isApiError(e) ? e.code : ""] ?? "phone.record.failed";
-      this.notice = i18n.t(problem, { n: MAX_TAKES });
+      const full = isApiError(e) && e.code === "too_many_takes";
+      this.notice = full ? i18n.t("phone.takes.full", { n: MAX_TAKES }) : microphoneProblem(e);
     }
+  }
+
+  private showSource(heard: Listening): void {
+    const name = heard.inputs.find((i) => i.active)?.name;
+    this.source = { text: name ? inputText({ ...heard, name }) : "", lowQuality: heard.lowQuality };
   }
 
   async stop(): Promise<void> {
@@ -139,6 +142,7 @@ class PhoneTakes {
     if (app.song?.project.id !== song) return; // another song was opened
     this.list = view?.takes ?? [];
     this.newShiftMs = view?.newShiftMs ?? 0;
+    this.lastInput = view?.input ?? null;
   }
 
   private async change(work: () => Promise<SongView>): Promise<boolean> {

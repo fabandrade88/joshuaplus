@@ -55,7 +55,7 @@ function writeFlag(key: string, value: boolean): void {
     /* storage unavailable: preference just isn't remembered */
   }
 }
-const METER_DECAY = 0.82;
+export const METER_DECAY = 0.82;
 
 /** `all` = every song, `null` = songs without a folder, otherwise a folder id. */
 export type FolderKey = string | null | "all";

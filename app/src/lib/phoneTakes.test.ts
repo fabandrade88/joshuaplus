@@ -15,6 +15,8 @@ vi.mock("./api", () => ({
     onTakeFinished: async (cb: (f: unknown) => void) => {
       backend.finished = cb;
     },
+    onMicrophone: async () => undefined,
+    onChannelLevels: async () => undefined,
   },
 }));
 
@@ -38,12 +40,18 @@ const finished = (f: Partial<TakeFinished>) =>
   backend.finished?.({ ending: "stopped", take: null, error: null, overflowed: false, waited: false, song: null, ...f });
 const saved = (n: number) => ({ id: `take-${n}`, name: `Take ${n}`, songId: "song-1", title: "Song", saturatedDb: null });
 
+const microphone = {
+  inputs: [{ id: "phone", name: "iPhone", active: false }, { id: "usb", name: "AG06", active: true }],
+  channels: 4, firstChannel: 1, stereo: false, lowQuality: false,
+};
+
 beforeEach(async () => {
   i18n.locale = "en";
   Object.assign(backend.api, {
-    startTake: vi.fn(async () => ({ fromSecs: 12, sampleRate: 48_000, lowQuality: false })),
+    startTake: vi.fn(async () => ({ fromSecs: 12, microphone })),
+    closeMicrophone: vi.fn(async () => undefined),
     stopTake: vi.fn(async () => undefined),
-    listTakes: vi.fn(async () => ({ takes: [take(2, true), take(1, false)], newShiftMs: 0 })),
+    listTakes: vi.fn(async () => ({ takes: [take(2, true), take(1, false)], newShiftMs: 0, input: null })),
     useTake: vi.fn(async (id: string) => song([Number(id.slice(5))])),
     removeTake: vi.fn(async () => song([])),
     leftRecordings: vi.fn(async () => ({ recovered: [], unsaved: [] })),
@@ -64,6 +72,7 @@ describe("recording on the phone", () => {
   it("keeps the song open from the first press until the take is saved", async () => {
     await takes.start();
     expect([takes.phase, app.songHeld]).toEqual(["recording", true]);
+    expect(takes.source).toEqual({ text: "AG06 · Channel 2", lowQuality: false });
     await takes.start();
     expect(backend.api.startTake).toHaveBeenCalledTimes(1);
 

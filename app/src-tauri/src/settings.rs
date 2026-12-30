@@ -40,6 +40,23 @@ pub struct InputConfig {
     pub armed: bool,
 }
 
+/// An input the phone app recorded from, and its channels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhoneInput {
+    /// The system's name for it, the same after it was unplugged.
+    pub id: String,
+    pub name: String,
+    pub channels: u16,
+    /// First channel that is recorded (0-based).
+    pub first_channel: u16,
+    /// The next channel too, as the right side.
+    pub stereo: bool,
+}
+
+/// Most inputs the phone app remembers the channels of.
+const MAX_PHONE_INPUTS: usize = 16;
+
 /// MIDI e-drum setup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
@@ -77,6 +94,13 @@ pub struct Settings {
     /// Manual fine-tuning of take alignment, in milliseconds (positive moves
     /// takes earlier), on top of the measured device latency.
     pub record_offset_ms: f32,
+    /// Phone app: the input the user chose. Without one, or while it is not
+    /// connected, the system chooses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_input: Option<String>,
+    /// Phone app: inputs that were used, the last one first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phone_inputs: Vec<PhoneInput>,
     /// Where exports go; `None` = `<workspace>/Exports`.
     pub export_dir: Option<PathBuf>,
     /// Linux AppImage: menu entry wanted (`None` = not asked yet).
@@ -104,6 +128,8 @@ impl Default for Settings {
             inputs: Vec::new(),
             drums: DrumSettings::default(),
             record_offset_ms: 0.0,
+            phone_input: None,
+            phone_inputs: Vec::new(),
             export_dir: None,
             desktop_entry: None,
             update_check: true,
@@ -145,6 +171,13 @@ impl Settings {
         joshua_core::security::atomic_write(dir, name, &json, true).map_err(|e| std::io::Error::other(e.to_string()))
     }
 
+    /// Puts an input of the phone app first in the list of the used ones.
+    pub fn remember_phone_input(&mut self, input: PhoneInput) {
+        self.phone_inputs.retain(|i| i.id != input.id);
+        self.phone_inputs.insert(0, input);
+        self.phone_inputs.truncate(MAX_PHONE_INPUTS);
+    }
+
     fn sanitize(&mut self) {
         if self.locale.as_deref().is_some_and(|l| !LOCALES.contains(&l)) {
             self.locale = None;
@@ -167,6 +200,11 @@ impl Settings {
             }
             i.gain_db = i.gain_db.clamp(-60.0, 12.0);
         }
+        if self.phone_input.as_deref().is_some_and(|id| id.len() > 512) {
+            self.phone_input = None;
+        }
+        self.phone_inputs.retain(|i| i.id.len() <= 512 && i.name.len() <= 512);
+        self.phone_inputs.truncate(MAX_PHONE_INPUTS);
         if self.drums.port_id.as_deref().is_some_and(|p| p.len() > 512) {
             self.drums.port_id = None;
         }
@@ -204,6 +242,29 @@ mod tests {
         assert_eq!(Settings::load(&path), Settings::default());
         std::fs::write(&path, vec![b' '; 100_000]).unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
+    }
+
+    #[test]
+    fn inputs_of_the_phone_are_remembered_once_and_not_for_ever() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let input = |n: usize, first_channel| PhoneInput {
+            id: format!("usb-{n}"),
+            name: format!("Interface {n}"),
+            channels: 4,
+            first_channel,
+            stereo: false,
+        };
+        let mut s = Settings { phone_input: Some("usb-3".into()), ..Default::default() };
+        (0..20).for_each(|n| s.remember_phone_input(input(n, 0)));
+        s.remember_phone_input(input(10, 2));
+        assert_eq!((s.phone_inputs.len(), &s.phone_inputs[0]), (MAX_PHONE_INPUTS, &input(10, 2)));
+        assert_eq!(s.phone_inputs.iter().filter(|i| i.id == "usb-10").count(), 1);
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), s);
+        // Desktop files stay readable for older versions.
+        Settings::default().save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("phoneInput"));
     }
 
     #[cfg(unix)]

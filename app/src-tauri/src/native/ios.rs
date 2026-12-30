@@ -13,8 +13,8 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::{AppHandle, Manager, Wry};
 
 use super::{
-    Event, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT,
-    known_code, max_bytes, unavailable,
+    AudioInput, Event, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand,
+    SILENT, known_code, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 
@@ -88,8 +88,12 @@ pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
     call::<Answer>(app, "requestMicrophone", json!({})).map(|a| a.value)
 }
 
-pub fn set_recording_session(app: &AppHandle, recording: bool) -> ApiResult<()> {
-    call(app, "setRecordingSession", json!({ "on": recording }))
+pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<()> {
+    call(app, "setRecordingSession", json!({ "on": recording, "input": input }))
+}
+
+pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
+    call(app, "audioInputs", json!({}))
 }
 
 pub fn pick_folder(app: &AppHandle) -> ApiResult<Option<PickedFolder>> {

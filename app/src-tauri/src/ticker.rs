@@ -63,6 +63,9 @@ fn tick(app: &AppHandle, state: &AppState) {
     if crate::native::in_background() {
         return;
     }
+    if crate::microphone::is_sound_check(state) {
+        let _ = app.emit("channel-levels", crate::devices::take_channel_levels(state));
+    }
     let levels = crate::devices::take_input_levels(state);
     if !levels.is_empty() {
         let _ = app.emit("input-levels", levels);

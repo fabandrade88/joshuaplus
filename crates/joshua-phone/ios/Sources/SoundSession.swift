@@ -36,16 +36,46 @@ final class SoundSession {
     try settle()
   }
 
+  struct Input: Encodable {
+    let id: String
+    let name: String
+    let active: Bool
+  }
+
+  /// What can be recorded from: iOS lists it only in a recording session.
+  func inputs() -> [Input] {
+    let current = session.currentRoute.inputs.first
+    // The one in use is always shown, even if iOS does not list it.
+    let others = (session.availableInputs ?? []).filter { $0.uid != current?.uid }
+    return ([current].compactMap { $0 } + others).map {
+      Input(id: $0.uid, name: $0.portName, active: $0.uid == current?.uid)
+    }
+  }
+
+  /// `input` is what the user chose. If it is not connected, iOS decides, and
+  /// takes what was connected last.
+  private func choose(_ input: String?) {
+    let wanted = session.availableInputs?.first { $0.uid == input }
+    try? session.setPreferredInput(wanted)
+    let limit = Date(timeIntervalSinceNow: 1)
+    while Date() < limit {
+      let current = session.currentRoute.inputs.first
+      if current != nil, wanted == nil || current?.uid == wanted?.uid { break }
+      Thread.sleep(forTimeInterval: 0.02)
+    }
+    // An interface has more channels than the two iOS gives an app by itself.
+    try? session.setPreferredInputNumberOfChannels(session.maximumInputNumberOfChannels)
+  }
+
   /// Comes back once the microphone is really there: an input opened before
   /// that would deliver nothing.
-  func setRecording(_ on: Bool) throws {
+  func setRecording(_ on: Bool, from input: String?) throws {
     recording = on
     do {
       try configure()
       if on {
         try session.setActive(true)
-        let limit = Date(timeIntervalSinceNow: 1)
-        while session.currentRoute.inputs.isEmpty, Date() < limit { Thread.sleep(forTimeInterval: 0.02) }
+        choose(input)
       }
     } catch {
       recording = false

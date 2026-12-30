@@ -5,16 +5,20 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use joshua_core::CoreError;
 use joshua_core::security::{allowed_extension, create_exclusive, ensure_inside, open_regular};
+use joshua_engine::input::{InputDeviceInfo, list_input_devices};
 use tauri::AppHandle;
 
 use super::{
-    FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, RemoteCommand, max_bytes, unavailable,
+    AudioInput, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying, PickedFolder, RemoteCommand, max_bytes,
+    unavailable,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::state::lock;
 
 pub fn set_now_playing(_app: &AppHandle, _song: Option<&NowPlaying>) -> ApiResult<()> {
     Ok(())
@@ -54,8 +58,21 @@ pub fn request_microphone(_app: &AppHandle) -> ApiResult<bool> {
     Ok(!cfg!(mobile))
 }
 
-pub fn set_recording_session(_app: &AppHandle, _recording: bool) -> ApiResult<()> {
+/// The input of the last recording session.
+static INPUT: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_recording_session(_app: &AppHandle, _recording: bool, input: Option<&str>) -> ApiResult<()> {
+    *lock(&INPUT) = input.map(str::to_owned);
     Ok(())
+}
+
+pub fn audio_inputs(_app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
+    let devices = list_input_devices();
+    let wanted = lock(&INPUT).clone();
+    let active = devices.iter().position(|d| Some(&d.id) == wanted.as_ref());
+    let active = active.or(devices.iter().position(|d| d.is_default));
+    let input = |(i, d): (usize, InputDeviceInfo)| AudioInput { id: d.id, name: d.name, active: Some(i) == active };
+    Ok(devices.into_iter().enumerate().map(input).collect())
 }
 
 #[cfg(desktop)]

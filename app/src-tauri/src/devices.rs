@@ -160,15 +160,19 @@ pub fn restart_inputs(state: &AppState) {
 /// Opens the only input a phone has, the one the system is using, armed and
 /// without monitoring. The desktop app has a list to choose from instead.
 /// Returns its sample rate.
-pub fn open_system_input(state: &AppState) -> ApiResult<u32> {
+/// `wanted` matters on a computer; a phone has one input, and the system
+/// decides what is behind it. Its first two channels are recorded until
+/// [`route_input`] says otherwise. Returns its channels and sample rate.
+pub fn open_system_input(state: &AppState, wanted: Option<&str>) -> ApiResult<(u16, u32)> {
     let no_input = || ApiError::new("no_input", "no microphone available");
     let available = list_input_devices();
-    let dev = available.iter().find(|d| d.is_default).or(available.first()).ok_or_else(no_input)?;
+    let dev = available.iter().find(|d| Some(d.id.as_str()) == wanted);
+    let dev = dev.or(available.iter().find(|d| d.is_default)).or(available.first()).ok_or_else(no_input)?;
     let stream = InputStream::start(&dev.id, None, Some(state.shared()?)).map_err(|e| {
         log::warn!("could not open the microphone: {e}");
         no_input()
     })?;
-    let sample_rate = stream.info.sample_rate;
+    let format = (stream.info.channels, stream.info.sample_rate);
     let config = InputConfig {
         device_id: stream.info.id.clone(),
         name: stream.info.name.clone(),
@@ -181,7 +185,25 @@ pub fn open_system_input(state: &AppState) -> ApiResult<u32> {
     stream.controls.set_routing(config.first_channel, config.stereo);
     let live = LiveInput { config, stream: Some(stream), error: None, monitor_ok: false, direct_monitor: false };
     *lock(&state.devices.inputs) = vec![live];
-    Ok(sample_rate)
+    Ok(format)
+}
+
+/// Chooses the channels of the open input that are recorded, also while it
+/// runs.
+pub fn route_input(state: &AppState, first_channel: u16, stereo: bool) {
+    if let Some(input) = lock(&state.devices.inputs).first_mut() {
+        (input.config.first_channel, input.config.stereo) = (first_channel, stereo);
+        if let Some(stream) = &input.stream {
+            stream.controls.set_routing(first_channel, stereo);
+        }
+    }
+}
+
+/// Peaks of all channels of the open input since the last call.
+pub fn take_channel_levels(state: &AppState) -> Vec<f32> {
+    let inputs = lock(&state.devices.inputs);
+    let stream = inputs.first().and_then(|i| i.stream.as_ref());
+    stream.map(|s| s.controls.take_channel_levels(s.info.channels)).unwrap_or_default()
 }
 
 /// Closes every input. The phone app holds the microphone only while it
