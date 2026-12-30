@@ -29,9 +29,11 @@ use joshua_core::master::PeakLimiter;
 use joshua_core::metronome::ClickTrack;
 use joshua_core::mixer::{MAX_MONITORS, Mixer, Session, SharedState};
 
+mod clock;
 pub mod input;
 pub mod monitor;
 
+use clock::BlockClock;
 use monitor::MonitorReader;
 
 pub use joshua_core::mixer;
@@ -84,10 +86,12 @@ enum Garbage {
     Monitor(#[allow(dead_code)] rtrb::Consumer<f32>),
 }
 
+const PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
 /// How long the system may take to open or close a device. A phone whose USB
 /// devices change may never finish, and everything that waits for it would
 /// freeze too. A computer is given all the time it wants.
-const PATIENCE: Duration = Duration::from_secs(if cfg!(target_os = "ios") { 5 } else { 120 });
+const PATIENCE: Duration = Duration::from_secs(if PHONE { 5 } else { 120 });
 
 /// Waits for a thread that closes its device. If the system does not let it,
 /// the thread is left behind.
@@ -554,24 +558,19 @@ pub(crate) fn answer<T>(reply: &Receiver<T>) -> Result<T, EngineError> {
 }
 
 /// Whether the system says when each block of sound is played and was
-/// captured, on one clock for output and input. iOS does. There a recording
-/// is lined up with the song by these times, and what is left to add is the
-/// delay of the device itself. Elsewhere the playhead and the delays reported
-/// with the blocks are used.
-pub const HOST_TIMES: bool = cfg!(target_os = "ios");
+/// captured, on one clock for output and input. Phones do (see [`clock`]).
+/// There a recording is lined up with the song by these times, and what is
+/// left to add is the delay of the device itself. Elsewhere the playhead and
+/// the delays reported with the blocks are used.
+pub const HOST_TIMES: bool = PHONE;
 
 /// Whether the output has a look-ahead limiter. On a phone a take can be
 /// turned up until its hits are far above what a device can play. It costs
 /// 5 ms, which recordings make up for. Computers keep the soft clipper.
-const LIMITED: bool = cfg!(any(target_os = "ios", target_os = "android"));
+const LIMITED: bool = PHONE;
 
 /// Where that limiter begins. A record's own peaks stay as they are.
 const LIMIT_DB: f32 = -0.1;
-
-/// The time of a block on the clock of the sound hardware, in nanoseconds.
-fn host_nanos(at: cpal::StreamInstant) -> i64 {
-    i64::try_from(at.as_nanos()).unwrap_or(0)
-}
 
 /// Output timing measured in the audio callback.
 #[derive(Debug, Default)]
@@ -718,6 +717,7 @@ impl Output {
         let (shared, rate) = (Arc::clone(&self.shared), self.config.sample_rate);
         let limiter_frames = lent.processor.as_ref().map_or(0, Processor::delay);
         let limiter_delay = Duration::from_secs_f64(limiter_frames as f64 / f64::from(rate.max(1)));
+        let mut clock = BlockClock::new(rate);
         self.device
             .build_output_stream(
                 self.config,
@@ -734,9 +734,10 @@ impl Output {
                     if let Some(processor) = &mut lent.processor {
                         processor.process(data, channels);
                     }
-                    if HOST_TIMES {
-                        let at = host_nanos(ts.callback) + i64::try_from(limiter_delay.as_nanos()).unwrap_or(0);
-                        shared.note_output(from, data.len() / channels.max(1), at, rate);
+                    let frames = data.len() / channels.max(1);
+                    if HOST_TIMES && let Some(at) = clock.leaves(&ts, frames) {
+                        let at = at + i64::try_from(limiter_delay.as_nanos()).unwrap_or(0);
+                        shared.note_output(from, frames, at, rate);
                     }
                 },
                 move |_err| err_flag.store(true, Ordering::Relaxed),

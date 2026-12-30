@@ -21,6 +21,7 @@ use joshua_core::mixer::{AtomicF32, SharedState};
 use joshua_core::recording::Marker;
 
 use crate::EngineError;
+use crate::clock::BlockClock;
 
 /// Inputs that can be open at the same time.
 pub const MAX_INPUTS: usize = 8;
@@ -225,13 +226,30 @@ impl InputTap {
     where
         f32: FromSample<T>,
     {
-        self.process_captured(data, channels, None);
+        self.feed(data, channels, |song, _| song.position());
     }
 
     /// The same, for a buffer whose last frame was captured at `until`, on
-    /// the clock that [`SharedState::note_output`] uses.
+    /// the clock that [`SharedState::note_output`] uses (`None` while the
+    /// system does not know).
     pub fn process_captured<T: Sample>(&mut self, data: &[T], channels: usize, until: Option<i64>)
     where
+        f32: FromSample<T>,
+    {
+        self.feed(data, channels, |song, controls| {
+            let Some(left) = until.and_then(|at| song.song_at(at)) else { return Marker::STILL };
+            controls.ahead.store(song.position() - left, Ordering::Relaxed);
+            left
+        });
+    }
+
+    /// `song_pos` says where the song was when the buffer ended.
+    fn feed<T: Sample>(
+        &mut self,
+        data: &[T],
+        channels: usize,
+        song_pos: impl FnOnce(&SharedState, &InputControls) -> i64,
+    ) where
         f32: FromSample<T>,
     {
         let channels = channels.max(1);
@@ -271,15 +289,7 @@ impl InputTap {
             }
         }
         if recording && let Some(rec) = self.record.as_mut() {
-            let playhead = rec.clock.position();
-            let song_pos = match until {
-                None => playhead,
-                Some(at) => rec
-                    .clock
-                    .song_at(at)
-                    .inspect(|p| self.controls.ahead.store(playhead - p, Ordering::Relaxed))
-                    .unwrap_or(Marker::STILL),
-            };
+            let song_pos = song_pos(&rec.clock, &self.controls);
             let marker = Marker { input_frames: rec.frames, song_pos };
             if rec.markers.push(marker).is_err() {
                 self.controls.overflowed.store(true, Ordering::Relaxed);
@@ -370,9 +380,7 @@ fn open(device_id: &str, tap: InputTap) -> Result<(cpal::Stream, InputDeviceInfo
     let parsed = device_id.parse().map_err(|_| EngineError::NoDevice)?;
     let device = host.device_by_id(&parsed).ok_or(EngineError::NoDevice)?;
     let name = device.description().map(|d| d.name().to_owned()).unwrap_or_else(|_| device_id.to_owned());
-    let supported = device.default_input_config().map_err(|e| EngineError::Device(e.to_string()))?;
-    let format = supported.sample_format();
-    let config: StreamConfig = supported.into();
+    let (format, config) = input_config(&device).map_err(|e| EngineError::Device(e.to_string()))?;
     let info = InputDeviceInfo {
         id: device_id.to_owned(),
         name,
@@ -392,6 +400,24 @@ fn open(device_id: &str, tap: InputTap) -> Result<(cpal::Stream, InputDeviceInfo
     Ok((stream, info))
 }
 
+/// What the system suggests for an input.
+#[cfg(not(target_os = "android"))]
+fn input_config(device: &cpal::Device) -> Result<(SampleFormat, StreamConfig), cpal::Error> {
+    device.default_input_config().map(|c| (c.sample_format(), c.into()))
+}
+
+/// Every channel of an interface, and one of a microphone. Android would
+/// suggest two for both, and 16 bits for an interface that has 24: the system
+/// converts to `f32` without losing any.
+#[cfg(target_os = "android")]
+fn input_config(device: &cpal::Device) -> Result<(SampleFormat, StreamConfig), cpal::Error> {
+    let mut config: StreamConfig = device.default_input_config()?.into();
+    let is_interface = device.description()?.interface_type() == cpal::InterfaceType::Usb;
+    let most = device.supported_input_configs()?.map(|c| c.channels()).max();
+    config.channels = most.filter(|_| is_interface).unwrap_or(1).clamp(1, MAX_INPUT_CHANNELS as u16);
+    Ok((SampleFormat::F32, config))
+}
+
 fn build<T: SizedSample + 'static>(
     device: &cpal::Device,
     config: StreamConfig,
@@ -402,7 +428,7 @@ where
 {
     let channels = usize::from(config.channels);
     let controls = Arc::clone(&tap.controls);
-    let rate = config.sample_rate;
+    let mut clock = BlockClock::new(config.sample_rate);
     device
         .build_input_stream(
             config,
@@ -411,11 +437,12 @@ where
                 if let Some(lat) = ts.callback.checked_duration_since(ts.capture) {
                     tap.controls.latency_us.store(u64::try_from(lat.as_micros()).unwrap_or(0), Ordering::Relaxed);
                 }
-                let until = crate::HOST_TIMES.then(|| {
-                    let frames = (data.len() / channels.max(1)) as i64;
-                    crate::host_nanos(ts.callback) + frames * 1_000_000_000 / i64::from(rate.max(1))
-                });
-                tap.process_captured(data, channels, until);
+                if crate::HOST_TIMES {
+                    let until = clock.captured(&ts, data.len() / channels.max(1));
+                    tap.process_captured(data, channels, until);
+                } else {
+                    tap.process(data, channels);
+                }
             },
             move |err| {
                 use cpal::ErrorKind::{DeviceChanged, DeviceNotAvailable, StreamInvalidated};
@@ -525,9 +552,10 @@ mod tests {
         clock.seek(960);
         clock.note_output(480, 480, 1_020_000_000, 48_000);
         tap.process_captured(&block, 1, Some(1_010_000_000));
+        tap.process_captured(&block, 1, None);
         let marks: Vec<_> =
             std::iter::from_fn(|| rx.markers.pop().ok()).map(|m| (m.input_frames, m.song_pos)).collect();
-        assert_eq!(marks, [(480, Marker::STILL), (960, 0)]);
+        assert_eq!(marks, [(480, Marker::STILL), (960, 0), (1440, Marker::STILL)]);
         assert_eq!(controls.playhead_ahead(), 960);
     }
 
