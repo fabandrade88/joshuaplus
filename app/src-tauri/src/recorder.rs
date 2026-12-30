@@ -735,21 +735,27 @@ mod tests {
         let (mut tap, rx) = InputTap::new(Arc::clone(&controls), None).with_recorder(Arc::new(SharedState::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (stop_t, path, markers) = (Arc::clone(&stop), capture.audio_path(), capture.marker_writer().unwrap());
-        let writer = std::thread::spawn(move || write_raw(&Mutex::new(rx), path, 8_000, &stop_t, Some(markers)));
+        let wait_for = |secs: f64| {
+            let waiting = std::time::Instant::now();
+            while capture.length_secs() < secs {
+                assert!(waiting.elapsed() < Duration::from_secs(10), "not readable on disk: {secs} s");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
         controls.set_recording(true);
-        for _ in 0..10 {
-            tap.process(&[0.5f32; 800], 1);
-        }
-        // The app could be closed at any moment from here on.
-        let waiting = std::time::Instant::now();
-        while capture.length_secs() < 1.0 {
-            assert!(waiting.elapsed() < Duration::from_secs(10), "nothing readable on disk");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(capture.markers().unwrap().len() >= 9, "at most the newest one is on its way");
+        let mut one_second = || (0..10).for_each(|_| tap.process(&[0.5f32; 800], 1));
+        // The first second is there before the writer looks for it.
+        one_second();
+        let writer = std::thread::spawn(move || write_raw(&Mutex::new(rx), path, 8_000, &stop_t, Some(markers)));
+        wait_for(1.0);
+        assert_eq!(capture.markers().unwrap().len(), 10);
+        // The app could be closed at any moment. However the writer finds the
+        // next second, less than half of one is not on the disk yet.
+        one_second();
+        wait_for(1.5);
         stop.store(true, Ordering::Release);
-        assert_eq!(writer.join().unwrap().unwrap().frames, 8_000);
+        assert_eq!(writer.join().unwrap().unwrap().frames, 16_000);
         let audio = capture.audio(ws.limits()).unwrap();
-        assert!(audio.frames() == 8_000 && audio.left().iter().all(|s| (s - 0.5).abs() < 1e-6));
+        assert!(audio.frames() == 16_000 && audio.left().iter().all(|s| (s - 0.5).abs() < 1e-6));
     }
 }
