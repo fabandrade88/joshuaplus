@@ -9,12 +9,14 @@
 //   &folders=small|large|denied|offline adds folders of the user (large: 5,000 songs)
 //   Its playlists: see phoneLists.ts
 //   &android=1 says what the app says on Android
+//   &store=1 has invented names, for the pictures of the App Store: see store.ts
 //   &beats=none|odd|long|upbeat changes the open song's beat (long: 20 minutes)
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { CatalogFolder, CatalogSong, Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
 import { mockLists } from "./phoneLists";
 import { mockTakes } from "./phoneTakes";
+import { nameForStore, storeNames } from "./store";
 
 const params = new URLSearchParams(location.search);
 if (params.get("android") === "1") Object.defineProperty(navigator, "userAgent", { value: "Android" });
@@ -110,6 +112,9 @@ if (params.get("phone") === "1") {
     project.tracks = [{ stem: "other", file: project.sourceFile, gainDb: 0, pan: 0, muted: false, solo: false }];
   }
 }
+
+const forStore = storeNames(params);
+if (forStore) nameForStore(forStore, project, songs, folders);
 
 // Phone app: the user's own folders.
 const listed = (path: string, mb: number, songId: string | null = null, changed = false): CatalogSong => ({
@@ -385,7 +390,7 @@ await new Promise((r) => setTimeout(r, 150));
 
 const phone = params.get("phone") === "1";
 if (state === "list") app.openFolder(folders[0]?.id ?? null);
-if (phone && state !== "welcome") {
+if (phone && state !== "welcome" && !forStore) {
   const separation = (id: number, song: SongSummary | undefined, status: string, progress: number) =>
     emit("job-update", { id, kind: "separation", fileName: song?.title ?? "", status, stage: status === "queued" ? null : "separating", progress, error: null, songId: song?.id ?? null, folder: null, report: null });
   await separation(1, songs[1], "running", 0.62);
@@ -395,7 +400,7 @@ if (phone && state !== "welcome") {
     const { catalog } = await import("../src/lib/catalog.svelte");
     await catalog.rescan("f1");
   }
-} else if (state !== "welcome") {
+} else if (state !== "welcome" && !forStore) {
   await emit("job-update", { id: 1, kind: "import", fileName: "Wonderwall (Remastered).mp3", status: "running", stage: "separating", progress: 0.62, error: null, songId: null, folder: "banda", report: null });
   await emit("job-update", { id: 2, kind: "import", fileName: "Asa Branca.flac", status: "queued", stage: null, progress: 0, error: null, songId: null, folder: null, report: null });
 }

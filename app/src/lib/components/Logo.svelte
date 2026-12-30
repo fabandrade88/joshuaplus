@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { app } from "../app.svelte";
   import { i18n } from "../i18n/index.svelte";
   let { compact = false }: { compact?: boolean } = $props();
 </script>
@@ -16,7 +17,7 @@
   </svg>
   {#if !compact}
     <div>
-      <div class="word">Joshua<span>+</span><em class="beta">beta</em></div>
+      <div class="word">Joshua<span>+</span>{#if !app.phone}<em class="beta">beta</em>{/if}</div>
       <div class="tag">{i18n.t("app.tagline")}</div>
     </div>
   {/if}

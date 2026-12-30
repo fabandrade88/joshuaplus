@@ -9,6 +9,7 @@
 import { emit } from "@tauri-apps/api/event";
 import type { LeftRecordings, Listening, PhoneInput, SongProject, TakeEntry, TransportTick, VideoEdit } from "../src/lib/types";
 import { FORMATS, coverCrop } from "../src/lib/video/formats";
+import { storeNames } from "./store";
 
 const DAY = 86_400;
 const NOW = Date.UTC(2026, 11, 30, 19, 5) / 1000;
@@ -42,7 +43,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   });
   let takes = [
     entry(4, "Take 4", 0, 0, 214),
-    entry(3, "Solo com a Telecaster nova, quase lá", 1, 104.2, 41),
+    entry(3, storeNames(params) ? "Solo" : "Solo com a Telecaster nova, quase lá", 1, 104.2, 41),
     entry(2, "Take 2", 1.2, 0, 214),
     entry(1, "Take 1", 6, 0, 128),
   ].slice(4 - Number(params.get("takes") ?? 0));
@@ -62,7 +63,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   const connected = [
     ...(mic === "refused" ? [{ id: "cam", name: "HD Pro Webcam C920", channels: 2 }, { id: "usb", name: "Scarlett 2i2 USB", channels: 2 }] : []),
     ...(mic === "usb" ? [{ id: "usb", name: "AG06MK2", channels: 4 }] : []),
-    { id: "phone", name: mic === "phone" ? "AirPods de Ana" : "Microfone do iPhone", channels: 1 },
+    { id: "phone", name: mic === "phone" ? "AirPods de Ana" : (storeNames(params)?.microphone ?? "Microfone do iPhone"), channels: 1 },
   ];
   let input: PhoneInput = { ...connected[0]!, firstChannel: 0, stereo: mic === "usb" };
   let used = params.get("takes") !== null;

@@ -380,7 +380,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = app.joshuaplus.mobile;
 				PRODUCT_NAME = "Joshua+";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
 			};
 			name = debug;
@@ -411,7 +411,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = app.joshuaplus.mobile;
 				PRODUCT_NAME = "Joshua+";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
 			};
 			name = release;
