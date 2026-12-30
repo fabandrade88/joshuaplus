@@ -3,10 +3,11 @@
   import { untrack } from "svelte";
   import { app } from "../../app.svelte";
   import { camera } from "../../camera.svelte";
-  import { formatBpm, formatSize, formatTime } from "../../format";
+  import { formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { panExtra } from "../../phoneMix";
   import { takes } from "../../phoneTakes.svelte";
+  import { practice } from "../../practice.svelte";
   import { STEM_COLORS, stemLabelKey } from "../../stems";
   import Icon from "../Icon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
@@ -101,7 +102,7 @@
     <button class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
     <div class="title">
       <h1>{project.title}</h1>
-      <span class="sub tabular">{[project.metadata?.artist, `${formatBpm(project.analysis.bpm)} BPM`].filter(Boolean).join(" · ")}</span>
+      <span class="sub tabular">{[project.metadata?.artist, practice.tempoText, practice.text].filter(Boolean).join(" · ")}</span>
     </div>
   </header>
 

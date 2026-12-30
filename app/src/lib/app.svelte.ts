@@ -65,6 +65,8 @@ export type View = { kind: "home" } | { kind: "folder"; folder: FolderKey } | { 
 function idleTransport(): TransportTick {
   return {
     positionSecs: 0,
+    speed: 1,
+    key: 0,
     playing: false,
     countingIn: false,
     meters: [],
@@ -1142,7 +1144,7 @@ class AppStore {
   /** Song time right now, interpolated between transport ticks. */
   private songNow(): number {
     const t = this.transport;
-    return t.playing ? t.positionSecs + (performance.now() - this.lastTickAt) / 1000 : t.positionSecs;
+    return t.playing ? t.positionSecs + ((performance.now() - this.lastTickAt) / 1000) * t.speed : t.positionSecs;
   }
 
   /** Records a tap; ≥ 4 taps followed by a short pause align the grid. */

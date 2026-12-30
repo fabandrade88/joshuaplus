@@ -3,13 +3,16 @@
   // the instrument while the rest of the screen scrolls.
   import { app } from "../../app.svelte";
   import { i18n } from "../../i18n/index.svelte";
+  import { practice, transposed } from "../../practice.svelte";
   import { chordAt, lineAt } from "../../timeline";
 
   /** Lines show a little early, so that the singer can read ahead. */
   const LEAD_SECS = 0.3;
 
   const at = $derived(app.transport.positionSecs);
-  const chords = $derived(app.chordsOn ? (app.chords?.chords ?? []) : []);
+  /** In the key that is heard. */
+  const chart = $derived(app.chords && transposed(app.chords, practice.key));
+  const chords = $derived(app.chordsOn ? (chart?.chords ?? []) : []);
   const now = $derived(chordAt(chords, at));
   const coming = $derived.by(() => {
     const next = now >= 0 ? now + 1 : chords.findIndex((c) => c.start > at);
@@ -30,7 +33,7 @@
         <div class="chords">
           <strong>{chords[now]?.name ?? "–"}</strong>
           {#each coming as chord (chord.start)}<span>{chord.name}</span>{/each}
-          {#if app.chords}<span class="key">{i18n.t("guide.key", { key: app.chords.key })}</span>{/if}
+          {#if chart}<span class="key">{i18n.t("guide.key", { key: chart.key })}</span>{/if}
         </div>
       {/if}
     {/if}

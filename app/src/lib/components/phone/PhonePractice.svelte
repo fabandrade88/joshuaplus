@@ -1,11 +1,12 @@
 <script lang="ts">
-  // What helps while learning a song: a part that repeats, the chords and the
-  // lyrics.
+  // What helps while learning a song: its speed and key, a part that repeats,
+  // the chords and the lyrics.
   import { app } from "../../app.svelte";
   import { formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { nearestBar, toLrc } from "../../timeline";
   import Icon from "../Icon.svelte";
+  import PhoneSpeed from "./PhoneSpeed.svelte";
 
   const project = $derived(app.song?.project);
   const here = $derived(project ? nearestBar(project.analysis, app.transport.positionSecs) : 0);
@@ -51,6 +52,7 @@
 <section aria-labelledby="practice-title">
   <h2 id="practice-title">{i18n.t("phone.practice.title")}</h2>
 
+  <PhoneSpeed />
   <button class="line" aria-expanded={looping} onclick={() => (looping = !looping)}>
     <span>{i18n.t("phone.loop.title")}</span><span class="sub tabular">{loopText}</span>
     <span class="arrow" class:open={looping}><Icon name="back" size={18} /></span>
