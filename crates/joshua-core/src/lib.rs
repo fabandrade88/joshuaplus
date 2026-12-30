@@ -17,6 +17,8 @@
 //! * [`stems`] – separates a song of the library later, or frees its space.
 //! * [`capture`] – a recording on disk while it is being made.
 //! * [`takes`] – every take of a song: the one that is heard and earlier ones.
+//! * [`video_edit`] – the shape, the texts and the cut of a video to share.
+//! * [`test_card`] – pictures in place of a film, where there is no camera.
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
@@ -50,7 +52,9 @@ pub mod stream;
 pub mod take_video;
 pub mod takes;
 pub mod tempo;
+pub mod test_card;
 pub mod tone;
+pub mod video_edit;
 pub mod wav;
 pub mod workspace;
 
