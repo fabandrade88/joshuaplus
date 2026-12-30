@@ -517,7 +517,7 @@ export const ptBR: Messages = {
   "phone.mix.instruments": "Instrumentos",
   "phone.mix.more": "mais ajustes",
   "phone.mix.takeHint": "A gravação fica guardada como foi tocada. Isto muda só o que você ouve e exporta. Na primeira vez, o Timbre leva alguns segundos para medir o instrumento original.",
-  "phone.mix.balanceHint": "“Equilibrar” põe a gravação no volume do instrumento que ela toca e silencia esse instrumento. Se ela estiver baixa demais, a música também abaixa.",
+  "phone.mix.balanceHint": "“Equilibrar” põe a gravação no volume do instrumento que ela toca e silencia esse instrumento. Depois, ajuste como quiser.",
   "phone.click.settings": "Andamento e som",
   "phone.click.slower": "Mais lento",
   "phone.click.faster": "Mais rápido",

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize
 use crate::audio::{StereoBuffer, db_to_gain};
 use crate::error::Result;
 use crate::metronome::{ClickTrack, CountIn, MAX_COUNT_IN_CLICKS, mix_sound};
+use crate::project::MAX_TAKE_DB;
 use crate::room::Room;
 use crate::stream::{Page, Stream};
 use crate::tone::{TONE_BANDS, ToneEq};
@@ -97,9 +98,9 @@ impl Default for ChannelControl {
 }
 
 impl ChannelControl {
-    /// Sets gain in dB, clamped to `-96..=+12`.
+    /// Sets gain in dB, clamped to `-96..=`[`MAX_TAKE_DB`].
     pub fn set_gain_db(&self, db: f32) {
-        let db = if db.is_finite() { db.clamp(-96.0, 12.0) } else { 0.0 };
+        let db = if db.is_finite() { db.clamp(-96.0, MAX_TAKE_DB) } else { 0.0 };
         self.gain.store(db_to_gain(db));
     }
 
@@ -165,8 +166,9 @@ pub struct SharedState {
     /// takes have their own channels outside this bus.
     pub song_bus: ChannelControl,
     pub master_gain: AtomicF32,
-    /// Soft safety clipper on the output (on while playing; exports turn it
-    /// off and master the mix instead, see [`crate::export::render_mastered`]).
+    /// Soft safety clipper on the output. Exports turn it off and master the
+    /// mix instead (see [`crate::export::render_mastered`]), and phones turn
+    /// it off because their output has a limiter.
     pub safety_clip: AtomicBool,
     pub master_meter: [AtomicF32; 2],
     playing: AtomicBool,

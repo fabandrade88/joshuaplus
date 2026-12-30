@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
+use joshua_core::master::PeakLimiter;
 use joshua_core::metronome::ClickTrack;
 use joshua_core::mixer::{MAX_MONITORS, Mixer, Session, SharedState};
 
@@ -114,6 +115,8 @@ pub struct Processor {
     garbage: rtrb::Producer<Garbage>,
     scratch: Vec<f32>,
     monitors: [Option<MonitorReader>; MAX_MONITORS],
+    /// In place of the soft clipper, see [`Processor::with_limiter`].
+    limiter: Option<PeakLimiter>,
 }
 
 impl std::fmt::Debug for Processor {
@@ -149,6 +152,7 @@ pub fn channel(channels: usize) -> (Controller, Processor) {
         garbage: gc_tx,
         scratch: vec![0.0; SCRATCH_FRAMES * channels.max(1)],
         monitors: std::array::from_fn(|_| None),
+        limiter: None,
     };
     (controller, processor)
 }
@@ -244,16 +248,42 @@ impl Processor {
         }
     }
 
-    /// Adds the monitored live inputs to a rendered block, then applies the
-    /// soft output limiter.
+    /// Turns peaks down instead of bending them, as the exports do. For this
+    /// the sound comes [`Processor::delay`] frames later.
+    #[must_use]
+    pub fn with_limiter(mut self, rate: u32) -> Self {
+        self.shared.safety_clip.store(false, Ordering::Relaxed);
+        self.limiter = Some(PeakLimiter::new(rate, LIMIT_DB));
+        self
+    }
+
+    /// Frames between a sample of the song and its way out.
+    #[must_use]
+    pub fn delay(&self) -> usize {
+        self.limiter.as_ref().map_or(0, PeakLimiter::latency)
+    }
+
+    /// Adds the monitored live inputs to a rendered block, then keeps it
+    /// within what the device can play.
     fn mix_monitors(&mut self, out: &mut [f32], channels: usize) {
         for (slot, reader) in self.monitors.iter_mut().enumerate() {
             let Some(reader) = reader else { continue };
             let gain = self.shared.monitor_gain[slot].load();
             reader.mix_into(out, channels, gain);
         }
-        for s in out.iter_mut() {
-            *s = joshua_core::audio::soft_clip(*s);
+        let Some(limiter) = &mut self.limiter else {
+            for s in out.iter_mut() {
+                *s = joshua_core::audio::soft_clip(*s);
+            }
+            return;
+        };
+        for frame in out.chunks_exact_mut(channels.max(1)) {
+            // Only the first two channels carry sound.
+            if let [l, r, ..] = frame {
+                (*l, *r) = limiter.process(*l, *r);
+            } else if let [mono] = frame {
+                *mono = limiter.process(*mono, *mono).0;
+            }
         }
     }
 
@@ -530,6 +560,14 @@ pub(crate) fn answer<T>(reply: &Receiver<T>) -> Result<T, EngineError> {
 /// with the blocks are used.
 pub const HOST_TIMES: bool = cfg!(target_os = "ios");
 
+/// Whether the output has a look-ahead limiter. On a phone a take can be
+/// turned up until its hits are far above what a device can play. It costs
+/// 5 ms, which recordings make up for. Computers keep the soft clipper.
+const LIMITED: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
+/// Where that limiter begins. A record's own peaks stay as they are.
+const LIMIT_DB: f32 = -0.1;
+
 /// The time of a block on the clock of the sound hardware, in nanoseconds.
 fn host_nanos(at: cpal::StreamInstant) -> i64 {
     i64::try_from(at.as_nanos()).unwrap_or(0)
@@ -595,7 +633,10 @@ impl Output {
         let config: StreamConfig = supported.into();
         let device_id = device.id().ok().map(|id| id.to_string());
         let info = StreamInfo { device_id, device_name, sample_rate: config.sample_rate, channels: config.channels };
-        let (controller, processor) = channel(usize::from(config.channels));
+        let (controller, mut processor) = channel(usize::from(config.channels));
+        if LIMITED {
+            processor = processor.with_limiter(config.sample_rate);
+        }
         let output = Self {
             device,
             format,
@@ -675,12 +716,16 @@ impl Output {
         let err_flag = Arc::clone(&self.device_error);
         let timing = Arc::clone(&self.timing);
         let (shared, rate) = (Arc::clone(&self.shared), self.config.sample_rate);
+        let limiter_frames = lent.processor.as_ref().map_or(0, Processor::delay);
+        let limiter_delay = Duration::from_secs_f64(limiter_frames as f64 / f64::from(rate.max(1)));
         self.device
             .build_output_stream(
                 self.config,
                 move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                     let ts = info.timestamp();
                     if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
+                        // With host times the limiter's delay is in `note_output`.
+                        let lat = if HOST_TIMES { lat } else { lat + limiter_delay };
                         timing.latency_us.store(u64::try_from(lat.as_micros()).unwrap_or(0), Ordering::Relaxed);
                     }
                     timing.blocks.fetch_add(1, Ordering::Relaxed);
@@ -690,7 +735,8 @@ impl Output {
                         processor.process(data, channels);
                     }
                     if HOST_TIMES {
-                        shared.note_output(from, data.len() / channels.max(1), host_nanos(ts.callback), rate);
+                        let at = host_nanos(ts.callback) + i64::try_from(limiter_delay.as_nanos()).unwrap_or(0);
+                        shared.note_output(from, data.len() / channels.max(1), at, rate);
                     }
                 },
                 move |_err| err_flag.store(true, Ordering::Relaxed),
@@ -721,6 +767,31 @@ mod tests {
         );
         let track = StereoBuffer::new(48_000, vec![level; 48_000], vec![level; 48_000]).unwrap();
         Box::new(Session::new(48_000, vec![track], click))
+    }
+
+    #[test]
+    fn a_phone_turns_loud_peaks_down_and_leaves_the_rest_alone() {
+        let play = |level: f32, gain_db: f32| {
+            let (mut ctl, proc) = channel(2);
+            let mut proc = proc.with_limiter(48_000);
+            ctl.load(Some(session(level))).unwrap();
+            ctl.shared().channels[0].set_gain_db(gain_db);
+            ctl.shared().play();
+            let mut out = vec![0.0f32; 48_000];
+            for block in out.chunks_mut(512) {
+                proc.process_f32(block, 2);
+            }
+            (out, proc.delay())
+        };
+        let ceiling = 10f32.powf(LIMIT_DB / 20.0);
+        let (loud, delay) = play(0.5, 30.0);
+        assert_eq!(delay, 240, "5 ms");
+        assert!(loud.iter().all(|s| s.abs() <= ceiling + 1e-6));
+        let end = &loud[40_000..];
+        assert!(end.iter().all(|s| (s - ceiling).abs() < 0.01), "turned down, not off: {:?}", &end[..4]);
+        // As loud as a record gets: what goes in comes out.
+        let (record, _) = play(0.98, 0.0);
+        assert!(record[40_000..].iter().all(|s| (s - 0.98).abs() < 1e-4), "{:?}", &record[40_000..40_004]);
     }
 
     #[test]

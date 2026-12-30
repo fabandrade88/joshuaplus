@@ -3,7 +3,7 @@
 
 use joshua_core::balance::{Profile, plan, timeline_frames};
 use joshua_core::decode::decode_file;
-use joshua_core::project::{DEFAULT_TAKE_ROOM, SongProject, TakeSettings, TrackSettings};
+use joshua_core::project::{DEFAULT_TAKE_ROOM, MAX_TAKE_DB, SongProject, TakeSettings, TrackSettings};
 use joshua_core::security::resolve_within;
 use joshua_core::separation::StemKind;
 use joshua_core::tone::{TONE_BANDS, ToneProfile, match_take};
@@ -101,8 +101,7 @@ pub fn reset_mix(state: State<'_, AppState>) -> ApiResult<MixView> {
 /// keep their settings. `takes`: the takes to balance (after recording, the
 /// new ones), all when `None`. Analyses the song's files (a few seconds).
 ///
-/// The phone app changes levels only, never the tone, and makes room: a take
-/// that is too quiet for its fader gets the song turned down instead.
+/// The phone app changes levels only, never the tone.
 #[tauri::command]
 pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResult<BalanceResult> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -124,8 +123,8 @@ pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResu
         let profiles = project.takes.iter().map(|t| profile(&t.file, t.offset_secs)).collect::<ApiResult<Vec<_>>>()?;
         let mut plan = plan(&stems, &profiles);
         if !state.phone {
-            // The song's level stays the user's, so a take gets what its fader has.
-            plan.takes.iter_mut().for_each(|t| t.gain_db = t.gain_db.min(MAX_TAKE_DB));
+            // As far as the soft clipper of a computer's output goes well.
+            plan.takes.iter_mut().for_each(|t| t.gain_db = t.gain_db.min(12.0));
         }
         // Tone match of each balanced take against the stem it replaces.
         let chosen = |id: &str| takes.as_ref().is_none_or(|ids| ids.iter().any(|t| t == id));
@@ -150,9 +149,6 @@ pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResu
                 && p.takes.iter().zip(&project.takes).all(|(a, b)| a.id == b.id);
             if !same {
                 return Err(ApiError::invalid("the song changed while it was analysed"));
-            }
-            if state.phone {
-                make_room(p, &plan, takes.as_deref());
             }
             let report = apply_plan(p, &plan, &curves, takes.as_deref());
             song.dirty = true;
@@ -222,24 +218,6 @@ pub async fn match_tone(app: AppHandle, take: String) -> ApiResult<MixView> {
     .map_err(|_| ApiError::new("internal", "tone match crashed"))?
 }
 
-/// The highest level of a take.
-const MAX_TAKE_DB: f32 = 12.0;
-
-/// The level a take needs to stand in for its stem as the user hears it:
-/// through the stem's own fader and the song's.
-fn needed_db(p: &SongProject, tp: &joshua_core::balance::TakePlan) -> f32 {
-    tp.gain_db + tp.stem.and_then(|i| p.tracks.get(i)).map_or(0.0, |s| s.gain_db) + p.song_gain_db
-}
-
-/// Turns the song down by what the chosen takes need beyond the highest level
-/// of their faders.
-fn make_room(p: &mut SongProject, plan: &joshua_core::balance::Plan, only: Option<&[String]>) {
-    let chosen = |id: &String| only.is_none_or(|ids| ids.contains(id));
-    let most = p.takes.iter().zip(&plan.takes).filter(|(t, _)| chosen(&t.id)).map(|(_, tp)| needed_db(p, tp));
-    let missing = most.fold(0.0f32, |most, needed| most.max(needed - MAX_TAKE_DB));
-    p.song_gain_db = (p.song_gain_db - missing).max(-96.0);
-}
-
 /// Applies a balance plan to the chosen takes (all when `only` is `None`).
 /// Only those takes' level and pan change, and the stems they replace are
 /// muted; nothing is ever unmuted or reset.
@@ -255,7 +233,10 @@ fn apply_plan(
         if only.is_some_and(|ids| !ids.contains(&take.id)) {
             continue;
         }
-        let gain = needed_db(p, tp).clamp(-96.0, MAX_TAKE_DB);
+        // The take stands in for the stem as the user hears it: through the
+        // stem's own fader and the song's.
+        let stem_gain = tp.stem.and_then(|i| p.tracks.get(i)).map_or(0.0, |s| s.gain_db);
+        let gain = (tp.gain_db + stem_gain + p.song_gain_db).clamp(-96.0, MAX_TAKE_DB);
         let id = take.id.clone();
         let take = &mut p.takes[j];
         take.gain_db = gain;
@@ -363,29 +344,7 @@ mod tests {
         // A huge correction stays within the channel limit.
         let loud = Plan { stem_muted: vec![false; 3], takes: vec![TakePlan { stem: None, gain_db: 40.0, pan: 0.0 }] };
         apply_plan(&mut p, &loud, &[None], None);
-        assert_eq!(p.takes[0].gain_db, 12.0);
-    }
-
-    #[test]
-    fn a_take_too_quiet_for_its_fader_gets_the_song_turned_down() {
-        use joshua_core::balance::{Plan, TakePlan};
-        let plan = |gain_db| Plan {
-            stem_muted: vec![false, true, false],
-            takes: vec![TakePlan { stem: Some(1), gain_db, pan: 0.0 }],
-        };
-        let mut p = project();
-        // Pressed twice, it does not go on turning the song down.
-        for _ in 0..2 {
-            make_room(&mut p, &plan(18.0), None);
-            apply_plan(&mut p, &plan(18.0), &[None], None);
-            assert_eq!((p.song_gain_db, p.takes[0].gain_db), (-6.0, 12.0), "18 dB more than the song");
-        }
-        assert_eq!(p.takes[0].tone, 0.0);
-        let mut p = project();
-        make_room(&mut p, &plan(5.0), None);
-        assert_eq!(p.song_gain_db, 0.0, "the fader is enough");
-        make_room(&mut p, &plan(30.0), Some(&["another".to_string()]));
-        assert_eq!(p.song_gain_db, 0.0, "not for takes left out");
+        assert_eq!(p.takes[0].gain_db, MAX_TAKE_DB);
     }
 
     #[test]

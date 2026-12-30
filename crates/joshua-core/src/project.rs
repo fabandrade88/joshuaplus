@@ -99,6 +99,12 @@ impl TakeSettings {
 /// Room send of a new take: enough to sit with the band, still clear.
 pub const DEFAULT_TAKE_ROOM: f32 = 0.3;
 
+/// The highest level of a take. A record is mastered and a take is not: with
+/// headroom for the hits it is easily 25 dB quieter than the whole song. (Up
+/// to version 0.5.8 this was 12 dB, and such an app does not open a song with
+/// a louder take.)
+pub const MAX_TAKE_DB: f32 = 30.0;
+
 const fn default_take_room() -> f32 {
     DEFAULT_TAKE_ROOM
 }
@@ -135,7 +141,7 @@ impl TakeSettings {
             && self.file.starts_with("takes/")
             && self.offset_secs.is_finite()
             && (0.0..=24.0 * 3600.0).contains(&self.offset_secs)
-            && in_range(self.gain_db, -96.0, 12.0)
+            && in_range(self.gain_db, -96.0, MAX_TAKE_DB)
             && in_range(self.pan, -1.0, 1.0)
             && in_range(self.room, 0.0, 1.0)
             && in_range(self.tone, 0.0, 1.0)

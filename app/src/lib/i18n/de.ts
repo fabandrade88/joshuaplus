@@ -517,7 +517,7 @@ export const de: Messages = {
   "phone.mix.instruments": "Instrumente",
   "phone.mix.more": "weitere Einstellungen",
   "phone.mix.takeHint": "Die Aufnahme bleibt so gespeichert, wie sie gespielt wurde. Hier änderst du nur, was du hörst und exportierst. Beim ersten Mal misst Klang einige Sekunden lang das Originalinstrument.",
-  "phone.mix.balanceHint": "„Angleichen“ bringt die Aufnahme auf die Lautstärke des Instruments, das sie spielt, und schaltet dieses stumm. Ist sie zu leise, wird auch der Song leiser.",
+  "phone.mix.balanceHint": "„Angleichen“ bringt die Aufnahme auf die Lautstärke des Instruments, das sie spielt, und schaltet dieses stumm. Danach stellst du sie ein, wie du magst.",
   "phone.click.settings": "Tempo und Klang",
   "phone.click.slower": "Langsamer",
   "phone.click.faster": "Schneller",

@@ -11,8 +11,10 @@ export function formatTime(secs: number, tenths = false): string {
 
 export const MIN_DB = -60;
 export const MAX_DB = 6;
-/** The phone's click and takes go further: a loud record leaves them little room. */
+/** The phone's click goes further: a loud record leaves it little room. */
 export const MAX_BOOST_DB = 12;
+/** A take has headroom for its hits, and can still become as loud as the whole record. */
+export const MAX_TAKE_DB = 30;
 
 /**
  * Fader law: slider position `0..1` ↔ dB. The upper 75 % of travel covers

@@ -3,7 +3,7 @@
   // volume and timing, and the list of all of them.
   import type { Snippet } from "svelte";
   import { app } from "../../app.svelte";
-  import { MAX_BOOST_DB, formatDate, formatSize, formatTime } from "../../format";
+  import { MAX_TAKE_DB, formatDate, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { inputText, microphone } from "../../microphone.svelte";
   import { takeExtras } from "../../phoneMix";
@@ -71,7 +71,7 @@
           color="var(--accent)"
           gainDb={take.gainDb}
           muted={take.muted}
-          max={MAX_BOOST_DB}
+          max={MAX_TAKE_DB}
           extras={takeExtras(take)}
           hint={i18n.t("phone.mix.takeHint")}
           onchange={(patch) => void app.updateTake(take.id, patch)}

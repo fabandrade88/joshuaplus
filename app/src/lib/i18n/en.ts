@@ -515,7 +515,7 @@ export const en = {
   "phone.mix.instruments": "Instruments",
   "phone.mix.more": "more settings",
   "phone.mix.takeHint": "The recording is kept as it was played. This only changes what you hear and export. The first time, Tone takes a few seconds to measure the original instrument.",
-  "phone.mix.balanceHint": "“Balance” brings the recording to the level of the instrument it plays and mutes that instrument. If the recording is too quiet, the song is turned down as well.",
+  "phone.mix.balanceHint": "“Balance” brings the recording to the level of the instrument it plays and mutes that instrument. Then adjust it as you like.",
   "phone.click.settings": "Tempo and sound",
   "phone.click.slower": "Slower",
   "phone.click.faster": "Faster",

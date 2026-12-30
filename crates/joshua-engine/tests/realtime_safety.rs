@@ -68,20 +68,26 @@ fn session_on_disk(dir: &Path) -> Box<Session> {
 
 #[test]
 fn audio_callback_never_allocates() {
-    drive(&session, false);
+    drive(&session, false, false);
+    drive(&session, false, true);
 }
 
 #[test]
 fn audio_callback_never_allocates_with_a_song_read_from_disk() {
     let dir = tempfile::tempdir().unwrap();
     // As fast as it can: it often has to wait for the disk.
-    drive(&|| session_on_disk(dir.path()), false);
-    drive(&|| session_on_disk(dir.path()), true);
+    drive(&|| session_on_disk(dir.path()), false, false);
+    drive(&|| session_on_disk(dir.path()), true, false);
 }
 
-/// `paced` gives a reader the time to keep up.
-fn drive(session: &dyn Fn() -> Box<Session>, paced: bool) {
+/// `paced` gives a reader the time to keep up, `limited` is the output of a
+/// phone.
+fn drive(session: &dyn Fn() -> Box<Session>, paced: bool, limited: bool) {
     let (mut ctl, mut processor) = channel(2);
+    if limited {
+        processor = processor.with_limiter(48_000);
+        ctl.shared().channels[6].set_gain_db(30.0);
+    }
     let mut monitor = ctl.attach_monitor(0, 48_000).unwrap();
     ctl.load(Some(session())).unwrap();
     ctl.set_click(ClickTrack::from_analysis(&analysis(), 48_000)).unwrap();

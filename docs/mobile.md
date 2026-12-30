@@ -44,7 +44,8 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - Measured on an M4 Pro with six instruments of a 4:10 song, 44.1 kHz FLAC played at 48 kHz: 17 MB of memory (730 MB decoded), under 5 ms to open it, 1–3 % of one core while playing, 6 ms from a seek to the sound (10 ms at worst, also with every core busy), no underruns. The mastered export took 6.4 s. Not measured on a phone yet.
 - **Mixing and practising** use the desktop's commands: pan, room, tone, body, the song's and the master's volume, balance, the metronome's tempo and sound, the loop, chords. What differs on a phone:
   - *Everything is off for a new take.* Room, tone and body are behind the picture of the take's channel, and "Balance" is a button; nothing of it runs by itself.
-  - *Balance* changes levels only, never the tone. A take recorded with headroom may need more than the 12 dB of its fader: the song is turned down by the rest (`mix::make_room`). With two real drum takes, 17.5 dB too quiet: take +12 dB, song −5.5 dB.
+  - *Balance* changes levels only, never the tone.
+  - *A take goes up to +30 dB* (`project::MAX_TAKE_DB`), a stem to +6. A record is mastered and a take is not: three real drum takes needed 11.5 to 18.6 dB to be as loud as the record's drums, and 17 to 24 dB to be as loud as the whole record. Its hits are then up to 11 dB above what a device can play, so on phones the output has the look-ahead limiter of the exports (`Processor::with_limiter`) in place of the soft clipper. It delays the sound by 5 ms, which `note_output` adds, so takes stay in time.
   - *Lyrics* are only what the user pastes. The phone app looks nothing up (`guide::get_lyrics`), see Guideline 5.2.2 below.
   - *A loop ends* when the microphone opens or a take is changed: the song is loaded again.
 - **Left out for now:** MIDI, several inputs at once, the video studio (texts, picture formats, cuts), looking up lyrics, cloud separation, update check.

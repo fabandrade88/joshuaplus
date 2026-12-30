@@ -14,6 +14,7 @@
 use rustfft::num_complex::Complex32;
 
 use crate::audio::StereoBuffer;
+use crate::project::MAX_TAKE_DB;
 use crate::stft::{Stft, hann, windowed_frame};
 
 /// Profile frame period.
@@ -33,10 +34,6 @@ const MIN_SCORE: f32 = 0.2;
 const OVER_SONG: f32 = 0.08;
 /// …and better than the next stem by this much.
 const OVER_NEXT: f32 = 0.05;
-/// Loudest gain a take may be found to need. More than its fader has: whoever
-/// applies the plan may turn the song down for the rest. A take that would
-/// need still more is hardly more than noise.
-const MAX_TAKE_GAIN_DB: f32 = 30.0;
 /// An unmatched take sits this far under the whole song.
 const UNDER_SONG_DB: f32 = 6.0;
 /// Onset alignment tolerance, in frames (±40 ms).
@@ -291,7 +288,7 @@ pub fn plan(stems: &[Profile], takes: &[Profile]) -> Plan {
             };
             TakePlan {
                 stem: f.stem,
-                gain_db: round_half((target - own).clamp(-30.0, MAX_TAKE_GAIN_DB)),
+                gain_db: round_half((target - own).clamp(-30.0, MAX_TAKE_DB)),
                 pan: round_hundredth(pan),
             }
         })
@@ -467,7 +464,7 @@ mod tests {
         let faint = Profile::analyse(&centred(drums(9, 0.01)), 0.0, n);
         let p = plan(&stems, &[faint]);
         assert_eq!(p.takes[0].stem, Some(0));
-        assert_eq!(p.takes[0].gain_db, MAX_TAKE_GAIN_DB);
+        assert_eq!(p.takes[0].gain_db, MAX_TAKE_DB);
     }
 
     #[test]

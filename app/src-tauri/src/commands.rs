@@ -10,7 +10,7 @@ use joshua_ai::cloud::LalalSeparator;
 use joshua_core::folders::Folder;
 use joshua_core::metronome::{ClickSound, ClickTrack, plan_count_in};
 use joshua_core::mixer::{MAX_TRACKS, METRONOME};
-use joshua_core::project::SongProject;
+use joshua_core::project::{MAX_TAKE_DB, SongProject};
 use joshua_core::separation::StemFormat;
 use joshua_core::tempo::{BeatAnalysis, TempoEdit, TempoMode};
 use joshua_core::workspace::{SongSummary, Workspace};
@@ -125,9 +125,13 @@ pub struct MetronomePatch {
 }
 
 fn checked_db(v: Option<f32>) -> ApiResult<Option<f32>> {
+    level_up_to(12.0, v)
+}
+
+fn level_up_to(max: f32, v: Option<f32>) -> ApiResult<Option<f32>> {
     match v {
         Some(db) if !db.is_finite() => Err(ApiError::invalid("gain must be finite")),
-        Some(db) => Ok(Some(db.clamp(-96.0, 12.0))),
+        Some(db) => Ok(Some(db.clamp(-96.0, max))),
         None => Ok(None),
     }
 }
@@ -774,7 +778,7 @@ pub async fn stop_recording(app: AppHandle) -> ApiResult<RecordingResult> {
 /// Level, pan, mute and solo of a take.
 #[tauri::command]
 pub fn update_take(state: State<'_, AppState>, id: String, patch: TrackPatch) -> ApiResult<()> {
-    let gain = checked_db(patch.gain_db)?;
+    let gain = level_up_to(MAX_TAKE_DB, patch.gain_db)?;
     if patch.pan.is_some_and(|p| !p.is_finite()) {
         return Err(ApiError::invalid("pan must be finite"));
     }
