@@ -14,6 +14,8 @@
   import PhoneClick from "./PhoneClick.svelte";
   import PhoneExport from "./PhoneExport.svelte";
   import PhoneGuide from "./PhoneGuide.svelte";
+  import PhoneListSelect from "./PhoneListSelect.svelte";
+  import PhoneNext from "./PhoneNext.svelte";
   import PhonePractice from "./PhonePractice.svelte";
   import PhoneRecorder from "./PhoneRecorder.svelte";
   import PhoneTakes from "./PhoneTakes.svelte";
@@ -98,12 +100,13 @@
 
 {#if project}
   <header>
-    <button class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
+    <button class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.backFromSong()}><Icon name="back" size={24} /></button>
     <div class="title">
       <h1>{project.title}</h1>
       <span class="sub tabular">{[project.metadata?.artist, `${formatBpm(project.analysis.bpm)} BPM`].filter(Boolean).join(" · ")}</span>
     </div>
   </header>
+  <PhoneNext />
 
   <div class="scroll">
     {#if app.instrumentsReady}
@@ -160,6 +163,7 @@
         <Icon name="folder" size={18} />{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}
       </button>
     {/if}
+    <PhoneListSelect id={project.id} folder={project.folder} />
     {#if newTitle !== null}
       <form
         onsubmit={(e) => {

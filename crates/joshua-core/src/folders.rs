@@ -102,10 +102,12 @@ pub fn save(dir: &Path, folders: &[Folder]) -> Result<()> {
 }
 
 /// Unique id derived from the name (`"Louvor Domingo"` → `louvor-domingo`).
+/// The inbox has directories of its own, and the interface calls the whole
+/// library "all".
 #[must_use]
 pub fn unique_id(name: &str, existing: &[Folder]) -> String {
     let base = slugify(name);
-    let taken = |id: &str| existing.iter().any(|f| f.id == id) || matches!(id, "processed" | "failed");
+    let taken = |id: &str| existing.iter().any(|f| f.id == id) || matches!(id, "processed" | "failed" | "all");
     if !taken(&base) {
         return base;
     }
@@ -149,6 +151,7 @@ mod tests {
         assert_eq!(unique_id("Banda", &existing), "banda-3");
         assert_eq!(unique_id("Louvor Domingo", &existing), "louvor-domingo");
         assert_eq!(unique_id("Processed", &[]), "processed-2");
+        assert_eq!(unique_id("All", &[]), "all-2");
         assert_eq!(unique_id("../..", &[]), "song");
     }
 
