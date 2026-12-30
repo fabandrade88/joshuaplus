@@ -532,7 +532,7 @@ export const de: Messages = {
   "phone.position": "Position im Song",
   "phone.about": "Über und Datenschutz",
   "phone.privacy": "Datenschutz",
-  "phone.privacyBody": "Joshua+ sammelt keine Daten und hat weder Werbung noch Konten. Songs werden auf diesem Gerät getrennt und bleiben darauf. Das Internet wird nur genutzt, um nach deiner Zustimmung die Trenn-Engine zu laden.",
+  "phone.privacyBody": "Joshua+ sammelt keine Daten und hat weder Werbung noch Konten. Songs werden auf diesem Gerät getrennt und bleiben darauf. Das Internet wird nur genutzt, um nach deiner Zustimmung die Trenn-Engine zu laden und um einen Song zu holen, den du öffnest, wenn sein Ordner in der Cloud liegt.",
   "phone.privacyPolicy": "Datenschutzerklärung",
   "phone.support": "Hilfe und Kontakt",
   "phone.licenses": "Open-Source-Lizenzen",

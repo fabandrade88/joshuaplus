@@ -532,7 +532,7 @@ export const ptBR: Messages = {
   "phone.position": "Posição na música",
   "phone.about": "Sobre e privacidade",
   "phone.privacy": "Privacidade",
-  "phone.privacyBody": "O Joshua+ não coleta dados e não tem anúncios nem contas. As músicas são separadas neste aparelho e ficam nele. A internet só é usada para baixar o motor de separação, depois que você concorda.",
+  "phone.privacyBody": "O Joshua+ não coleta dados e não tem anúncios nem contas. As músicas são separadas neste aparelho e ficam nele. A internet só é usada para baixar o motor de separação, depois que você concorda, e para buscar uma música que você abre, se a pasta dela estiver na nuvem.",
   "phone.privacyPolicy": "Política de privacidade",
   "phone.support": "Ajuda e contato",
   "phone.licenses": "Licenças de código aberto",

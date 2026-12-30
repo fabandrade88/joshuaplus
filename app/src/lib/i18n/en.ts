@@ -530,7 +530,7 @@ export const en = {
   "phone.position": "Position in the song",
   "phone.about": "About and privacy",
   "phone.privacy": "Privacy",
-  "phone.privacyBody": "Joshua+ collects no data and has no ads or accounts. Songs are separated on this device and stay on it. The internet is used only to download the separation engine, after you agree.",
+  "phone.privacyBody": "Joshua+ collects no data and has no ads or accounts. Songs are separated on this device and stay on it. The internet is used only to download the separation engine, after you agree, and to fetch a song you open if its folder is in the cloud.",
   "phone.privacyPolicy": "Privacy policy",
   "phone.support": "Help and contact",
   "phone.licenses": "Open-source licenses",
