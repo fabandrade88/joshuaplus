@@ -6,6 +6,7 @@
   import type { JobUpdate, SongSummary } from "../../types";
   import Icon from "../Icon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
+  import LeftRecordings from "./LeftRecordings.svelte";
   import WavStems from "../WavStems.svelte";
   import Logo from "../Logo.svelte";
 
@@ -45,6 +46,7 @@
 <div class="scroll">
   <button class="action" onclick={() => app.pickSongs()}><Icon name="plus" size={20} />{i18n.t("phone.import")}</button>
   <EngineDownload />
+  <LeftRecordings />
 
   {#each cards as job (job.id)}
     {@const active = job.status === "queued" || job.status === "running"}

@@ -18,8 +18,13 @@ import type {
   Folder,
   FolderColor,
   JobUpdate,
+  LeftRecordings,
   MetronomePatch,
   RecordingResult,
+  SavedTake,
+  TakeFinished,
+  TakeList,
+  TakeStarted,
   MixView,
   BalanceResult,
   SeparatorChoice,
@@ -97,6 +102,17 @@ export const api = {
   stopRecording: () => invoke<RecordingResult>("stop_recording"),
   updateTake: (id: string, patch: TrackPatch) => invoke<void>("update_take", { id, patch }),
   deleteTake: (id: string) => invoke<SongView>("delete_take", { id }),
+  // Recording in the phone app; the result comes with `take-finished`.
+  startTake: () => invoke<TakeStarted>("start_take"),
+  stopTake: () => invoke<void>("stop_take"),
+  listTakes: () => invoke<TakeList>("list_takes"),
+  useTake: (id: string) => invoke<SongView>("use_take", { id }),
+  renameTake: (id: string, name: string) => invoke<void>("rename_take", { id, name }),
+  shiftTake: (id: string, ms: number) => invoke<SongView>("shift_take", { id, ms }),
+  removeTake: (id: string) => invoke<SongView>("remove_take", { id }),
+  leftRecordings: () => invoke<LeftRecordings>("get_left_recordings"),
+  saveLeftRecording: (id: string) => invoke<SavedTake | null>("save_left_recording", { id }),
+  discardRecording: (id: string) => invoke<void>("discard_recording", { id }),
   resetMix: () => invoke<MixView>("reset_mix"),
   /** `takes`: the takes to balance (all when omitted). */
   autoBalance: (takes?: string[]) => invoke<BalanceResult>("auto_balance", { takes: takes ?? null }),
@@ -154,6 +170,8 @@ export const events = {
   onLyricsReady: (cb: (songId: string) => void): Promise<UnlistenFn> => listen<string>("lyrics-ready", (e) => cb(e.payload)),
   onDevicesChanged: (cb: (c: DevicesChanged) => void): Promise<UnlistenFn> =>
     listen<DevicesChanged>("audio-devices-changed", (e) => cb(e.payload)),
+  onTakeFinished: (cb: (f: TakeFinished) => void): Promise<UnlistenFn> =>
+    listen<TakeFinished>("take-finished", (e) => cb(e.payload)),
   onInputLevels: (cb: (levels: number[]) => void): Promise<UnlistenFn> =>
     listen<number[]>("input-levels", (e) => cb(e.payload)),
   onDrumHit: (cb: (hit: DrumHit) => void): Promise<UnlistenFn> => listen<DrumHit>("drum-hit", (e) => cb(e.payload)),

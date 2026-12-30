@@ -139,6 +139,65 @@ export interface TakeSettings {
   body?: number;
 }
 
+/** A take in the phone app's list: heard with the song, or kept. */
+export interface TakeEntry extends TakeSettings {
+  active: boolean;
+  /** Moved by the user, in milliseconds (positive: earlier). */
+  shiftMs: number;
+  lengthSecs: number;
+  bytes: number;
+}
+
+export interface TakeList {
+  takes: TakeEntry[];
+  /** How far new takes are moved, in milliseconds. */
+  newShiftMs: number;
+}
+
+export interface TakeStarted {
+  fromSecs: number;
+  sampleRate: number;
+  /** The microphone sounds like a phone call. */
+  lowQuality: boolean;
+}
+
+/** A recording that became a take. */
+export interface SavedTake {
+  id: string;
+  name: string;
+  songId: string;
+  /** Of the song. */
+  title: string;
+  saturatedDb: number | null;
+}
+
+/** A phone recording is over, whoever ended it. */
+export interface TakeFinished {
+  ending: "stopped" | "songEnded" | "interrupted" | "inputChanged" | "diskFull";
+  /** `null` if the song never started, or with an `error`. */
+  take: SavedTake | null;
+  error: ApiError | null;
+  overflowed: boolean;
+  song: SongView | null;
+}
+
+/** A recording that is not a take yet: the app was closed, or it could not
+ *  be saved. */
+export interface LeftRecording {
+  id: string;
+  songId: string | null;
+  /** `null` if its song is gone. */
+  title: string | null;
+  createdUnix: number;
+  lengthSecs: number;
+  bytes: number;
+}
+
+export interface LeftRecordings {
+  recovered: SavedTake[];
+  unsaved: LeftRecording[];
+}
+
 export interface LyricLine {
   secs: number;
   text: string;

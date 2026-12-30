@@ -3,11 +3,14 @@
   import { app } from "../../app.svelte";
   import { dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
+  import { takes } from "../../phoneTakes.svelte";
   import { STEM_COLORS, stemLabelKey } from "../../stems";
-  import type { StemKind } from "../../types";
+  import type { StemKind, TakeSettings } from "../../types";
   import Icon from "../Icon.svelte";
   import StemIcon from "../StemIcon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
+  import PhoneRecorder from "./PhoneRecorder.svelte";
+  import PhoneTakes from "./PhoneTakes.svelte";
 
   const project = $derived(app.song?.project);
   const playing = $derived(app.transport.playing || app.transport.countingIn);
@@ -26,12 +29,14 @@
   async function remove(): Promise<void> {
     if (!project) return;
     const { id, title } = project;
-    if (await confirm(i18n.t("song.deleteConfirm", { title }), { kind: "warning" })) await app.deleteSong(id);
+    const n = takes.countOf(id);
+    const question = n > 0 ? i18n.t("phone.takes.deleteSong", { title, n }) : i18n.t("song.deleteConfirm", { title });
+    if (await confirm(question, { kind: "warning" })) await app.deleteSong(id);
   }
 </script>
 
 {#snippet channel(
-  kind: StemKind | "metronome",
+  kind: StemKind | "metronome" | "take",
   name: string,
   gainDb: number,
   muted: boolean,
@@ -39,7 +44,8 @@
   onchange: (patch: { gainDb?: number; muted?: boolean }) => void,
   solo?: { on: boolean; toggle: () => void },
 )}
-  <li class:off={muted || silenced} style={`--c:${STEM_COLORS[kind]}`}>
+  {@const color = kind === "take" ? "var(--accent)" : STEM_COLORS[kind]}
+  <li class:off={muted || silenced} style={`--c:${color}`}>
     <span class="stem"><StemIcon {kind} size={20} /></span>
     <div class="level">
       <span class="name"><span class="label">{name}</span><span class="db tabular">{formatDb(gainDb)}</span></span>
@@ -51,7 +57,7 @@
         value={dbToFader(gainDb)}
         aria-label={`${name} · ${i18n.t("track.volume")}`}
         aria-valuetext={`${formatDb(gainDb)} dB`}
-        style={`--fill:${STEM_COLORS[kind]};--pct:${dbToFader(gainDb) * 100}%`}
+        style={`--fill:${color};--pct:${dbToFader(gainDb) * 100}%`}
         oninput={(e) => onchange({ gainDb: faderToDb(Number(e.currentTarget.value)) })}
       />
     </div>
@@ -64,9 +70,13 @@
   </li>
 {/snippet}
 
+{#snippet takeChannel(take: TakeSettings)}
+  {@render channel("take", take.name, take.gainDb, take.muted, false, (patch) => void app.updateTake(take.id, patch))}
+{/snippet}
+
 {#if project}
   <header>
-    <button class="icon" aria-label={i18n.t("phone.back")} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
+    <button class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
     <div class="title">
       <h1>{project.title}</h1>
       <span class="sub tabular">{[project.metadata?.artist, `${formatBpm(project.analysis.bpm)} BPM`].filter(Boolean).join(" · ")}</span>
@@ -77,7 +87,7 @@
     {#if app.instrumentsReady}
       <section class="card">
         <p>{i18n.t("phone.ready")}</p>
-        <button class="action" disabled={app.loadingId !== null} onclick={() => app.reopenSong(playing)}>{i18n.t("phone.useNow")}</button>
+        <button class="action" disabled={app.loadingId !== null || app.songHeld} onclick={() => app.reopenSong(playing)}>{i18n.t("phone.useNow")}</button>
       </section>
     {:else if !separated}
       <EngineDownload />
@@ -104,6 +114,7 @@
         {/if}
       </section>
     {/if}
+    <PhoneTakes channel={takeChannel} />
     <ul>
       {#each project.tracks as t, i (t.file)}
         {@render channel(
@@ -126,42 +137,54 @@
       )}
     </ul>
     {#if separated && stemsBytes > 0}
-      <button class="free" disabled={app.loadingId !== null} onclick={() => app.freeSongSpace(project.id, project.title)}>
+      <button class="free" disabled={app.loadingId !== null || app.songHeld} onclick={() => app.freeSongSpace(project.id, project.title)}>
         <Icon name="folder" size={18} />{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}
       </button>
     {/if}
-    <button class="delete" onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
+    <button class="delete" disabled={app.songHeld} onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
   </div>
 
-  <footer>
-    <input
-      type="range"
-      min="0"
-      max={project.durationSecs}
-      step="0.1"
-      value={position}
-      disabled={!app.canPlay}
-      aria-label={i18n.t("phone.position")}
-      aria-valuetext={formatTime(position)}
-      style={`--pct:${project.durationSecs > 0 ? (position / project.durationSecs) * 100 : 0}%`}
-      oninput={(e) => (dragged = Number(e.currentTarget.value))}
-      onchange={(e) => {
-        void app.seek(Number(e.currentTarget.value));
-        dragged = null;
-      }}
-    />
-    <div class="controls">
-      <span class="sub tabular">{formatTime(position)}</span>
-      <button class="icon" aria-label={i18n.t("transport.toStart")} disabled={!app.canPlay} onclick={() => app.seek(0)}>
-        <Icon name="toStart" size={24} />
-      </button>
-      <button class="play" aria-label={playing ? i18n.t("transport.pause") : i18n.t("transport.play")} disabled={!app.canPlay} onclick={() => app.togglePlay()}>
-        <Icon name={playing ? "pause" : "play"} size={30} fill />
-      </button>
-      <span class="spacer"></span>
-      <span class="sub tabular end">{formatTime(project.durationSecs)}</span>
+  {#if takes.notice}
+    <div class="notice" role="alert">
+      <p>{takes.notice}</p>
+      <button class="icon" aria-label={i18n.t("common.close")} onclick={() => (takes.notice = null)}><Icon name="close" size={20} /></button>
     </div>
-  </footer>
+  {/if}
+  {#if takes.phase !== "idle"}
+    <PhoneRecorder />
+  {:else}
+    <footer>
+      <input
+        type="range"
+        min="0"
+        max={project.durationSecs}
+        step="0.1"
+        value={position}
+        disabled={!app.canPlay}
+        aria-label={i18n.t("phone.position")}
+        aria-valuetext={formatTime(position)}
+        style={`--pct:${project.durationSecs > 0 ? (position / project.durationSecs) * 100 : 0}%`}
+        oninput={(e) => (dragged = Number(e.currentTarget.value))}
+        onchange={(e) => {
+          void app.seek(Number(e.currentTarget.value));
+          dragged = null;
+        }}
+      />
+      <div class="controls">
+        <span class="sub tabular">{formatTime(position)}</span>
+        <button class="icon" aria-label={i18n.t("transport.toStart")} disabled={!app.canPlay} onclick={() => app.seek(0)}>
+          <Icon name="toStart" size={24} />
+        </button>
+        <button class="play" aria-label={playing ? i18n.t("transport.pause") : i18n.t("transport.play")} disabled={!app.canPlay} onclick={() => app.togglePlay()}>
+          <Icon name={playing ? "pause" : "play"} size={30} fill />
+        </button>
+        <button class="icon record" aria-label={i18n.t("phone.record.start")} disabled={!takes.canRecord} onclick={() => takes.start()}>
+          <Icon name="record" size={28} fill />
+        </button>
+        <span class="sub tabular end">{formatTime(project.durationSecs)}</span>
+      </div>
+    </footer>
+  {/if}
 {/if}
 
 <style>
@@ -332,6 +355,26 @@
   }
   .end {
     text-align: right;
+  }
+  .record {
+    color: var(--danger);
+  }
+  .notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 6px 12px 16px;
+    border-top: 1px solid var(--accent);
+    background: var(--bg-panel);
+  }
+  .notice p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    line-height: 1.5;
+  }
+  .notice .icon {
+    margin-top: -10px;
   }
   .play {
     display: grid;

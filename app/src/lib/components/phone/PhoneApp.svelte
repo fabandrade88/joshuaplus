@@ -3,6 +3,7 @@
   // desktop app; only the layout is different.
   import { onMount } from "svelte";
   import { app } from "../../app.svelte";
+  import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
   import PhoneAbout from "./PhoneAbout.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
@@ -10,11 +11,23 @@
 
   onMount(() => {
     document.documentElement.classList.add("phone");
-    return watchScreen();
+    void takes.init();
+    document.addEventListener("visibilitychange", takeSoundBack);
+    const unwatch = watchScreen();
+    return () => {
+      document.removeEventListener("visibilitychange", takeSoundBack);
+      unwatch();
+    };
   });
 
+  /** A song opened during a call has no sound output: open it again after. */
+  function takeSoundBack(): void {
+    if (document.visibilityState !== "visible" || app.canPlay || app.songHeld || app.loadingId !== null) return;
+    void app.reopenSong(false);
+  }
+
   $effect(() => {
-    keepScreenOn(app.importing || app.modelProgress !== null || app.transport.playing || app.transport.countingIn);
+    keepScreenOn(app.importing || app.modelProgress !== null || app.transport.playing || app.transport.countingIn || app.songHeld);
   });
 </script>
 

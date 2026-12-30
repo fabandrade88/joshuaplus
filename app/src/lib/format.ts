@@ -51,6 +51,12 @@ export function formatSize(bytes: number, locale: string): string {
   return `${n.format(gb ? bytes / 1e9 : Math.max(1, bytes / 1e6))} ${gb ? "GB" : "MB"}`;
 }
 
+/** "30 Dec 2026, 14:05" in the user's language; empty for an unknown date. */
+export function formatDate(unixSecs: number, locale: string): string {
+  if (!(unixSecs > 0)) return "";
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(unixSecs * 1000);
+}
+
 export function formatBpm(bpm: number): string {
   return Number.isFinite(bpm) ? (Math.round(bpm * 10) / 10).toString() : "–";
 }

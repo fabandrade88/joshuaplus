@@ -90,6 +90,8 @@ class AppStore {
   private awaitingEngine = $state<string[]>([]);
   /** The open song has new instruments, but its old sound is still playing. */
   instrumentsReady = $state(false);
+  /** The phone app is recording: the open song stays until that is saved. */
+  songHeld = $state(false);
   view = $state<View>({ kind: "home" });
   /** Folder the user was browsing; new drops are filed there. */
   browsing = $state<FolderKey>("all");
@@ -315,7 +317,7 @@ class AppStore {
     this.toastTimer = setTimeout(() => (this.toast = null), ms);
   }
 
-  private async guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  async guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
     try {
       return await fn();
     } catch (e) {
@@ -654,7 +656,7 @@ class AppStore {
   /** New instruments replace the open song's sound, but never while it
    *  plays: then the screen offers them, and they come in at the next pause. */
   private useNewInstruments(): void {
-    if (this.instrumentsReady && !this.transport.playing && !this.transport.countingIn && this.loadingId === null) {
+    if (this.instrumentsReady && !this.transport.playing && !this.transport.countingIn && this.loadingId === null && !this.songHeld) {
       void this.reopenSong(false);
     }
   }
@@ -755,7 +757,7 @@ class AppStore {
   private onTransport(t: TransportTick): void {
     this.transport = t;
     this.lastTickAt = performance.now();
-    if (t.ended && this.autoAdvance && this.nextSong && this.loadingId === null) void this.playNext();
+    if (t.ended && this.autoAdvance && this.nextSong && this.loadingId === null && !this.songHeld) void this.playNext();
     this.useNewInstruments();
     this.meters = t.meters.map((m, i) => Math.max(m, (this.meters[i] ?? 0) * METER_DECAY));
     this.songMeter = Math.max(t.songMeter, this.songMeter * METER_DECAY);
@@ -1051,7 +1053,7 @@ class AppStore {
   }
 
   /** Installs a reloaded view of the open song (same song, new tracks). */
-  private applySongView(view: SongView): void {
+  applySongView(view: SongView): void {
     this.song = view;
     this.meters = [...view.project.tracks, ...(view.project.takes ?? [])].map(() => 0);
   }
