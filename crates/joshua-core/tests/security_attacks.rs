@@ -25,7 +25,17 @@ fn workspace() -> (tempfile::TempDir, Workspace) {
 fn import(ws: &Workspace, path: &Path) -> joshua_core::Result<SongProject> {
     let sep = SpectralSeparator::default();
     let cancel = AtomicBool::new(false);
-    import_song(ws, path, &ImportOptions { separator: Some(&sep), folder: None, progress: &|_, _| {}, cancel: &cancel })
+    import_song(
+        ws,
+        path,
+        &ImportOptions {
+            separator: Some(&sep),
+            stem_format: Default::default(),
+            folder: None,
+            progress: &|_, _| {},
+            cancel: &cancel,
+        },
+    )
 }
 
 /// Minimal PCM WAV header with arbitrary fields.
@@ -104,7 +114,10 @@ fn polyglot_executable_with_audio_magic_is_contained() {
         assert_eq!(p.source_file, "source.wav");
         for entry in walk(&song_dir) {
             let name = entry.file_name().unwrap().to_string_lossy().to_string();
-            assert!(name.ends_with(".wav") || name == PROJECT_FILE, "unexpected file {name}");
+            assert!(
+                name.ends_with(".wav") || name.ends_with(".flac") || name == PROJECT_FILE,
+                "unexpected file {name}"
+            );
         }
     }
 }
@@ -156,7 +169,7 @@ fn tampered_project_cannot_read_files_outside_the_song() {
     // Attacker edits project.json to point a track at ../../secret.wav.
     let song_dir = ws.song_dir(&p.id).unwrap();
     let text = std::fs::read_to_string(song_dir.join(PROJECT_FILE)).unwrap();
-    let evil = text.replacen("stems/vocals.wav", "../../../secret.wav", 1);
+    let evil = text.replacen("stems/vocals.flac", "../../../secret.wav", 1);
     std::fs::write(song_dir.join(PROJECT_FILE), evil).unwrap();
     assert!(matches!(ws.load_project(&p.id), Err(CoreError::Rejected(RejectReason::InvalidProject))));
 }
@@ -176,7 +189,7 @@ fn symlinked_stems_directory_is_not_followed() {
     std::fs::create_dir(&outside).unwrap();
     std::fs::rename(song_dir.join("stems"), outside.join("stems")).unwrap();
     std::os::unix::fs::symlink(outside.join("stems"), song_dir.join("stems")).unwrap();
-    let err = joshua_core::security::resolve_within(&song_dir, "stems/vocals.wav").unwrap_err();
+    let err = joshua_core::security::resolve_within(&song_dir, "stems/vocals.flac").unwrap_err();
     assert!(matches!(err, CoreError::Rejected(RejectReason::OutsideWorkspace)));
 }
 

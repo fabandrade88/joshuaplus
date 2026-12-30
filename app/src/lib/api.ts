@@ -25,6 +25,7 @@ import type {
   SeparatorChoice,
   SongSummary,
   SongView,
+  StemFormat,
   TempoEdit,
   TempoMode,
   BeatAnalysis,
@@ -34,6 +35,7 @@ import type {
   Lyrics,
   TrackPatch,
   TransportTick,
+  WavStems,
 } from "./types";
 
 export function isApiError(e: unknown): e is ApiError {
@@ -98,6 +100,9 @@ export const api = {
   resetMix: () => invoke<MixView>("reset_mix"),
   /** `takes`: the takes to balance (all when omitted). */
   autoBalance: (takes?: string[]) => invoke<BalanceResult>("auto_balance", { takes: takes ?? null }),
+  setStemFormat: (format: StemFormat) => invoke<void>("set_stem_format", { format }),
+  getWavStems: () => invoke<WavStems>("get_wav_stems"),
+  convertWavStems: () => invoke<void>("convert_wav_stems"),
   setAutoBalance: (enabled: boolean) => invoke<void>("set_auto_balance", { enabled }),
   setLyricsAuto: (enabled: boolean) => invoke<void>("set_lyrics_auto", { enabled }),
   matchTone: (take: string) => invoke<MixView>("match_tone", { take }),
@@ -144,6 +149,8 @@ export const events = {
   onTransport: (cb: (t: TransportTick) => void): Promise<UnlistenFn> =>
     listen<TransportTick>("transport", (e) => cb(e.payload)),
   onLibraryChanged: (cb: () => void): Promise<UnlistenFn> => listen("library-changed", () => cb()),
+  onConvertProgress: (cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> =>
+    listen<{ done: number; total: number }>("convert-progress", (e) => cb(e.payload)),
   onLyricsReady: (cb: (songId: string) => void): Promise<UnlistenFn> => listen<string>("lyrics-ready", (e) => cb(e.payload)),
   onDevicesChanged: (cb: (c: DevicesChanged) => void): Promise<UnlistenFn> =>
     listen<DevicesChanged>("audio-devices-changed", (e) => cb(e.payload)),

@@ -11,6 +11,7 @@ use joshua_core::folders::Folder;
 use joshua_core::metronome::{ClickSound, ClickTrack, plan_count_in};
 use joshua_core::mixer::{MAX_TRACKS, METRONOME};
 use joshua_core::project::SongProject;
+use joshua_core::separation::StemFormat;
 use joshua_core::tempo::{BeatAnalysis, TempoEdit, TempoMode};
 use joshua_core::workspace::{SongSummary, Workspace};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,8 @@ pub struct AppInfo {
     pub update_check: bool,
     /// Takes are balanced automatically after recording.
     pub auto_balance: bool,
+    /// How the instruments of new separations are stored.
+    pub stem_format: StemFormat,
     pub lyrics_auto: bool,
     /// Running as the phone app.
     pub phone: bool,
@@ -160,6 +163,7 @@ pub fn get_app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
         music_dir: music.map(|m| m.display().to_string()),
         update_check: settings.update_check,
         auto_balance: settings.auto_balance,
+        stem_format: settings.stem_format,
         lyrics_auto: settings.lyrics_auto,
         phone: state.phone,
     }
@@ -1095,6 +1099,12 @@ pub fn skip_update(state: State<'_, AppState>, version: String) -> ApiResult<()>
         return Err(ApiError::invalid("not a version"));
     }
     lock(&state.settings).skipped_version = Some(version);
+    state.save_settings()
+}
+
+#[tauri::command]
+pub fn set_stem_format(state: State<'_, AppState>, format: StemFormat) -> ApiResult<()> {
+    lock(&state.settings).stem_format = format;
     state.save_settings()
 }
 

@@ -6,6 +6,7 @@
   import type { JobUpdate, SongSummary } from "../../types";
   import Icon from "../Icon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
+  import WavStems from "../WavStems.svelte";
   import Logo from "../Logo.svelte";
 
   /** Separations show on their song; only a failed one needs a card. */
@@ -89,6 +90,7 @@
       <span class="sub tabular">{i18n.t("phone.stemsSpace", { size: formatSize(stemsBytes, i18n.locale) })}</span>
     {/if}
   </div>
+  <WavStems action="plain" />
   {#if app.songs.length === 0}
     <p class="hint">{i18n.t("phone.empty")}</p>
   {:else}

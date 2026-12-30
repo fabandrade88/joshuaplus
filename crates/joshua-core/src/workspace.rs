@@ -8,7 +8,7 @@
 //!   songs/<id>/       ← one directory per song
 //!     project.json
 //!     source.<ext>
-//!     stems/<stem>.wav
+//!     stems/<stem>.flac     (or .wav)
 //!   .joshua/tmp/      ← private scratch space
 //! ```
 

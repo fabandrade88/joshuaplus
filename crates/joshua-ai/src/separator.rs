@@ -12,7 +12,6 @@ use std::sync::atomic::Ordering;
 use joshua_core::StereoBuffer;
 use joshua_core::resample::resample;
 use joshua_core::separation::{SeparationJob, Separator, StemKind, StemOutput};
-use joshua_core::wav::StereoWavWriter;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
@@ -289,7 +288,7 @@ impl Separator for NeuralSeparator {
             // Fresh writers per attempt, so a failed accelerator run leaves no partial stems.
             let mut writers = MODEL_STEMS
                 .iter()
-                .map(|k| StereoWavWriter::create(&job.stems_dir.join(format!("{}.wav", k.as_str())), MODEL_RATE))
+                .map(|k| job.writer(*k, MODEL_RATE))
                 .collect::<joshua_core::Result<Vec<_>>>()
                 .map_err(core)?;
             let mut infer = |input: Vec<f32>| -> Result<Vec<f32>, AiError> {
@@ -306,7 +305,7 @@ impl Separator for NeuralSeparator {
             }
             Ok(())
         })?;
-        Ok(self.stems().into_iter().map(|k| StemOutput { kind: k, relative_path: k.file_name() }).collect())
+        Ok(self.stems().into_iter().map(|k| job.output(k)).collect())
     }
 }
 

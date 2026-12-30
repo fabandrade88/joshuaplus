@@ -433,6 +433,7 @@ fn import(app: &AppHandle, job: &Job, reporter: &Reporter<'_>) -> Result<SongPro
 
     let opts = ImportOptions {
         separator: separator.as_deref(),
+        stem_format: state.stem_format(),
         folder: job.folder.clone(),
         progress: &progress,
         cancel: &job.cancel,
@@ -456,7 +457,7 @@ fn run_separation(app: &AppHandle, job: &Separation) {
         let separator = state.separator()?;
         reporter.running();
         let progress = |stage: ImportStage, p: f32| reporter.progress(stage, p);
-        let stems = separate_song(&ws, &job.song_id, separator.as_ref(), &progress, &job.cancel)?;
+        let stems = separate_song(&ws, &job.song_id, separator.as_ref(), state.stem_format(), &progress, &job.cancel)?;
         publish(&state, &ws, stems)
     };
     match separate() {

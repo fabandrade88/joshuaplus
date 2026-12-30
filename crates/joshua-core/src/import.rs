@@ -20,7 +20,7 @@ use crate::security::{
     Limits, allowed_extension, create_exclusive, open_audio_file, random_suffix, resolve_within, sanitize_title,
     slugify, sniff_container,
 };
-use crate::separation::{SeparationJob, Separator, StemKind, StemOutput};
+use crate::separation::{SeparationJob, Separator, StemFormat, StemKind, StemOutput};
 use crate::tempo;
 use crate::workspace::{STAGING_PREFIX, Workspace};
 
@@ -41,6 +41,7 @@ pub enum ImportStage {
 pub struct ImportOptions<'a> {
     /// `None` adds the song without separating its instruments.
     pub separator: Option<&'a dyn Separator>,
+    pub stem_format: StemFormat,
     /// Folder to file the song into (must exist).
     pub folder: Option<String>,
     pub progress: &'a (dyn Fn(ImportStage, f32) + Sync),
@@ -54,6 +55,7 @@ impl std::fmt::Debug for ImportOptions<'_> {
 }
 
 /// Removes staging/scratch directories unless the import succeeded.
+#[derive(Debug)]
 pub(crate) struct Cleanup {
     pub paths: Vec<PathBuf>,
     pub armed: bool,
@@ -246,6 +248,7 @@ pub fn import_song(ws: &Workspace, source: &Path, opts: &ImportOptions<'_>) -> R
             source_path: &source_copy,
             audio: &audio,
             stems_dir: &staging.join("stems"),
+            format: opts.stem_format,
             scratch_dir: &scratch,
             progress: &stem_progress,
             cancel: opts.cancel,
@@ -325,7 +328,13 @@ mod tests {
     }
 
     fn opts<'a>(sep: &'a SpectralSeparator, cancel: &'a AtomicBool) -> ImportOptions<'a> {
-        ImportOptions { separator: Some(sep), folder: None, progress: &|_, _| {}, cancel }
+        ImportOptions {
+            separator: Some(sep),
+            stem_format: StemFormat::default(),
+            folder: None,
+            progress: &|_, _| {},
+            cancel,
+        }
     }
 
     #[test]

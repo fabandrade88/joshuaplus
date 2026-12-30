@@ -105,6 +105,7 @@ mod tests {
     use joshua_core::StereoBuffer;
     use joshua_core::import::{ImportOptions, import_song};
     use joshua_core::security::Limits;
+    use joshua_core::separation::StemFormat;
     use joshua_core::separation::spectral::SpectralSeparator;
     use joshua_core::stems::separate_song;
     use joshua_core::wav::write_stereo_wav;
@@ -119,11 +120,18 @@ mod tests {
         let tone = (0..22_050 * 3).map(|i| (i as f32 * 0.06).sin() * 0.4).collect();
         write_stereo_wav(&path, &StereoBuffer::from_mono(22_050, tone).unwrap()).unwrap();
         let cancel = AtomicBool::new(false);
-        let opts = ImportOptions { separator: None, folder: None, progress: &|_, _| {}, cancel: &cancel };
+        let opts = ImportOptions {
+            separator: None,
+            stem_format: StemFormat::Flac,
+            folder: None,
+            progress: &|_, _| {},
+            cancel: &cancel,
+        };
         let project = import_song(&ws, &path, &opts).unwrap();
         let mut open = LoadedSong { project, dirty: true, superseded: false, session_rate: 22_050 };
 
-        let stems = separate_song(&ws, &open.project.id, &SpectralSeparator::default(), &|_, _| {}, &cancel).unwrap();
+        let sep = SpectralSeparator::default();
+        let stems = separate_song(&ws, &open.project.id, &sep, StemFormat::Flac, &|_, _| {}, &cancel).unwrap();
         let separated = stems.publish(&ws).unwrap();
         open.superseded = true;
         open.project.metronome.gain_db = -11.0;

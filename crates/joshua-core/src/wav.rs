@@ -1,5 +1,6 @@
-//! WAV output. Stems are written as 24-bit PCM through a streaming writer so
-//! separation never needs to hold every stem in memory. Files are written to
+//! WAV output: recordings, exports and, if the user prefers it, separated
+//! instruments. 24-bit PCM goes through a streaming writer, so separation
+//! never needs to hold every stem in memory. Files are written to
 //! a temporary name and atomically renamed on success, so a crash never
 //! leaves a half-written stem that looks valid.
 
@@ -14,6 +15,17 @@ use crate::error::{CoreError, Result};
 
 const BITS: u16 = 24;
 const FULL_SCALE: f32 = 8_388_607.0; // 2^23 - 1
+
+/// Creates `<path>.part`, which becomes `path` once it is complete.
+pub(crate) fn create_part(path: &Path) -> Result<(PathBuf, File)> {
+    let mut tmp_path = path.as_os_str().to_owned();
+    tmp_path.push(".part");
+    let tmp_path = PathBuf::from(tmp_path);
+    // Exclusive create: never write through a planted symlink.
+    let _ = std::fs::remove_file(&tmp_path);
+    let file = crate::security::create_exclusive(&tmp_path, false)?;
+    Ok((tmp_path, file))
+}
 
 /// Streaming stereo 24-bit WAV writer with atomic publish.
 pub struct StereoWavWriter {
@@ -35,12 +47,7 @@ impl StereoWavWriter {
     /// I/O errors creating the file.
     pub fn create(path: &Path, sample_rate: u32) -> Result<Self> {
         let spec = WavSpec { channels: 2, sample_rate, bits_per_sample: BITS, sample_format: SampleFormat::Int };
-        let mut tmp_path = path.as_os_str().to_owned();
-        tmp_path.push(".part");
-        let tmp_path = PathBuf::from(tmp_path);
-        // Exclusive create: never write through a planted symlink.
-        let _ = std::fs::remove_file(&tmp_path);
-        let file = crate::security::create_exclusive(&tmp_path, false)?;
+        let (tmp_path, file) = create_part(path)?;
         let writer = WavWriter::new(BufWriter::new(file), spec).map_err(hound_err)?;
         Ok(Self { writer: Some(writer), tmp_path, final_path: path.to_path_buf() })
     }

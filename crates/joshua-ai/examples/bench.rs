@@ -11,7 +11,7 @@ use joshua_ai::separator::{Accelerator, Footprint};
 use joshua_ai::{HTDEMUCS_6S, ModelStore, NeuralSeparator};
 use joshua_core::decode::decode_file;
 use joshua_core::security::Limits;
-use joshua_core::separation::{SeparationJob, Separator};
+use joshua_core::separation::{SeparationJob, Separator, StemFormat};
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
@@ -31,6 +31,7 @@ fn main() {
         source_path: audio,
         audio: &buf,
         stems_dir: out,
+        format: StemFormat::default(),
         scratch_dir: out,
         progress: &|p| eprint!("\rseparating {:>3.0}%", p * 100.0),
         cancel: &no,

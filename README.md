@@ -94,6 +94,8 @@ The built-in **How to use** page explains every control in your language.
 | **Quick (DSP)** | Your computer, nothing to download | Instant drums-vs-rest and band separation | Free |
 | **Cloud (LALAL.AI)**, optional | LALAL.AI, with your own key | Extra stems such as acoustic vs. electric guitar | Paid by you to LALAL.AI |
 
+The separated instruments are stored as 16-bit FLAC, about 24 MB per minute of music. *Settings* can switch new separations to 24-bit WAV, which takes four times the space, and convert the songs you already have to FLAC. Recordings and exports are always 24-bit WAV.
+
 ## Quality and security
 
 Nothing reaches `main` without green CI on Linux, macOS and Windows ([ci.yml](.github/workflows/ci.yml)): `rustfmt`, `clippy -D warnings`, unit and property tests, fuzzing of hostile audio and images, attack suites (path traversal, symlinks, decode bombs, MIDI floods, CSP pinning), a real-time check that the audio callback never allocates, performance floors, and `cargo audit` / `pnpm audit`. `unsafe` code is forbidden. Threat model: [SECURITY.md](SECURITY.md).

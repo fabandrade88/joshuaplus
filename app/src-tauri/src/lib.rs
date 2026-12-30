@@ -18,6 +18,7 @@ mod player;
 mod recorder;
 mod settings;
 mod state;
+mod storage;
 mod ticker;
 mod updates;
 mod video;
@@ -155,6 +156,9 @@ pub fn run() {
             commands::skip_update,
             commands::set_update_check,
             commands::set_auto_balance,
+            commands::set_stem_format,
+            storage::get_wav_stems,
+            storage::convert_wav_stems,
             guide::set_lyrics_auto,
             commands::set_export_dir,
             video::render_clip_audio,

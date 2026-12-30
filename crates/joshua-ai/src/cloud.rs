@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 use joshua_core::decode::decode_file;
 use joshua_core::security::Limits;
 use joshua_core::separation::{SeparationJob, Separator, StemKind, StemOutput};
-use joshua_core::wav::write_stereo_wav;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -256,9 +255,11 @@ impl LalalSeparator {
             self.download(&track.url, &raw)?;
             // Decode untrusted bytes and re-encode locally.
             let audio = decode_file(&raw, &Limits::default())?;
-            write_stereo_wav(&job.stems_dir.join(format!("{}.wav", kind.as_str())), &audio)?;
+            let mut stem = job.writer(kind, audio.sample_rate())?;
+            stem.write(audio.left(), audio.right())?;
+            stem.finish()?;
             let _ = std::fs::remove_file(&raw);
-            outputs.push(StemOutput { kind, relative_path: kind.file_name() });
+            outputs.push(job.output(kind));
         }
         if outputs.is_empty() {
             return Err(AiError::Download("the service returned no stems".into()));

@@ -196,12 +196,15 @@ mockIPC(
           exportDirCustom: false,
           updateCheck: true,
           autoBalance: false,
+          stemFormat: params.get("wav") === "1" ? "wav" : "flac",
           lyricsAuto: true,
           suggestedWorkspace: "/Users/musician/Music/Joshua+",
           musicDir: "/Users/musician/Music",
         };
       case "list_songs":
         return state === "welcome" ? [] : songs;
+      case "get_wav_stems":
+        return params.get("old") === "1" ? { songs: 5, bytes: 1_860_000_000 } : { songs: 0, bytes: 0 };
       case "list_folders":
         return folders;
       case "load_song":

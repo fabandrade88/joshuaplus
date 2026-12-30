@@ -19,7 +19,13 @@ fn main() {
     let ws = Workspace::open(&args[1], Limits::default()).unwrap();
     let sep = NeuralSeparator::new(model, Accelerator::Auto);
     let t = Instant::now();
-    let opts = ImportOptions { separator: Some(&sep), folder: None, progress: &|_, _| {}, cancel: &no };
+    let opts = ImportOptions {
+        separator: Some(&sep),
+        stem_format: Default::default(),
+        folder: None,
+        progress: &|_, _| {},
+        cancel: &no,
+    };
     let p = import_song(&ws, &args[2], &opts).unwrap();
     let a = &p.analysis;
     let d: Vec<f64> = a.beats.windows(2).map(|w| w[1] - w[0]).collect();

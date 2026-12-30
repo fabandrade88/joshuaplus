@@ -9,8 +9,8 @@ use joshua_ai::separator::{Accelerator, Footprint};
 use joshua_ai::{HTDEMUCS_6S, ModelStore, NeuralSeparator};
 use joshua_core::mixer::SharedState;
 use joshua_core::project::SongProject;
-use joshua_core::separation::Separator;
 use joshua_core::separation::spectral::SpectralSeparator;
+use joshua_core::separation::{Separator, StemFormat};
 use joshua_core::workspace::Workspace;
 use joshua_engine::Engine;
 
@@ -177,6 +177,11 @@ impl AppState {
                 *lock(&self.engine_error) = Some(e.to_string());
             }
         }
+    }
+
+    /// How new instruments are stored. A phone has no choice to make: FLAC.
+    pub fn stem_format(&self) -> StemFormat {
+        if self.phone { StemFormat::Flac } else { lock(&self.settings).stem_format }
     }
 
     /// The separator chosen in the settings. The studio engine requires the

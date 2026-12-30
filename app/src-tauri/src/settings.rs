@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use joshua_core::separation::StemFormat;
 use serde::{Deserialize, Serialize};
 
 pub const LOCALES: &[&str] = &["en", "pt-BR", "de"];
@@ -64,6 +65,10 @@ pub struct Settings {
     pub workspace: Option<PathBuf>,
     pub locale: Option<String>,
     pub separator: SeparatorChoice,
+    /// How the instruments of new separations are stored. Written only if it
+    /// is not the default, so that older versions can still read the file.
+    #[serde(skip_serializing_if = "is_default_format")]
+    pub stem_format: StemFormat,
     pub output_device: Option<String>,
     /// LALAL.AI license key. Never sent to the UI.
     pub cloud_key: Option<String>,
@@ -93,6 +98,7 @@ impl Default for Settings {
             workspace: None,
             locale: None,
             separator: SeparatorChoice::Studio,
+            stem_format: StemFormat::default(),
             output_device: None,
             cloud_key: None,
             inputs: Vec::new(),
@@ -106,6 +112,12 @@ impl Default for Settings {
             lyrics_auto: false,
         }
     }
+}
+
+// serde passes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_format(format: &StemFormat) -> bool {
+    *format == StemFormat::default()
 }
 
 impl Settings {
@@ -180,6 +192,13 @@ mod tests {
 
         std::fs::write(&path, r#"{"separator":"auto"}"#).unwrap();
         assert_eq!(Settings::load(&path).separator, SeparatorChoice::Studio, "old settings migrate");
+
+        // An older version refuses names it does not know: the default stays out.
+        let s = Settings { stem_format: StemFormat::Wav, ..Default::default() };
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).stem_format, StemFormat::Wav);
+        Settings::default().save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("stemFormat"));
 
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());

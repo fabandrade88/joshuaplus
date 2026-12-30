@@ -4,8 +4,9 @@
   import { api } from "../api";
   import { app } from "../app.svelte";
   import { i18n, LOCALES, type Locale } from "../i18n/index.svelte";
-  import type { DeviceView, SeparatorChoice } from "../types";
+  import type { DeviceView, SeparatorChoice, StemFormat } from "../types";
   import Icon from "./Icon.svelte";
+  import WavStems from "./WavStems.svelte";
 
   const LALAL_KEY_URL = "https://www.lalal.ai/api/";
 
@@ -25,6 +26,10 @@
     quick: "settings.engine.quick",
     cloud: "settings.engine.cloud",
   } as const;
+
+  const formats: StemFormat[] = ["flac", "wav"];
+  const formatKey = { flac: "stems.flac", wav: "stems.wav" } as const;
+  const formatNoteKey = { flac: "stems.flacNote", wav: "stems.wavNote" } as const;
 
   async function connect(e: SubmitEvent): Promise<void> {
     e.preventDefault();
@@ -112,6 +117,23 @@
             <button class="btn small" onclick={() => app.downloadModel()}>{i18n.t("settings.model.download")}</button>
           {/if}
         </div>
+      </section>
+
+      <section class="card" style="--c: var(--folder-cyan)" aria-labelledby="set-stems">
+        <div class="card-head">
+          <span class="badge"><Icon name="music" size={14} /></span>
+          <h2 id="set-stems">{i18n.t("stems.title")}</h2>
+        </div>
+        <div class="radios" role="radiogroup" aria-labelledby="set-stems">
+          {#each formats as format (format)}
+            <label class="radio two-lines">
+              <input type="radio" name="stem-format" value={format} checked={info.stemFormat === format} onchange={() => app.setStemFormat(format)} />
+              <span>{i18n.t(formatKey[format])}<span class="note">{i18n.t(formatNoteKey[format])}</span></span>
+            </label>
+          {/each}
+        </div>
+        <p class="note">{i18n.t("stems.note")}</p>
+        {#if info.stemFormat === "flac"}<WavStems />{/if}
       </section>
 
       <section class="card" style="--c: var(--folder-violet)" aria-labelledby="set-cloud">
@@ -335,6 +357,12 @@
     align-items: center;
     gap: 8px;
     padding: 3px 0;
+  }
+  .two-lines {
+    align-items: baseline;
+  }
+  .two-lines .note {
+    display: block;
   }
   .radio input {
     height: auto;

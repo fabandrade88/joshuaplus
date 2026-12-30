@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use joshua_core::import::{ImportOptions, import_song};
 use joshua_core::security::Limits;
+use joshua_core::separation::StemFormat;
 use joshua_core::separation::spectral::SpectralSeparator;
 use joshua_core::workspace::Workspace;
 
@@ -25,6 +26,7 @@ fn main() {
     let started = Instant::now();
     let opts = ImportOptions {
         separator: Some(&sep),
+        stem_format: StemFormat::default(),
         folder: None,
         progress: &|stage, p| eprint!("\r{stage:?} {:>3.0}%   ", p * 100.0),
         cancel: &AtomicBool::new(false),

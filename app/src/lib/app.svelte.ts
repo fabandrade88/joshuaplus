@@ -29,10 +29,12 @@ import type {
   SeparatorChoice,
   SongSummary,
   SongView,
+  StemFormat,
   TempoEdit,
   TempoMode,
   TrackPatch,
   TransportTick,
+  WavStems,
 } from "./types";
 
 const DONE_JOB_TTL_MS = 6000;
@@ -80,6 +82,10 @@ class AppStore {
   jobs = $state<JobUpdate[]>([]);
   /** Time and memory of the last separation (phone app). */
   lastReport = $state<{ songId: string; fileName: string; report: JobReport } | null>(null);
+  /** Instruments that are still stored as WAV. */
+  wavStems = $state<WavStems>({ songs: 0, bytes: 0 });
+  /** Conversion of those to FLAC, while it runs. */
+  converting = $state<{ done: number; total: number } | null>(null);
   /** Songs to separate once the engine is downloaded (phone app). */
   private awaitingEngine = $state<string[]>([]);
   /** The open song has new instruments, but its old sound is still playing. */
@@ -202,6 +208,9 @@ class AppStore {
       events.onJob((u) => this.onJob(u)),
       events.onTransport((t) => this.onTransport(t)),
       events.onLibraryChanged(() => void this.refreshLibrary()),
+      events.onConvertProgress((p) => {
+        if (this.converting) this.converting = p;
+      }),
       events.onLyricsReady((id) => {
         // Found in the background while this song's window had none.
         if (this.lyricsOn && this.song?.project.id === id && this.lyricsStatus !== "ready") void this.loadLyrics();
@@ -602,6 +611,32 @@ class AppStore {
     });
     await this.refreshLibrary();
     if (freed && this.song?.project.id === id) await this.reopenSong(false);
+  }
+
+  // ── Format of the instruments ────────────────────────────────────────────
+  async refreshWavStems(): Promise<void> {
+    this.wavStems = (await this.guard(() => api.getWavStems())) ?? this.wavStems;
+  }
+
+  async setStemFormat(format: StemFormat): Promise<void> {
+    await this.guard(() => api.setStemFormat(format));
+    await this.refreshInfo();
+  }
+
+  /** Converts the instruments stored as WAV to FLAC, once the user agrees. */
+  async convertWavStems(): Promise<void> {
+    if (this.converting) return;
+    const yes = await confirm(i18n.t("stems.convertConfirm"), {
+      title: i18n.t("stems.convertTitle"),
+      okLabel: i18n.t("stems.convert"),
+      cancelLabel: i18n.t("common.cancel"),
+    });
+    if (!yes) return;
+    this.converting = { done: 0, total: this.wavStems.songs };
+    await this.guard(() => api.convertWavStems());
+    this.converting = null;
+    await this.refreshWavStems();
+    await this.refreshLibrary();
   }
 
   /** Opens the open song again, with its new tracks, where it was. */

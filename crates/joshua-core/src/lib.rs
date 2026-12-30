@@ -5,7 +5,7 @@
 //! keeps it fully unit-testable:
 //!
 //! * [`security`] – input validation (paths, names, file signatures, limits).
-//! * [`decode`] / [`wav`] – audio file I/O.
+//! * [`decode`] / [`wav`] / [`flac`] – audio file I/O.
 //! * [`tempo`] – BPM detection and beat tracking.
 //! * [`separation`] – stem separation back-ends (built-in DSP, Demucs).
 //! * [`metronome`] – click track synthesis aligned to detected beats.
@@ -22,6 +22,7 @@ pub mod chords;
 pub mod decode;
 pub mod error;
 pub mod export;
+pub mod flac;
 pub mod folders;
 pub mod import;
 pub mod lyrics;

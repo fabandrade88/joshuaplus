@@ -23,7 +23,6 @@ use super::{SeparationJob, Separator, StemKind, StemOutput, StemSink};
 use crate::audio::StereoBuffer;
 use crate::error::{CoreError, Result};
 use crate::stft::{OverlapAdd, Stft, hann, windowed_frame};
-use crate::wav::StereoWavWriter;
 
 /// Output order of [`separate_spectral`].
 pub const SPECTRAL_STEMS: [StemKind; 4] = [StemKind::Vocals, StemKind::Drums, StemKind::Bass, StemKind::Other];
@@ -251,10 +250,7 @@ impl Separator for SpectralSeparator {
     fn separate(&self, job: &SeparationJob<'_>) -> Result<Vec<StemOutput>> {
         std::fs::create_dir_all(job.stems_dir)?;
         let rate = job.audio.sample_rate();
-        let mut writers = SPECTRAL_STEMS
-            .iter()
-            .map(|k| StereoWavWriter::create(&job.stems_dir.join(format!("{}.wav", k.as_str())), rate))
-            .collect::<Result<Vec<_>>>()?;
+        let mut writers = SPECTRAL_STEMS.iter().map(|k| job.writer(*k, rate)).collect::<Result<Vec<_>>>()?;
         separate_spectral(
             job.audio,
             &self.config,
@@ -265,13 +261,14 @@ impl Separator for SpectralSeparator {
         for w in writers {
             w.finish()?;
         }
-        Ok(SPECTRAL_STEMS.iter().map(|k| StemOutput { kind: *k, relative_path: k.file_name() }).collect())
+        Ok(SPECTRAL_STEMS.iter().map(|k| job.output(*k)).collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::separation::StemFormat;
 
     const SR: u32 = 22_050;
 
@@ -385,14 +382,19 @@ mod tests {
             source_path: dir.path(),
             audio: &audio,
             stems_dir: &stems_dir,
+            format: StemFormat::Flac,
             scratch_dir: dir.path(),
             progress: &|_| {},
             cancel: &AtomicBool::new(false),
         };
-        let out = SpectralSeparator::default().separate(&job).unwrap();
-        assert_eq!(out.len(), 4);
-        for o in out {
-            assert!(dir.path().join(&o.relative_path).is_file());
+        for (format, extension) in [(StemFormat::Flac, "flac"), (StemFormat::Wav, "wav")] {
+            let out = SpectralSeparator::default().separate(&SeparationJob { format, ..job }).unwrap();
+            assert_eq!(out.len(), 4);
+            for o in out {
+                assert!(o.relative_path.ends_with(extension));
+                let stem = crate::decode::decode_file(&dir.path().join(&o.relative_path), &Default::default()).unwrap();
+                assert_eq!(stem.frames(), audio.frames());
+            }
         }
     }
 }

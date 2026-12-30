@@ -29,6 +29,8 @@ export interface AppInfo {
   /** Tell the user about new releases. */
   updateCheck: boolean;
   autoBalance: boolean;
+  /** How the instruments of new separations are stored. */
+  stemFormat: StemFormat;
   lyricsAuto: boolean;
   /** Running as the phone app. */
   phone: boolean;
@@ -223,6 +225,15 @@ export interface JobUpdate {
   folder: string | null;
   /** What the job cost, once it is done. */
   report: JobReport | null;
+}
+
+/** 16-bit FLAC or 24-bit WAV. */
+export type StemFormat = "flac" | "wav";
+
+/** Instruments stored as WAV, which can be converted to FLAC. */
+export interface WavStems {
+  songs: number;
+  bytes: number;
 }
 
 /** Time and memory one job took. */
