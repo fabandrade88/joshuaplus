@@ -98,7 +98,7 @@ export const phoneHelpPtBR: PhoneHelp = {
         android: "Não grava ou não filma? Nas configurações do aparelho, abra Apps, Joshua+ e Permissões, e permita o microfone e a câmera.",
       },
       "A sua interface não grava? Desconecte outros microfones USB, como o de uma webcam, conecte a interface de novo e confira a {phone.input.title}.",
-      "Instrumentos separados ocupam espaço. Este botão, no fim da tela da música, apaga só os instrumentos: a música e as gravações ficam.",
+      "A biblioteca mostra quantas músicas podem ficar separadas. Este botão, no fim da tela da música, abre vaga para outra: só os instrumentos são apagados.",
       {
         iphone: "Se você apagar o app, as músicas e gravações vão junto. Antes, copie a pasta do Joshua+ para outro lugar no app Arquivos.",
         android: "Se você desinstalar o app, as músicas e gravações vão junto. Antes, exporte o que quiser guardar.",

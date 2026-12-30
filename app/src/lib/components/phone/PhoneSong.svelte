@@ -134,6 +134,8 @@
           </div>
         {:else if waiting}
           <p>{i18n.t("jobs.queued")}</p>
+        {:else if app.separationsFull}
+          <p>{app.separationsFullText()}</p>
         {:else}
           <p>{i18n.t("phone.separateBody")}</p>
           <button class="action" onclick={() => app.separateSong(project.id)}>{i18n.t("phone.separateAll")}</button>

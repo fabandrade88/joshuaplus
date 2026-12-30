@@ -98,7 +98,7 @@ export const phoneHelpEn: PhoneHelp = {
         android: "It does not record or film? In the device’s settings, open Apps, Joshua+ and Permissions, and allow the microphone and the camera.",
       },
       "Your interface does not record? Disconnect other USB microphones, such as a webcam’s, connect the interface again and check the {phone.input.title}.",
-      "Separated instruments take space. This button, at the end of the song’s screen, deletes only the instruments: the song and the recordings stay.",
+      "The library shows how many songs can be separated. This button, at the end of a song’s screen, makes room for another: only the instruments go.",
       {
         iphone: "If you delete the app, its songs and recordings go with it. Before that, copy the Joshua+ folder to another place in the Files app.",
         android: "If you uninstall the app, its songs and recordings go with it. Before that, export what you want to keep.",

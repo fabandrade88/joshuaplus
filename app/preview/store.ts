@@ -14,19 +14,19 @@ const NAMES: Record<string, Names> = {
   en: {
     songs: ["Sunday Groove", "Paper Boats", "Harbour Lights", "Slow Tide", "Morning Bell", "Copper Wire", "New idea (demo)"],
     artists: ["The Session Band", "Lena Ferro", "Quarto Norte"],
-    lists: ["Sunday Band", "Acoustic Evening", "Guitar Practice"],
+    lists: ["Sunday Band"],
     microphone: "iPhone Microphone",
   },
   "pt-BR": {
     songs: ["Groove de Domingo", "Barcos de Papel", "Luzes do Porto", "Maré Lenta", "Sino da Manhã", "Fio de Cobre", "Ideia nova (demo)"],
     artists: ["The Session Band", "Lena Ferro", "Quarto Norte"],
-    lists: ["Banda do Domingo", "Noite Acústica", "Estudo de Guitarra"],
+    lists: ["Banda do Domingo"],
     microphone: "Microfone do iPhone",
   },
   de: {
     songs: ["Sunday Groove", "Papierboote", "Hafenlichter", "Stille Flut", "Morgenglocke", "Kupferdraht", "Neue Idee (Demo)"],
     artists: ["The Session Band", "Lena Ferro", "Quarto Norte"],
-    lists: ["Sonntagsband", "Akustikabend", "Gitarre üben"],
+    lists: ["Sonntagsband"],
     microphone: "iPhone-Mikrofon",
   },
 };
@@ -40,7 +40,9 @@ export function nameForStore(names: Names, project: SongProject, songs: SongSumm
     s.artist = names.artists[i % names.artists.length] ?? null;
     if (s.separator !== "none") Object.assign(s, { separator: project.separator, stems: 6 });
   });
+  folders.length = names.lists.length; // as many as the phone app keeps
   folders.forEach((f, i) => (f.name = names.lists[i] ?? f.name));
+  for (const s of songs) if (!folders.some((f) => f.id === s.folder)) s.folder = null;
   project.title = songs[0]?.title ?? project.title;
   if (project.metadata) project.metadata.artist = songs[0]?.artist ?? null;
   // The phone separates six instruments; the desktop app can do more.

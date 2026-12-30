@@ -21,6 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
 use crate::library;
+use crate::limits::Limits;
 use crate::player::{apply_mix, open_session};
 use crate::practice::play_as_it_is;
 use crate::settings::{LOCALES, SeparatorChoice};
@@ -66,6 +67,7 @@ pub struct AppInfo {
     pub lyrics_auto: bool,
     /// Running as the phone app.
     pub phone: bool,
+    pub limits: Limits,
     /// No other app sees the library, so exports are only there to be shared
     /// (Android; see [`crate::phone::clear_exports`]).
     pub private_library: bool,
@@ -176,6 +178,7 @@ pub fn get_app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
         stem_format: settings.stem_format,
         lyrics_auto: settings.lyrics_auto,
         phone: state.phone,
+        limits: Limits::of(state.phone),
         private_library: cfg!(target_os = "android"),
     }
 }
@@ -314,7 +317,9 @@ pub fn list_folders(state: State<'_, AppState>) -> ApiResult<Vec<Folder>> {
 #[tauri::command(async)]
 pub fn create_folder(state: State<'_, AppState>, name: String, color: String) -> ApiResult<Folder> {
     let _changing = lock(&state.folder_lock);
-    Ok(state.workspace()?.create_folder(&name, &color)?)
+    let ws = state.workspace()?;
+    Limits::of(state.phone).allow_list(ws.list_folders()?.len())?;
+    Ok(ws.create_folder(&name, &color)?)
 }
 
 #[tauri::command(async)]

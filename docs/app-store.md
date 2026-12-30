@@ -25,6 +25,8 @@ The pictures (1320 × 2868) come from the preview with `?phone=1&store=1`, which
 >
 > There is no account, no purchase and no advertising. Songs, recordings and videos stay on the device.
 >
+> Limits, the same for everybody: 10 separated songs at a time and one playlist. "Free up" at the end of a song's screen makes room for another song. Nothing in the app is locked or sold.
+>
 > Background audio: the song goes on with the screen locked and is controlled from the lock screen. Nothing runs in the background when no song plays and nothing is being recorded.
 >
 > The app opens only files the user has. It downloads no music, and files protected by streaming services do not open.
@@ -48,6 +50,7 @@ Joshua+ splits your songs into instruments, so that you can take the place of on
 SPLIT YOUR SONGS
 • Vocals, drums, bass, guitar, keys and everything else, each with its own volume
 • It happens on your iPhone. Your songs are not sent anywhere
+• Keep up to 10 separated songs. Free the instruments of one to separate another
 
 PLAY ALONG
 • Mute the instrument you play, or hear only that one
@@ -66,13 +69,13 @@ MAKE A VIDEO
 
 BRING YOUR SONGS
 • From the Files app or from a whole folder of yours
-• Playlists for your band, your lessons or your next concert
+• A playlist for your band, your lessons or your next concert
 • Goes on playing with the screen locked
 
 PRIVATE
 No account, no ads, no tracking. The internet is only used to download the separation engine once, and to look up lyrics when you ask for it.
 
-Use audio files that are yours to use. Songs from streaming services are protected and cannot be opened. Splitting takes a few minutes per song, with the app open.
+Use audio files that are yours to use. Songs from streaming services are protected and cannot be opened. Splitting takes a few minutes per song, with the app open. New features come with updates.
 
 ## Português (Brasil)
 
@@ -89,6 +92,7 @@ O Joshua+ separa as suas músicas em instrumentos, para você tocar no lugar de 
 SEPARE SUAS MÚSICAS
 • Voz, bateria, baixo, guitarra, teclas e o resto, cada um com o seu volume
 • Tudo acontece no seu iPhone. Suas músicas não são enviadas para lugar nenhum
+• Guarde até 10 músicas separadas. Libere os instrumentos de uma para separar outra
 
 TOQUE JUNTO
 • Silencie o instrumento que você toca, ou ouça só ele
@@ -107,13 +111,13 @@ FAÇA UM VÍDEO
 
 TRAGA SUAS MÚSICAS
 • Do app Arquivos ou de uma pasta inteira sua
-• Listas para a banda, as aulas ou o próximo show
+• Uma lista para a banda, as aulas ou o próximo show
 • Continua tocando com a tela bloqueada
 
 PRIVADO
 Sem conta, sem anúncios, sem rastreamento. A internet só é usada para baixar o motor de separação uma vez e para buscar uma letra quando você pede.
 
-Use arquivos de áudio que você tem o direito de usar. Músicas de serviços de streaming são protegidas e não abrem. Separar leva alguns minutos por música, com o app aberto.
+Use arquivos de áudio que você tem o direito de usar. Músicas de serviços de streaming são protegidas e não abrem. Separar leva alguns minutos por música, com o app aberto. Novas funções chegam com as atualizações.
 
 ## Deutsch
 
@@ -130,6 +134,7 @@ Joshua+ zerlegt deine Songs in Instrumente, damit du eines davon selbst spielen 
 SONGS TRENNEN
 • Gesang, Schlagzeug, Bass, Gitarre, Tasten und der Rest, jeweils mit eigener Lautstärke
 • Alles passiert auf deinem iPhone. Deine Songs werden nirgendwohin gesendet
+• Behalte bis zu 10 getrennte Songs. Gib die Instrumente eines Songs frei, um einen weiteren zu trennen
 
 MITSPIELEN
 • Schalte dein Instrument stumm oder höre nur dieses
@@ -148,10 +153,10 @@ VIDEO ERSTELLEN
 
 DEINE SONGS
 • Aus der App „Dateien“ oder aus einem ganzen Ordner von dir
-• Listen für die Band, den Unterricht oder das nächste Konzert
+• Eine Liste für die Band, den Unterricht oder das nächste Konzert
 • Spielt bei gesperrtem Bildschirm weiter
 
 PRIVAT
 Kein Konto, keine Werbung, kein Tracking. Das Internet wird nur gebraucht, um einmal das Trennmodul zu laden und um einen Songtext zu suchen, wenn du es möchtest.
 
-Verwende Audiodateien, die du nutzen darfst. Songs aus Streamingdiensten sind geschützt und lassen sich nicht öffnen. Das Trennen dauert einige Minuten pro Song, bei geöffneter App.
+Verwende Audiodateien, die du nutzen darfst. Songs aus Streamingdiensten sind geschützt und lassen sich nicht öffnen. Das Trennen dauert einige Minuten pro Song, bei geöffneter App. Neue Funktionen kommen mit Updates.

@@ -256,6 +256,10 @@ mockIPC(
           separator: "studio",
           modelInstalled: params.get("engine") !== "0" && state !== "settings",
           phone: params.get("phone") === "1",
+          limits:
+            params.get("phone") === "1"
+              ? { separatedSongs: Number(params.get("limit") ?? 10), lists: 1 }
+              : { separatedSongs: null, lists: null },
           modelSizeMb: 136,
           cloudConfigured: false,
           audio: { device: "MacBook Pro Speakers", sampleRate: 48000, channels: 2 },

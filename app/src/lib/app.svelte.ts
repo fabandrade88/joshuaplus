@@ -1,6 +1,6 @@
 // Central UI state. Components read from it and call its actions; only this
 // module talks to the backend.
-import { confirm, open } from "@tauri-apps/plugin-dialog";
+import { confirm, message, open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, events, isApiError } from "./api";
 import { hasMatchingAudio } from "./devices";
@@ -592,9 +592,30 @@ class AppStore {
     return this.awaitingEngine.includes(id);
   }
 
+  /** Songs with separated instruments, and the ones that are about to be. */
+  readonly separatedCount: number = $derived(
+    this.songs.filter((s) => this.isSeparated(s) || this.separationOf(s.id) || this.isAwaitingEngine(s.id)).length,
+  );
+
+  /** No other song can be separated until one of them gives up its instruments. */
+  get separationsFull(): boolean {
+    const most = this.info?.limits.separatedSongs ?? null;
+    return most !== null && this.separatedCount >= most;
+  }
+
+  /** What to do when no other song can be separated. */
+  separationsFullText(): string {
+    return i18n.t("phone.limit.body", { n: this.info?.limits.separatedSongs ?? 0 });
+  }
+
+  async explainSeparationsFull(): Promise<void> {
+    await message(this.separationsFullText(), { title: i18n.t("phone.limit.title"), okLabel: i18n.t("phone.limit.ok") });
+  }
+
   /** Separates a song. The first time, asks before downloading the engine. */
   async separateSong(id: string): Promise<void> {
     if (!this.info || this.separationOf(id) || this.isAwaitingEngine(id)) return;
+    if (this.separationsFull) return this.explainSeparationsFull();
     if (this.info.modelInstalled) {
       await this.guard(() => api.separateSong(id));
       return;

@@ -20,7 +20,8 @@
   let name = $state(untrack(() => list?.name ?? ""));
   let color = $state<FolderColor>(untrack(() => list?.color ?? COLORS[app.folders.length % COLORS.length]!));
   let saving = $state(false);
-  const full = $derived(!list && app.folders.length >= MAX_LISTS);
+  const most = $derived(app.info?.limits.lists ?? MAX_LISTS);
+  const full = $derived(!list && app.folders.length >= most);
 
   async function save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
@@ -40,7 +41,7 @@
 
 <PhoneSheet title={i18n.t(list ? "phone.lists.edit" : "phone.lists.new")} {onclose}>
   {#if full}
-    <p>{i18n.t("phone.lists.full", { n: MAX_LISTS })}</p>
+    <p>{i18n.t("phone.lists.full", { n: most })}</p>
   {:else}
     <form onsubmit={save}>
       <!-- svelte-ignore a11y_autofocus -->

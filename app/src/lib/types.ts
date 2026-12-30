@@ -35,6 +35,8 @@ export interface AppInfo {
   lyricsAuto: boolean;
   /** Running as the phone app. */
   phone: boolean;
+  /** How much may be kept; `null` is without a limit. */
+  limits: { separatedSongs: number | null; lists: number | null };
   /** No other app sees the library: exports are deleted after a day. */
   privateLibrary: boolean;
 }

@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 
 use joshua_core::CoreError;
 use joshua_core::import::{ImportOptions, ImportStage, PICKED_PREFIX, import_song};
-use joshua_core::project::SongProject;
+use joshua_core::project::{NOT_SEPARATED, SongProject};
 use joshua_core::stems::{SeparatedStems, separate_song};
 use joshua_core::workspace::Workspace;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiResult};
+use crate::limits::Limits;
 use crate::state::{AppState, lock};
 
 /// Most files accepted by a single drop.
@@ -214,20 +215,30 @@ impl JobQueue {
         emit(app, &JobUpdate { status: JobStatus::Failed, error: Some(error), ..queued });
     }
 
-    /// Queues the separation of a song; returns `None` if it is already
-    /// queued.
-    pub fn enqueue_separation(&self, app: &AppHandle, song: &SongProject) -> Option<u64> {
+    /// Queues the separation of a song, unless it is queued already.
+    pub fn enqueue_separation(
+        &self,
+        app: &AppHandle,
+        ws: &Workspace,
+        song: &SongProject,
+        limits: Limits,
+    ) -> ApiResult<()> {
+        // Held to the end: two requests at once must not both be the last one
+        // that fits, and no separation finishes between the two counts.
         let mut separating = lock(&self.separating);
         if separating.contains_key(&song.id) {
-            return None;
+            return Ok(());
         }
+        let mut others: HashSet<String> = separating.keys().cloned().collect();
+        others.extend(ws.list_songs()?.into_iter().filter(|s| s.separator != NOT_SEPARATED).map(|s| s.id));
+        limits.allow_separation(&song.id, &others)?;
         let (id, cancel) = self.new_job();
         let job = Separation { id, song_id: song.id.clone(), title: song.title.clone(), cancel };
         let update = job.update();
         emit(app, &update);
-        lock(&self.separations.tx).send(job).ok()?;
+        lock(&self.separations.tx).send(job).map_err(|_| ApiError::new("internal", "separation is not running"))?;
         separating.insert(song.id.clone(), Queued { job: id, update, started: false });
-        Some(id)
+        Ok(())
     }
 
     /// Cancels the separation of a song, if there is one.

@@ -98,7 +98,7 @@ export const phoneHelpDe: PhoneHelp = {
         android: "Aufnehmen oder Filmen geht nicht? Öffne in den Einstellungen des Geräts Apps, Joshua+ und Berechtigungen, und erlaube Mikrofon und Kamera.",
       },
       "Dein Interface nimmt nicht auf? Zieh andere USB-Mikrofone ab, etwa das einer Webcam, schließ das Interface neu an und prüfe den {phone.input.title}.",
-      "Getrennte Instrumente brauchen Platz. Dieser Knopf am Ende der Songansicht löscht nur die Instrumente: Der Song und die Aufnahmen bleiben.",
+      "Die Bibliothek zeigt, wie viele Songs getrennt sein können. Dieser Knopf am Ende der Songansicht schafft Platz: Nur die Instrumente werden gelöscht.",
       {
         iphone: "Löschst du die App, gehen Songs und Aufnahmen mit. Kopiere vorher in der App Dateien den Ordner von Joshua+ an einen anderen Ort.",
         android: "Deinstallierst du die App, gehen Songs und Aufnahmen mit. Exportiere vorher, was du behalten willst.",

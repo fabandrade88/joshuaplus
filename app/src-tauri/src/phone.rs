@@ -13,6 +13,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{MAX_FILES_PER_REQUEST, Origin};
+use crate::limits::Limits;
 use crate::state::{AppState, lock};
 
 /// Steps per second of a song's loudness: a few for every beat.
@@ -137,11 +138,12 @@ pub async fn separate_song(app: AppHandle, id: String) -> ApiResult<()> {
         if state.needs_model() {
             return Err(ApiError::new("model_missing", "studio engine not installed"));
         }
-        let song = state.workspace()?.load_project(&id)?;
-        if !song.is_separated() {
-            state.jobs.enqueue_separation(&app, &song);
+        let ws = state.workspace()?;
+        let song = ws.load_project(&id)?;
+        if song.is_separated() {
+            return Ok(());
         }
-        Ok(())
+        state.jobs.enqueue_separation(&app, &ws, &song, Limits::of(state.phone))
     })
     .await
     .map_err(|_| ApiError::new("internal", "separation crashed"))?

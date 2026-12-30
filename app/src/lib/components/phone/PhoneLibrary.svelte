@@ -19,6 +19,14 @@
   const cards = $derived(app.jobs.filter((j) => j.kind === "import" || (j.kind === "separation" && j.status === "failed")));
   const working = $derived(app.jobs.some((j) => j.kind !== "folderImport" && (j.status === "queued" || j.status === "running")));
   const stemsBytes = $derived(app.songs.reduce((sum, s) => sum + (s.stemsBytes ?? 0), 0));
+  /** How many songs are separated, of how many, and what they take. */
+  const separatedText = $derived.by(() => {
+    if (app.separatedCount === 0) return "";
+    const max = app.info?.limits.separatedSongs ?? null;
+    const n = app.separatedCount;
+    const count = max === null ? i18n.t("phone.separatedCount", { n }) : i18n.t("phone.limit.count", { n, max });
+    return stemsBytes > 0 ? `${count} · ${formatSize(stemsBytes, i18n.locale)}` : count;
+  });
 
   const report = $derived(app.lastReport?.report);
   const reportTitle = $derived(app.songs.find((s) => s.id === app.lastReport?.songId)?.title ?? app.lastReport?.fileName);
@@ -126,8 +134,8 @@
       {#if app.songs.length > 0 || app.folders.length > 0}<PhoneLists />{/if}
       <div class="list-title">
         <h2>{i18n.t("phone.songs")}</h2>
-        {#if stemsBytes > 0}
-          <span class="sub tabular">{i18n.t("phone.stemsSpace", { size: formatSize(stemsBytes, i18n.locale) })}</span>
+        {#if separatedText}
+          <span class="sub tabular">{separatedText}</span>
         {/if}
       </div>
       <WavStems action="plain" />

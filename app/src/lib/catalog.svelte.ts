@@ -134,6 +134,7 @@ class CatalogStore {
 
   /** Copies a song into the library and separates its instruments. */
   async separate(song: FolderRow): Promise<void> {
+    if (app.separationsFull) return app.explainSeparationsFull();
     const id = await this.copy(song);
     if (id) await app.separateSong(id);
   }
