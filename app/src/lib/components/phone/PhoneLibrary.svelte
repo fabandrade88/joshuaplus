@@ -53,9 +53,7 @@
 
 <header>
   <Logo />
-  <button class="icon" aria-label={i18n.t("phone.about")} onclick={() => (app.view = { kind: "about" })}>
-    <Icon name="help" size={22} />
-  </button>
+  <button class="help" onclick={() => (app.view = { kind: "help" })}><Icon name="help" size={18} />{i18n.t("phone.help.title")}</button>
 </header>
 
 <div class="scroll" bind:this={scroller}>
@@ -138,6 +136,9 @@
       <p class="hint">{i18n.t("phone.catalog.noMatch", { q: catalog.query.trim() })}</p>
     {:else if app.songs.length === 0 && !searching}
       <p class="hint">{i18n.t("phone.empty")}</p>
+      <button class="first" onclick={() => (app.view = { kind: "help", topic: "start" })}>
+        <Icon name="play" size={20} /><span>{i18n.t("phone.help.first")}</span><span class="arrow"><Icon name="back" size={18} /></span>
+      </button>
     {:else if catalog.songs.length > 0}
       <ul>
         {#each catalog.songs as song (song.id)}
@@ -180,6 +181,12 @@
     justify-content: space-between;
     padding: 8px 8px 8px 16px;
     border-bottom: 1px solid var(--line);
+  }
+  /* The guide's button takes the room of the line below the name. */
+  @media (max-width: 359px) {
+    header :global(.tag) {
+      display: none;
+    }
   }
   .scroll {
     position: relative;
@@ -273,6 +280,39 @@
   }
   .action.second:active {
     background: var(--bg-hover);
+  }
+  .help {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 8px;
+    color: var(--text-dim);
+    font-size: var(--fs-small);
+  }
+  .help:active,
+  .first:active {
+    background: var(--bg-hover);
+  }
+  .first {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--accent);
+    text-align: left;
+  }
+  .first span:first-of-type {
+    flex: 1;
+  }
+  .arrow {
+    display: grid;
+    color: var(--text-dim);
+    transform: rotate(180deg);
   }
   .icon {
     display: grid;

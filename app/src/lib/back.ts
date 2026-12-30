@@ -1,6 +1,7 @@
 // Android's back gesture does what the back button on the screen does. Where
 // no screen has one, the system closes the app, with its own animation.
 import { onBackButtonPress } from "@tauri-apps/api/app";
+import { onAndroid } from "./platform";
 
 /** The button that leaves what is on the screen: it is marked `data-back`.
  *  The last one belongs to what was opened last. */
@@ -10,7 +11,7 @@ export function backButton(root: ParentNode): HTMLButtonElement | null {
 
 /** Follows the gesture as long as there is a button to press. */
 export function followBack(root: HTMLElement): () => void {
-  if (!navigator.userAgent.includes("Android")) return () => {};
+  if (!onAndroid()) return () => {};
   let listening: ReturnType<typeof onBackButtonPress> | null = null;
   // A button that cannot be pressed now, as during a recording, still holds
   // the screen.

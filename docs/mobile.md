@@ -54,6 +54,10 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - *A loop ends* when the microphone opens or a take is changed: the song is loaded again.
   - *The chart of bars* (`PhoneBars.svelte`, opened from "Practise") shares its logic with the desktop's (`barMap.ts`). A tap goes to a bar. Touch and hold the first bar of a part, then tap its last one, and it repeats; a button does the same without holding. Dragging over the bars only scrolls. The chart follows the song, except for 4 seconds after the user scrolled it, while a part is chosen and while a keyboard is in it. It renders the rows near the screen: 93 of 479 bars of a 20-minute song. A song without a beat is divided by time.
   - *How loud a bar is* comes from the imported file (`song_loudness`), not from the mixer as on the desktop: a phone keeps no waveforms of the instruments. The file is read packet by packet when the chart opens. Measured on an M4 Pro with AAC files: 0.24 s for 4 minutes and 1.2 s for 20 minutes, under 4 MB for the whole process. The chart is there before that. Not measured on a phone yet.
+- **How to use the app** is behind a button at the top of the library (`PhoneHelp.svelte`), never in the way. A library without songs also offers the first steps. A topic is a few cards to swipe (`HelpCards.svelte`), each with a picture of what to touch, drawn by `HelpPicture.svelte`, and at most 200 characters.
+  - *The texts* are in `src/lib/help/phone/`. A button is written as its key, `{phone.import}`, so the guide always calls it what the screen does.
+  - *What differs on iPhone and Android* has a text for each. A phone never shows the name of the other system (App Store guideline 2.3.10); a test looks after that.
+  - *A new feature* needs a card here, and a picture in `TOPICS`.
 - **Left out for now:** MIDI, several inputs at once, cloud separation, update check.
 
 ## Practising at another speed or in another key

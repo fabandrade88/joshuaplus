@@ -153,6 +153,12 @@ impl Practice {
         }
     }
 
+    /// How far ahead of what is heard the song is read, at most, at its own
+    /// speed.
+    pub(crate) fn ahead(&self) -> usize {
+        self.tones.reach(factor(-MAX_KEY)).ceil() as usize + 2 * STEP
+    }
+
     /// Starts anew at timeline frame `from`.
     pub(crate) fn restart(&mut self, from: i64, key: i32) {
         self.tones.restart();

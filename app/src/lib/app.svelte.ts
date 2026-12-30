@@ -60,7 +60,7 @@ export const METER_DECAY = 0.82;
 /** `all` = every song, `null` = songs without a folder, otherwise a folder id. */
 export type FolderKey = string | null | "all";
 
-export type View = { kind: "home" } | { kind: "folder"; folder: FolderKey } | { kind: "song" } | { kind: "gear" } | { kind: "help" } | { kind: "about" } | { kind: "exports" } | { kind: "settings" };
+export type View = { kind: "home" } | { kind: "folder"; folder: FolderKey } | { kind: "song" } | { kind: "gear" } | { kind: "help"; topic?: string } | { kind: "about" } | { kind: "exports" } | { kind: "settings" };
 
 function idleTransport(): TransportTick {
   return {

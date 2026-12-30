@@ -15,7 +15,7 @@
 </script>
 
 <header>
-  <button data-back aria-label={i18n.t("phone.back")} onclick={() => app.goHome()}><Icon name="back" size={24} /></button>
+  <button data-back aria-label={i18n.t("phone.back")} onclick={() => (app.view = { kind: "help" })}><Icon name="back" size={24} /></button>
   <h1>{i18n.t("phone.about")}</h1>
 </header>
 

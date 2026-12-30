@@ -16,6 +16,7 @@
   import PhoneAbout from "./PhoneAbout.svelte";
   import PhoneBars from "./PhoneBars.svelte";
   import PhoneCamera from "./PhoneCamera.svelte";
+  import PhoneHelp from "./PhoneHelp.svelte";
   import PhoneInput from "./PhoneInput.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
   import PhoneList from "./PhoneList.svelte";
@@ -85,6 +86,8 @@
     <PhoneSong />
   {:else if app.view.kind === "about"}
     <PhoneAbout />
+  {:else if app.view.kind === "help"}
+    <PhoneHelp />
   {:else if list}
     {#key list.id}<PhoneList {list} />{/key}
   {:else}
