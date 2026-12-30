@@ -32,7 +32,7 @@
     const { id, title } = project;
     const n = takes.countOf(id);
     const question = n > 0 ? i18n.t("phone.takes.deleteSong", { title, n }) : i18n.t("song.deleteConfirm", { title });
-    if (await confirm(question, { kind: "warning" })) await app.deleteSong(id);
+    if (await confirm(question, { kind: "warning", okLabel: i18n.t("phone.takes.delete"), cancelLabel: i18n.t("common.cancel") })) await app.deleteSong(id);
   }
 </script>
 

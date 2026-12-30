@@ -51,6 +51,7 @@
   $effect(() => {
     void songScreen.part;
     page?.scrollTo({ top: 0 });
+    document.getElementById(`part-${songScreen.part}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
   // The song with other takes, or another song.
@@ -238,27 +239,22 @@
   .tabs {
     display: flex;
     padding: 0 8px;
+    overflow-x: auto; /* with very large text */
     border-bottom: 1px solid var(--line-strong);
   }
   .tabs button {
     /* As wide as their words need, so that the longest fits a small phone. */
-    flex: 1 1 auto;
+    flex: 1 0 auto;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-width: 0;
     min-height: 48px;
     padding: 2px 6px 0;
     border-bottom: 2px solid transparent;
     color: var(--text-dim);
     font-size: min(var(--fs-body), 3.9vw);
     font-weight: 500;
-  }
-  .tabs span:first-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .tabs [aria-selected="true"] {
     border-color: var(--accent);

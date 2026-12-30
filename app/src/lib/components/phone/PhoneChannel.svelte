@@ -115,8 +115,9 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 48px;
+    min-width: 48px;
     height: 48px;
+    padding: 0 5px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     color: var(--text-dim);

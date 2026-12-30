@@ -586,7 +586,7 @@ export const ptBR: Messages = {
   "phone.click.countIn": "Contagem, em compassos",
   "phone.click.earlier": "Adiantar o clique",
   "phone.click.later": "Atrasar o clique",
-  "phone.takes.timingKept": "As próximas gravações já saem assim",
+  "phone.takes.timingKept": "As próximas já saem assim",
   "phone.lyrics.offset": "Adiantar ou atrasar a letra",
   "phone.click.slower": "Diminuir o andamento do clique",
   "phone.click.faster": "Aumentar o andamento do clique",
@@ -777,6 +777,6 @@ export const ptBR: Messages = {
   "phone.takes.timingLater": "{ms} ms atrasada",
   "phone.takes.moveEarlier": "Adiantar",
   "phone.takes.moveLater": "Atrasar",
-  "phone.takes.timingKeep": "Usar esta sincronia nas próximas gravações",
+  "phone.takes.timingKeep": "Usar nas próximas gravações",
   "phone.takes.deleteSong": "Excluir “{title}” e {n} {n:gravação|gravações} dela? Não é possível desfazer.",
 };

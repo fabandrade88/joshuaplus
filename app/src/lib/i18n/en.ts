@@ -584,7 +584,7 @@ export const en = {
   "phone.click.countIn": "Count-in, in bars",
   "phone.click.earlier": "Move the click earlier",
   "phone.click.later": "Move the click later",
-  "phone.takes.timingKept": "New recordings use this timing",
+  "phone.takes.timingKept": "New recordings use this",
   "phone.lyrics.offset": "Lyrics earlier or later",
   "phone.click.slower": "Lower the tempo of the click",
   "phone.click.faster": "Raise the tempo of the click",
@@ -775,7 +775,7 @@ export const en = {
   "phone.takes.timingLater": "{ms} ms later",
   "phone.takes.moveEarlier": "Move earlier",
   "phone.takes.moveLater": "Move later",
-  "phone.takes.timingKeep": "Use this timing for new recordings",
+  "phone.takes.timingKeep": "Use for new recordings",
   "phone.takes.deleteSong": "Delete “{title}” together with its {n} {n:recording|recordings}? This cannot be undone.",
 } as const;
 

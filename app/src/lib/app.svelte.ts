@@ -797,6 +797,9 @@ class AppStore {
     // A song the user opened meanwhile wins.
     if (!view || seq !== this.loadSeq || view.project.id === this.song?.project.id) return;
     this.showOpened(view);
+    // The system may have started this page again: a part that still repeats
+    // would have nothing on the screen to stop it.
+    await this.guard(() => api.setLoop(null, null));
   }
 
   async deleteSong(id: string): Promise<void> {

@@ -275,6 +275,11 @@ html.phone input[type="range"]::-webkit-slider-thumb {
   border-radius: var(--radius-s);
 }
 
+/* A finger scrolls; a bar that appears would push the page aside. */
+html.phone ::-webkit-scrollbar {
+  display: none;
+}
+
 /* On and off, as on the phone's own screens. */
 html.phone input.switch {
   -webkit-appearance: none;

@@ -586,7 +586,7 @@ export const de: Messages = {
   "phone.click.countIn": "Einzähler, in Takten",
   "phone.click.earlier": "Klick früher",
   "phone.click.later": "Klick später",
-  "phone.takes.timingKept": "Neue Aufnahmen nutzen dieses Timing",
+  "phone.takes.timingKept": "Gilt für neue Aufnahmen",
   "phone.lyrics.offset": "Text früher oder später",
   "phone.click.slower": "Tempo des Klicks verringern",
   "phone.click.faster": "Tempo des Klicks erhöhen",
@@ -777,6 +777,6 @@ export const de: Messages = {
   "phone.takes.timingLater": "{ms} ms später",
   "phone.takes.moveEarlier": "Früher",
   "phone.takes.moveLater": "Später",
-  "phone.takes.timingKeep": "Dieses Timing für neue Aufnahmen verwenden",
+  "phone.takes.timingKeep": "Für neue Aufnahmen nutzen",
   "phone.takes.deleteSong": "„{title}“ samt {n} {n:Aufnahme|Aufnahmen} löschen? Das kann nicht rückgängig gemacht werden.",
 };
