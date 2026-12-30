@@ -5,10 +5,12 @@
 // URL parameters: ?state=welcome|home|folder|song|away|settings  &lang=en|pt-BR|de
 //   &phone=1 shows the phone app (use a phone-sized window); &engine=0 before its download;
 //   &whole=1 opens a song that is not separated, &separating=1 while that runs;
+//   &paused=1 stops it. Its recordings: see phoneTakes.ts
 //   &folders=small|large|denied|offline adds folders of the user (large: 5,000 songs)
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { CatalogFolder, CatalogSong, Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
+import { mockTakes } from "./phoneTakes";
 
 const params = new URLSearchParams(location.search);
 const state = params.get("state") ?? "home";
@@ -161,8 +163,12 @@ function sineWav(secs: number): ArrayBuffer {
 /** How many times the clip sound was rendered (remix test). */
 const renders = { n: 0 };
 
+const phoneTakes = params.get("phone") === "1" ? mockTakes(project, params) : null;
+
 mockIPC(
   (cmd, args) => {
+    const answer = phoneTakes?.answer(cmd, args as Parameters<typeof phoneTakes.answer>[1]);
+    if (answer !== undefined) return answer;
     switch (cmd) {
       case "check_for_update":
         return params.get("update") === "1"
@@ -396,6 +402,7 @@ if (state === "song" || state === "away" || state === "video") {
         songMeter: 0.8,
         ended: false,
         deviceError: false,
+        ...phoneTakes?.transport(),
       }),
     100,
   );

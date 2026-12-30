@@ -104,7 +104,27 @@ const fn default_take_room() -> f32 {
 }
 
 impl TakeSettings {
-    fn is_valid(&self) -> bool {
+    /// A take exactly as it was recorded: no room, tone, body or level.
+    #[must_use]
+    pub fn as_recorded(id: String, name: String, file: String, offset_secs: f64, created_unix: u64) -> Self {
+        Self {
+            id,
+            name,
+            file,
+            offset_secs,
+            created_unix,
+            gain_db: 0.0,
+            pan: 0.0,
+            muted: false,
+            solo: false,
+            room: 0.0,
+            tone: 0.0,
+            tone_eq: [0.0; TONE_BANDS],
+            body: 0.0,
+        }
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
         self.id.len() <= 32
             && self.id.starts_with("take-")
             && self.id[5..].bytes().all(|b| b.is_ascii_digit())

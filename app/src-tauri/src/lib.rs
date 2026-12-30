@@ -21,6 +21,7 @@ mod recorder;
 mod settings;
 mod state;
 mod storage;
+mod takes;
 mod ticker;
 mod updates;
 mod video;
@@ -55,6 +56,7 @@ pub fn run() {
                 if let Err(e) = state.open_phone_library(&phone::library_dir(&handle)?) {
                     log::error!("could not open the library: {e}");
                 }
+                takes::recover(&handle);
                 state.jobs.start_worker(handle.clone());
                 state.jobs.start_separation_worker(handle.clone());
                 inbox::start(handle.clone());
@@ -144,6 +146,16 @@ pub fn run() {
             commands::stop_recording,
             commands::update_take,
             commands::delete_take,
+            takes::start_take,
+            takes::stop_take,
+            takes::list_takes,
+            takes::use_take,
+            takes::rename_take,
+            takes::shift_take,
+            takes::remove_take,
+            takes::get_left_recordings,
+            takes::save_left_recording,
+            takes::discard_recording,
             mix::reset_mix,
             mix::auto_balance,
             mix::match_tone,

@@ -73,7 +73,7 @@ pub struct DeviceView {
     pub is_default: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongView {
     pub project: SongProject,
@@ -398,6 +398,9 @@ pub fn cancel_job(app: AppHandle, state: State<'_, AppState>, id: u64) -> bool {
 #[tauri::command]
 pub fn delete_song(app: AppHandle, state: State<'_, AppState>, id: String) -> ApiResult<()> {
     let ws = state.workspace()?;
+    if state.phone {
+        crate::takes::forget_song(&state, &ws, &id)?;
+    }
     state.jobs.cancel_separation(&app, &id);
     {
         let mut current = lock(&state.current);

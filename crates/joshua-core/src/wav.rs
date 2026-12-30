@@ -5,10 +5,10 @@
 //! leaves a half-written stem that looks valid.
 
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 
-use hound::{SampleFormat, WavSpec, WavWriter};
+use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 
 use crate::audio::StereoBuffer;
 use crate::error::{CoreError, Result};
@@ -68,6 +68,22 @@ impl StereoWavWriter {
         Ok(())
     }
 
+    /// Makes everything written so far a complete WAV file (still under its
+    /// `.part` name), so it can be read if the app is closed before
+    /// [`finish`](Self::finish).
+    ///
+    /// # Errors
+    /// I/O errors.
+    pub fn checkpoint(&mut self) -> Result<()> {
+        self.writer.as_mut().map_or(Ok(()), |w| w.flush().map_err(hound_err))
+    }
+
+    /// Stops writing without deleting the `.part` file, for sound that must
+    /// not be lost because the disk is full.
+    pub fn leave(mut self) {
+        drop(self.writer.take()); // still writes what it can
+    }
+
     /// Finalises the header and renames the file into place.
     ///
     /// # Errors
@@ -98,6 +114,16 @@ pub fn write_stereo_wav(path: &Path, buffer: &StereoBuffer) -> Result<PathBuf> {
     let mut w = StereoWavWriter::create(path, buffer.sample_rate())?;
     w.write(buffer.left(), buffer.right())?;
     w.finish()
+}
+
+/// Sample rate and frames of a WAV file, from its header.
+///
+/// # Errors
+/// Not a WAV file, or I/O errors.
+pub fn wav_length(path: &Path) -> Result<(u32, u32)> {
+    let file = crate::security::open_regular(path)?;
+    let reader = WavReader::new(BufReader::new(file)).map_err(hound_err)?;
+    Ok((reader.spec().sample_rate, reader.duration()))
 }
 
 fn to_i24(sample: f32) -> i32 {
@@ -133,6 +159,31 @@ mod tests {
         let max_err = back.left().iter().zip(buf.left()).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
         assert!(max_err < 1e-6, "max error {max_err}");
         assert!(!dir.path().join("x.wav.part").exists());
+    }
+
+    #[test]
+    fn a_checkpoint_can_be_read_while_the_file_is_still_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("take.wav");
+        let mut w = StereoWavWriter::create(&path, 44_100).unwrap();
+        w.write(&[0.25; 1_000], &[-0.25; 1_000]).unwrap();
+        w.checkpoint().unwrap();
+        let part = dir.path().join("take.wav.part");
+        assert_eq!(wav_length(&part).unwrap(), (44_100, 1_000));
+        w.write(&[0.5; 500], &[0.5; 500]).unwrap();
+        w.finish().unwrap();
+        let back = decode_file(&path, &Limits::default()).unwrap();
+        assert_eq!(back.frames(), 1_500);
+        assert!((back.left()[999] - 0.25).abs() < 1e-6 && (back.left()[1_000] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_file_left_behind_keeps_its_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = StereoWavWriter::create(&dir.path().join("take.wav"), 44_100).unwrap();
+        w.write(&[0.25; 100], &[0.25; 100]).unwrap();
+        w.leave();
+        assert_eq!(wav_length(&dir.path().join("take.wav.part")).unwrap(), (44_100, 100));
     }
 
     #[test]

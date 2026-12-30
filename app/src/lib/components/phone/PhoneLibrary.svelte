@@ -9,6 +9,7 @@
   import Icon from "../Icon.svelte";
   import CatalogFolder from "./CatalogFolder.svelte";
   import EngineDownload from "./EngineDownload.svelte";
+  import LeftRecordings from "./LeftRecordings.svelte";
   import WavStems from "../WavStems.svelte";
   import Logo from "../Logo.svelte";
 
@@ -81,6 +82,7 @@
       </button>
     </div>
     <EngineDownload />
+    <LeftRecordings />
 
     {#each cards as job (job.id)}
       {@const active = job.status === "queued" || job.status === "running"}
