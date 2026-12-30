@@ -32,6 +32,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::error::{CoreError, Result};
+use crate::practice::are_drums;
 use crate::resample::StreamResampler;
 use crate::security::Limits;
 use source::Source;
@@ -123,6 +124,14 @@ impl StreamTrack {
         self.skip = if start < 0 { start.unsigned_abs().min(self.frames) } else { 0 };
         self.frames = (self.frames - self.skip).min(end - self.start);
         self
+    }
+
+    /// Whether it is a recording of drums, worked out from a few places in it
+    /// (a few hundredths of a second).
+    #[must_use]
+    pub fn are_drums(&mut self, rate: u32) -> bool {
+        let start = self.start;
+        self.source.is_some() && are_drums(rate, self.frames, |at, left, right| self.read(start + at, left, right))
     }
 
     /// Fills `left` and `right` with the timeline from frame `at` on.

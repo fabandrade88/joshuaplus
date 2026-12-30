@@ -15,6 +15,7 @@
 
 mod attack;
 mod clock;
+mod drums;
 mod queue;
 mod resample;
 mod stretch;
@@ -22,6 +23,7 @@ mod stretch;
 use attack::Hearing;
 use clock::Clock;
 pub(crate) use clock::STEP;
+pub(crate) use drums::are_drums;
 use stretch::{Sort, Stretcher};
 
 use crate::metronome::{ClickSounds, ClickTrack, mix_sound};
