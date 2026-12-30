@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, RejectReason, Result};
 use crate::project::{SongProject, TakeSettings};
 use crate::recording::AlignedTake;
-use crate::security::{Limits, atomic_write, open_regular, random_suffix, resolve_within, sanitize_title};
+use crate::security::{
+    Limits, atomic_write, flush_to_disk, open_regular, random_suffix, resolve_within, sanitize_title,
+};
 use crate::take_video::{self, Film};
 use crate::wav::{wav_length, write_stereo_wav};
 use crate::workspace::{TAKES_DIR, Workspace, real_dir};
@@ -314,7 +316,7 @@ impl<'a> TakeHistory<'a> {
         let path = resolve_within(&self.song_dir, &file)?;
         write_stereo_wav(&path, &take.audio)?;
         // The raw recording is deleted next: this must be on the disk first.
-        std::fs::File::open(&path)?.sync_all()?;
+        flush_to_disk(&path)?;
         let offset_secs = start as f64 / f64::from(take.audio.sample_rate());
         let settings = self.new_settings(file, offset_secs, created_unix);
         self.takes.push(Take { settings: settings.clone(), shift_ms: clamp_shift(shift_ms), active: false });

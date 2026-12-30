@@ -451,9 +451,11 @@ mod tests {
 
     #[test]
     fn folder_paths_cannot_leave_the_folder() {
-        for good in ["Asa Branca.mp3", "Banda/Ensaio 2/Só Hoje.FLAC", "a:b.wav"] {
+        for good in ["Asa Branca.mp3", "Banda/Ensaio 2/Só Hoje.FLAC"] {
             assert!(check_folder_path(good).is_ok(), "{good}");
         }
+        // A drive on Windows, a name on a phone.
+        assert_eq!(check_folder_path("a:b.wav").is_ok(), cfg!(unix));
         let deep = format!("{}song.mp3", "a/".repeat(MAX_DEPTH + 1));
         for bad in ["", "/etc/song.mp3", "../song.mp3", "a/../b.mp3", "a//b.mp3", ".hidden.mp3", ".git/a.mp3"] {
             assert!(check_folder_path(bad).is_err(), "{bad}");

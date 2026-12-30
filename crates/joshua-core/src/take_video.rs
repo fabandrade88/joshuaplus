@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::capture::Capture;
 use crate::error::{CoreError, RejectReason, Result};
-use crate::security::{atomic_write, open_regular, read_limited};
+use crate::security::{atomic_write, flush_to_disk, open_regular, read_limited};
 use crate::workspace::{VIDEO_DIR, Workspace, real_dir};
 
 pub(crate) const MAX_TIMING_BYTES: u64 = 4 * 1024;
@@ -72,8 +72,8 @@ fn name(recording: &str, ext: &str) -> String {
 /// I/O errors: the film is then still with the recording.
 pub fn keep(ws: &Workspace, song_id: &str, capture: &Capture) -> Result<bool> {
     let from = capture.film_path();
-    let (Ok(film), Ok(timing)) = (open_regular(&from), capture.film_timing()) else { return Ok(false) };
-    film.sync_all()?;
+    let (Ok(_), Ok(timing)) = (open_regular(&from), capture.film_timing()) else { return Ok(false) };
+    flush_to_disk(&from)?;
     let dir = ws.video_dir(song_id)?;
     atomic_write(&dir, &name(capture.id(), "json"), &timing.to_json()?, false)?;
     std::fs::rename(from, dir.join(name(capture.id(), "mov")))?;
