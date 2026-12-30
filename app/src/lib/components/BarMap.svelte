@@ -4,6 +4,7 @@
   // to jump to it; drag across bars to loop them — loops always snap to bars.
   import { app } from "../app.svelte";
   import { i18n } from "../i18n/index.svelte";
+  import { barCells, energyBetween, inLoop, loopSpan as spanOf, playingCell } from "../barMap";
   import { chordsIn } from "../timeline";
 
   type Cell = { label: string; start: number; end: number; beats: number[]; intro: boolean };
@@ -21,45 +22,15 @@
     );
   });
 
-  function energyBetween(a: number, b: number): number {
-    const n = energy.length;
-    if (n === 0 || duration <= 0) return 0;
-    const i0 = Math.max(0, Math.floor((a / duration) * n));
-    const i1 = Math.min(n, Math.max(i0 + 1, Math.ceil((b / duration) * n)));
-    let sum = 0;
-    for (let i = i0; i < i1; i++) sum += energy[i] ?? 0;
-    return sum / (i1 - i0);
-  }
-
   const cells = $derived.by((): Cell[] => {
     if (!song) return [];
-    const a = song.project.analysis;
-    const bpb = Math.max(1, a.beatsPerBar);
-    const out: Cell[] = [];
-    const downIdx = a.beats.map((_, i) => i).filter((i) => i % bpb === a.downbeatPhase % bpb);
-    if (downIdx.length === 0) {
-      // No beat grid: plain 2-second cells.
-      for (let t = 0, k = 1; t < duration; t += 2, k++) {
-        out.push({ label: String(k), start: t, end: Math.min(duration, t + 2), beats: [energyBetween(t, t + 2)], intro: false });
-      }
-      return out;
-    }
-    const firstDown = a.beats[downIdx[0] ?? 0] ?? 0;
-    if (firstDown > 0.3) {
-      out.push({ label: i18n.t("barmap.intro"), start: 0, end: firstDown, beats: [energyBetween(0, firstDown)], intro: true });
-    }
-    downIdx.forEach((bi, k) => {
-      const start = a.beats[bi] ?? 0;
-      const period = (a.beats[bi + 1] ?? start + 60 / a.bpm) - start;
-      const end = a.beats[downIdx[k + 1] ?? -1] ?? Math.min(duration, start + period * bpb);
-      const beats = Array.from({ length: bpb }, (_, j) => {
-        const s = a.beats[bi + j] ?? start + j * period;
-        const e = a.beats[bi + j + 1] ?? s + period;
-        return energyBetween(s, e);
-      });
-      out.push({ label: String(k + 1), start, end, beats, intro: false });
-    });
-    return out;
+    return barCells(song.project.analysis, duration).map(({ kind, number, start, end, beats }) => ({
+      label: kind === "intro" ? i18n.t("barmap.intro") : String(number),
+      start,
+      end,
+      beats: beats.map(([from, to]) => energyBetween(energy, duration, from, to)),
+      intro: kind === "intro",
+    }));
   });
 
   /** Chord names per cell, when chords are shown. */
@@ -78,7 +49,7 @@
 
   const peakEnergy = $derived(Math.max(0.05, ...cells.flatMap((c) => c.beats)));
   const pos = $derived(app.transport.positionSecs);
-  const current = $derived(cells.findIndex((c) => pos >= c.start && pos < c.end));
+  const current = $derived(playingCell(cells, pos));
 
   // Auto-scroll: keep the playing bar in view, unless the user scrolled
   // the map in the last few seconds.
@@ -127,13 +98,7 @@
   }
 
   /** Index of the first/last cell covered by the current loop. */
-  const loopSpan = $derived.by(() => {
-    if (!app.loop) return null;
-    const { start, end } = app.loop;
-    const a = cells.findIndex((c) => c.start >= start - 0.01);
-    const b = cells.findLastIndex((c) => c.end <= end + 0.01);
-    return a >= 0 && b >= a ? { a, b } : null;
-  });
+  const loopSpan = $derived(spanOf(cells, app.loop));
 
   function up(e: PointerEvent): void {
     if (dragFrom !== null && dragTo !== null) {
@@ -171,7 +136,7 @@
 
   function selected(c: Cell, i: number): boolean {
     if (dragFrom !== null && dragTo !== null) return i >= Math.min(dragFrom, dragTo) && i <= Math.max(dragFrom, dragTo);
-    return !!app.loop && c.start >= app.loop.start - 0.01 && c.end <= app.loop.end + 0.01;
+    return inLoop(c, app.loop);
   }
 </script>
 
