@@ -398,6 +398,13 @@ impl Engine {
         self.resting
     }
 
+    /// Counts up while the stream delivers sound, silence included. A stream
+    /// that stopped without saying so stands still.
+    #[must_use]
+    pub fn heartbeat(&self) -> u64 {
+        self.timing.blocks.load(Ordering::Relaxed)
+    }
+
     /// While the stream rests, no callback takes the commands in: without
     /// this, every song opened meanwhile would stay in memory.
     fn drain_if_resting(&mut self) -> Result<(), EngineError> {
@@ -485,6 +492,8 @@ impl Drop for Engine {
 /// Output timing measured in the audio callback.
 #[derive(Debug, Default)]
 struct OutputTiming {
+    /// Callbacks so far.
+    blocks: AtomicU64,
     latency_us: AtomicU64,
     block_frames: AtomicU64,
 }
@@ -625,6 +634,7 @@ impl Output {
                     if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
                         timing.latency_us.store(u64::try_from(lat.as_micros()).unwrap_or(0), Ordering::Relaxed);
                     }
+                    timing.blocks.fetch_add(1, Ordering::Relaxed);
                     timing.block_frames.store((data.len() / channels.max(1)) as u64, Ordering::Relaxed);
                     if let Some(processor) = &mut lent.processor {
                         processor.process(data, channels);
