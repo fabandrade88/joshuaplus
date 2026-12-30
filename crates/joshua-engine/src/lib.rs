@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -280,14 +280,26 @@ pub fn list_output_devices() -> Vec<DeviceInfo> {
         .unwrap_or_default()
 }
 
-/// A running output stream.
+/// An output device with the stream that plays on it. The stream can rest:
+/// it is closed, and nothing keeps the device (on a phone: the app) awake,
+/// but the song stays loaded.
 pub struct Engine {
     controller: Controller,
     info: StreamInfo,
-    stop: Arc<AtomicBool>,
     device_error: Arc<AtomicBool>,
     timing: Arc<OutputTiming>,
+    resting: bool,
+    errands: Option<Sender<Errand>>,
     thread: Option<JoinHandle<()>>,
+}
+
+/// What the thread that owns the stream is asked to do. It answers when it
+/// is done.
+enum Errand {
+    Rest(Sender<()>),
+    Resume(Sender<Result<(), EngineError>>),
+    /// Take in the commands while no callback does.
+    Drain(Sender<()>),
 }
 
 impl std::fmt::Debug for Engine {
@@ -302,34 +314,98 @@ impl Engine {
     /// # Errors
     /// When no device exists or the stream cannot be built.
     pub fn start(device_id: Option<&str>) -> Result<Self, EngineError> {
-        let stop = Arc::new(AtomicBool::new(false));
+        Self::open(device_id, false)
+    }
+
+    /// Like [`Engine::start`], but the stream is only opened by the first
+    /// [`Engine::resume`].
+    ///
+    /// # Errors
+    /// When no device exists.
+    pub fn start_resting(device_id: Option<&str>) -> Result<Self, EngineError> {
+        Self::open(device_id, true)
+    }
+
+    fn open(device_id: Option<&str>, resting: bool) -> Result<Self, EngineError> {
         let device_error = Arc::new(AtomicBool::new(false));
         let timing = Arc::new(OutputTiming::default());
-        let timing_t = Arc::clone(&timing);
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(StreamInfo, Controller), EngineError>>();
+        let (errands, errands_rx) = mpsc::channel();
         let device_id = device_id.map(str::to_owned);
-        let (stop_t, err_t) = (Arc::clone(&stop), Arc::clone(&device_error));
+        let (err_t, timing_t) = (Arc::clone(&device_error), Arc::clone(&timing));
 
         let thread = std::thread::Builder::new()
             .name("joshua-audio".into())
-            .spawn(move || match open_stream(device_id.as_deref(), &err_t, &timing_t) {
-                Ok((stream, info, controller)) => {
-                    if ready_tx.send(Ok((info, controller))).is_err() {
-                        return;
+            .spawn(move || {
+                let opened = Output::open(device_id.as_deref(), err_t, timing_t).and_then(|(mut output, ready)| {
+                    if !resting {
+                        output.resume()?;
                     }
-                    while !stop_t.load(Ordering::Relaxed) {
-                        std::thread::park_timeout(Duration::from_millis(250));
+                    Ok((output, ready))
+                });
+                match opened {
+                    Ok((output, ready)) => {
+                        if ready_tx.send(Ok(ready)).is_ok() {
+                            output.serve(&errands_rx);
+                        }
                     }
-                    drop(stream);
-                }
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e));
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                    }
                 }
             })
             .map_err(|e| EngineError::Device(e.to_string()))?;
 
         let (info, controller) = ready_rx.recv().map_err(|_| EngineError::ThreadDied)??;
-        Ok(Self { controller, info, stop, device_error, timing, thread: Some(thread) })
+        Ok(Self { controller, info, device_error, timing, resting, errands: Some(errands), thread: Some(thread) })
+    }
+
+    fn ask<T>(&self, errand: impl FnOnce(Sender<T>) -> Errand) -> Result<T, EngineError> {
+        let (done, answer) = mpsc::channel();
+        self.errands
+            .as_ref()
+            .ok_or(EngineError::ThreadDied)?
+            .send(errand(done))
+            .map_err(|_| EngineError::ThreadDied)?;
+        answer.recv().map_err(|_| EngineError::ThreadDied)
+    }
+
+    /// Closes the stream; the song and the playhead stay. Also frees what
+    /// the audio thread has handed back.
+    ///
+    /// # Errors
+    /// If the audio thread is gone.
+    pub fn rest(&mut self) -> Result<(), EngineError> {
+        self.ask(Errand::Rest)?;
+        self.resting = true;
+        self.controller.collect_garbage();
+        Ok(())
+    }
+
+    /// Opens the stream again after [`Engine::rest`]. A stream that is
+    /// already open is replaced, which also helps after a device error.
+    ///
+    /// # Errors
+    /// When the stream cannot be built; the engine is then resting.
+    pub fn resume(&mut self) -> Result<(), EngineError> {
+        let opened = self.ask(Errand::Resume)?;
+        self.resting = opened.is_err();
+        opened
+    }
+
+    #[must_use]
+    pub fn is_resting(&self) -> bool {
+        self.resting
+    }
+
+    /// While the stream rests, no callback takes the commands in: without
+    /// this, every song opened meanwhile would stay in memory.
+    fn drain_if_resting(&mut self) -> Result<(), EngineError> {
+        if self.resting {
+            self.ask(Errand::Drain)?;
+            self.controller.collect_garbage();
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -363,7 +439,8 @@ impl Engine {
     /// # Errors
     /// If the audio thread is gone.
     pub fn load(&mut self, session: Option<Box<Session>>) -> Result<(), EngineError> {
-        self.controller.load(session)
+        self.controller.load(session)?;
+        self.drain_if_resting()
     }
 
     /// See [`Controller::attach_monitor`].
@@ -372,7 +449,9 @@ impl Engine {
     /// If the audio thread is gone.
     pub fn attach_monitor(&mut self, slot: usize) -> Result<rtrb::Producer<f32>, EngineError> {
         let rate = self.info.sample_rate;
-        self.controller.attach_monitor(slot, rate)
+        let ring = self.controller.attach_monitor(slot, rate)?;
+        self.drain_if_resting()?;
+        Ok(ring)
     }
 
     /// See [`Controller::detach_monitor`].
@@ -380,7 +459,8 @@ impl Engine {
     /// # Errors
     /// If the audio thread is gone.
     pub fn detach_monitor(&mut self, slot: usize) -> Result<(), EngineError> {
-        self.controller.detach_monitor(slot)
+        self.controller.detach_monitor(slot)?;
+        self.drain_if_resting()
     }
 
     /// Replaces the click track (after a tempo correction).
@@ -388,15 +468,15 @@ impl Engine {
     /// # Errors
     /// If the audio thread is gone.
     pub fn set_click(&mut self, click: ClickTrack) -> Result<(), EngineError> {
-        self.controller.set_click(click)
+        self.controller.set_click(click)?;
+        self.drain_if_resting()
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.errands = None; // the thread closes the stream and ends
         if let Some(t) = self.thread.take() {
-            t.thread().unpark();
             let _ = t.join();
         }
     }
@@ -409,68 +489,152 @@ struct OutputTiming {
     block_frames: AtomicU64,
 }
 
-fn open_stream(
-    device_id: Option<&str>,
-    device_error: &Arc<AtomicBool>,
-    timing: &Arc<OutputTiming>,
-) -> Result<(cpal::Stream, StreamInfo, Controller), EngineError> {
-    let host = cpal::default_host();
-    let device = match device_id {
-        Some(id) => {
-            let parsed = id.parse().map_err(|_| EngineError::NoDevice)?;
-            host.device_by_id(&parsed)
-        }
-        None => host.default_output_device(),
-    }
-    .ok_or(EngineError::NoDevice)?;
-    let device_name = device.description().map(|d| d.name().to_owned()).unwrap_or_else(|_| "Audio".to_owned());
-    let supported = device.default_output_config().map_err(|e| EngineError::Device(e.to_string()))?;
-    let format = supported.sample_format();
-    let config: StreamConfig = supported.into();
-    let channels = usize::from(config.channels);
-    let device_id = device.id().ok().map(|id| id.to_string());
-    let info = StreamInfo { device_id, device_name, sample_rate: config.sample_rate, channels: config.channels };
-    let (controller, processor) = channel(channels);
-
-    let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, processor, device_error, timing)?,
-        SampleFormat::F64 => build::<f64>(&device, config, processor, device_error, timing)?,
-        SampleFormat::I16 => build::<i16>(&device, config, processor, device_error, timing)?,
-        SampleFormat::I32 => build::<i32>(&device, config, processor, device_error, timing)?,
-        SampleFormat::U16 => build::<u16>(&device, config, processor, device_error, timing)?,
-        SampleFormat::I8 => build::<i8>(&device, config, processor, device_error, timing)?,
-        SampleFormat::U8 => build::<u8>(&device, config, processor, device_error, timing)?,
-        other => return Err(EngineError::UnsupportedFormat(other.to_string())),
-    };
-    stream.play().map_err(|e| EngineError::Device(e.to_string()))?;
-    Ok((stream, info, controller))
+/// The processor while a stream plays it. It comes home when the stream is
+/// closed, which happens on the thread that owns the stream and never in the
+/// callback.
+struct Lent {
+    processor: Option<Processor>,
+    home: Sender<Processor>,
 }
 
-fn build<T: SizedSample + FromSample<f32> + 'static>(
-    device: &cpal::Device,
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if let Some(processor) = self.processor.take() {
+            let _ = self.home.send(processor);
+        }
+    }
+}
+
+/// The side of the engine that lives on the `joshua-audio` thread.
+struct Output {
+    device: cpal::Device,
+    format: SampleFormat,
     config: StreamConfig,
-    mut processor: Processor,
-    device_error: &Arc<AtomicBool>,
-    timing: &Arc<OutputTiming>,
-) -> Result<cpal::Stream, EngineError> {
-    let channels = usize::from(config.channels);
-    let err_flag = Arc::clone(device_error);
-    let timing = Arc::clone(timing);
-    device
-        .build_output_stream(
+    device_error: Arc<AtomicBool>,
+    timing: Arc<OutputTiming>,
+    stream: Option<cpal::Stream>,
+    /// Here while no stream is open.
+    processor: Option<Processor>,
+    home: (Sender<Processor>, Receiver<Processor>),
+}
+
+impl Output {
+    fn open(
+        device_id: Option<&str>,
+        device_error: Arc<AtomicBool>,
+        timing: Arc<OutputTiming>,
+    ) -> Result<(Self, (StreamInfo, Controller)), EngineError> {
+        let host = cpal::default_host();
+        let device = match device_id {
+            Some(id) => {
+                let parsed = id.parse().map_err(|_| EngineError::NoDevice)?;
+                host.device_by_id(&parsed)
+            }
+            None => host.default_output_device(),
+        }
+        .ok_or(EngineError::NoDevice)?;
+        let device_name = device.description().map(|d| d.name().to_owned()).unwrap_or_else(|_| "Audio".to_owned());
+        let supported = device.default_output_config().map_err(|e| EngineError::Device(e.to_string()))?;
+        let format = supported.sample_format();
+        let config: StreamConfig = supported.into();
+        let device_id = device.id().ok().map(|id| id.to_string());
+        let info = StreamInfo { device_id, device_name, sample_rate: config.sample_rate, channels: config.channels };
+        let (controller, processor) = channel(usize::from(config.channels));
+        let output = Self {
+            device,
+            format,
             config,
-            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
-                let ts = info.timestamp();
-                if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
-                    timing.latency_us.store(u64::try_from(lat.as_micros()).unwrap_or(0), Ordering::Relaxed);
+            device_error,
+            timing,
+            stream: None,
+            processor: Some(processor),
+            home: mpsc::channel(),
+        };
+        Ok((output, (info, controller)))
+    }
+
+    /// Does what the engine asks until it is dropped.
+    fn serve(mut self, errands: &Receiver<Errand>) {
+        while let Ok(errand) = errands.recv() {
+            match errand {
+                Errand::Rest(done) => {
+                    self.rest();
+                    let _ = done.send(());
                 }
-                timing.block_frames.store((data.len() / channels.max(1)) as u64, Ordering::Relaxed);
-                processor.process(data, channels);
-            },
-            move |_err| err_flag.store(true, Ordering::Relaxed),
-            None,
-        )
-        .map_err(|e| EngineError::Device(e.to_string()))
+                Errand::Resume(done) => {
+                    let _ = done.send(self.resume());
+                }
+                Errand::Drain(done) => {
+                    if let Some(processor) = &mut self.processor {
+                        processor.drain_commands();
+                    }
+                    let _ = done.send(());
+                }
+            }
+        }
+    }
+
+    fn rest(&mut self) {
+        if self.stream.take().is_some() {
+            self.processor = self.home.1.recv_timeout(Duration::from_secs(2)).ok();
+        }
+        // It was about the stream that is gone.
+        self.device_error.store(false, Ordering::Relaxed);
+    }
+
+    fn resume(&mut self) -> Result<(), EngineError> {
+        self.rest();
+        let processor = self.processor.take().ok_or(EngineError::ThreadDied)?;
+        match self.play(processor) {
+            Ok(stream) => {
+                self.stream = Some(stream);
+                Ok(())
+            }
+            Err(e) => {
+                self.processor = self.home.1.recv_timeout(Duration::from_secs(2)).ok();
+                Err(e)
+            }
+        }
+    }
+
+    fn play(&self, processor: Processor) -> Result<cpal::Stream, EngineError> {
+        let lent = Lent { processor: Some(processor), home: self.home.0.clone() };
+        let stream = match self.format {
+            SampleFormat::F32 => self.build::<f32>(lent)?,
+            SampleFormat::F64 => self.build::<f64>(lent)?,
+            SampleFormat::I16 => self.build::<i16>(lent)?,
+            SampleFormat::I32 => self.build::<i32>(lent)?,
+            SampleFormat::U16 => self.build::<u16>(lent)?,
+            SampleFormat::I8 => self.build::<i8>(lent)?,
+            SampleFormat::U8 => self.build::<u8>(lent)?,
+            other => return Err(EngineError::UnsupportedFormat(other.to_string())),
+        };
+        stream.play().map_err(|e| EngineError::Device(e.to_string()))?;
+        Ok(stream)
+    }
+
+    fn build<T: SizedSample + FromSample<f32> + 'static>(&self, mut lent: Lent) -> Result<cpal::Stream, EngineError> {
+        let channels = usize::from(self.config.channels);
+        let err_flag = Arc::clone(&self.device_error);
+        let timing = Arc::clone(&self.timing);
+        self.device
+            .build_output_stream(
+                self.config,
+                move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                    let ts = info.timestamp();
+                    if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
+                        timing.latency_us.store(u64::try_from(lat.as_micros()).unwrap_or(0), Ordering::Relaxed);
+                    }
+                    timing.block_frames.store((data.len() / channels.max(1)) as u64, Ordering::Relaxed);
+                    if let Some(processor) = &mut lent.processor {
+                        processor.process(data, channels);
+                    }
+                },
+                move |_err| err_flag.store(true, Ordering::Relaxed),
+                None,
+            )
+            .map_err(|e| EngineError::Device(e.to_string()))
+    }
 }
 
 #[cfg(test)]
@@ -540,6 +704,26 @@ mod tests {
         ctl.shared().monitor_gain[0].store(4.0);
         proc.process_f32(&mut out, 2);
         assert!(out.iter().all(|s| s.abs() <= 1.0) && out[0] > 0.95);
+    }
+
+    #[test]
+    fn a_processor_comes_home_from_a_closed_stream_with_its_song() {
+        let (mut ctl, proc) = channel(2);
+        let (home, back) = mpsc::channel();
+        let mut lent = Lent { processor: Some(proc), home };
+        ctl.load(Some(session(0.5))).unwrap();
+        ctl.shared().play();
+        let mut out = vec![0.0f32; 256];
+        lent.processor.as_mut().unwrap().process_f32(&mut out, 2);
+        drop(lent);
+
+        let mut proc = back.try_recv().unwrap();
+        proc.process_f32(&mut out, 2);
+        assert_eq!(ctl.shared().position(), 256, "it goes on where it stopped");
+        // A song opened while no stream plays does not pile up in memory.
+        ctl.load(Some(session(0.25))).unwrap();
+        proc.drain_commands();
+        assert!(ctl.garbage.pop().is_ok());
     }
 
     #[test]
