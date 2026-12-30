@@ -308,6 +308,8 @@ impl<'a> TakeHistory<'a> {
         self.ws.takes_dir(&self.project.id)?;
         let path = resolve_within(&self.song_dir, &file)?;
         write_stereo_wav(&path, &take.audio)?;
+        // The raw recording is deleted next: this must be on the disk first.
+        std::fs::File::open(&path)?.sync_all()?;
         let offset_secs = start as f64 / f64::from(take.audio.sample_rate());
         let settings = self.new_settings(file, offset_secs, created_unix);
         let id = settings.id.clone();

@@ -56,6 +56,8 @@ pub struct AppState {
     pub load_lock: Mutex<()>,
     /// The take recording in progress, if any.
     pub recording: Mutex<Option<crate::recorder::ActiveRecording>>,
+    /// Recording and takes in the phone app.
+    pub takes: crate::takes::PhoneTakes,
     /// Video clips being saved by the video studio.
     pub videos: crate::video::VideoSaves,
 }
@@ -89,6 +91,7 @@ impl AppState {
             devices: crate::devices::Devices::default(),
             load_lock: Mutex::new(()),
             recording: Mutex::new(None),
+            takes: crate::takes::PhoneTakes::default(),
             videos: crate::video::VideoSaves::default(),
         }
     }

@@ -80,6 +80,10 @@ pub struct InputControls {
     pub overflowed: AtomicBool,
     /// Capture → callback latency reported by the device, in microseconds.
     pub latency_us: AtomicU64,
+    /// Frames delivered since the input was opened: shows whether it is alive.
+    frames: AtomicU64,
+    /// The system changed or took away the device behind the stream.
+    device_changed: AtomicBool,
 }
 
 impl Default for InputControls {
@@ -91,6 +95,8 @@ impl Default for InputControls {
             recording: AtomicBool::new(false),
             overflowed: AtomicBool::new(false),
             latency_us: AtomicU64::new(0),
+            frames: AtomicU64::new(0),
+            device_changed: AtomicBool::new(false),
         }
     }
 }
@@ -109,6 +115,18 @@ impl InputControls {
     #[must_use]
     pub fn is_recording(&self) -> bool {
         self.recording.load(Ordering::Acquire)
+    }
+
+    /// Frames delivered since the input was opened.
+    #[must_use]
+    pub fn frames(&self) -> u64 {
+        self.frames.load(Ordering::Relaxed)
+    }
+
+    /// Whether the system changed the device since the last call.
+    #[must_use]
+    pub fn take_device_changed(&self) -> bool {
+        self.device_changed.swap(false, Ordering::Relaxed)
     }
 
     /// Peak of the routed channels since the last call (resets them).
@@ -231,6 +249,7 @@ impl InputTap {
                 self.controls.overflowed.store(true, Ordering::Relaxed);
             }
         }
+        self.controls.frames.fetch_add((data.len() / channels) as u64, Ordering::Relaxed);
         for (m, p) in self.controls.meters.iter().zip(peaks).take(channels) {
             m.fetch_max(p);
         }
@@ -346,6 +365,7 @@ where
     f32: FromSample<T>,
 {
     let channels = usize::from(config.channels);
+    let controls = Arc::clone(&tap.controls);
     device
         .build_input_stream(
             config,
@@ -356,7 +376,12 @@ where
                 }
                 tap.process(data, channels);
             },
-            |_err| {},
+            move |err| {
+                use cpal::ErrorKind::{DeviceChanged, DeviceNotAvailable, StreamInvalidated};
+                if matches!(err.kind(), DeviceChanged | DeviceNotAvailable | StreamInvalidated) {
+                    controls.device_changed.store(true, Ordering::Relaxed);
+                }
+            },
             None,
         )
         .map_err(|e| EngineError::Device(e.to_string()))
@@ -423,6 +448,7 @@ mod tests {
         let routed: Vec<f32> = std::iter::from_fn(|| rx.pop().ok()).collect();
         assert_eq!(routed, vec![0.5, -0.8, 0.5, -0.8], "channels 2+3 as a stereo pair");
         assert!((controls.take_routed_level() - 0.8).abs() < 1e-6);
+        assert_eq!(controls.frames(), 2);
         assert_eq!(controls.take_routed_level(), 0.0, "meters reset after reading");
     }
 

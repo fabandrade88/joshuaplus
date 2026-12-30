@@ -4,7 +4,9 @@
 //!
 //! Capture never touches the audio threads: input callbacks push into
 //! wait-free rings, and one writer thread per input drains them to a raw
-//! 24-bit WAV in the workspace's private temp folder.
+//! 24-bit WAV in the workspace's private temp folder. The phone app writes
+//! to a [`Capture`] instead, which survives the app being closed, and keeps
+//! earlier takes (see `takes`).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,12 +15,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use joshua_core::audio::StereoBuffer;
+use joshua_core::capture::{Capture, CaptureInfo, MarkerWriter};
 use joshua_core::decode::decode_file;
 use joshua_core::mixer::MAX_TRACKS;
 use joshua_core::project::{MAX_TAKES, TakeSettings};
 use joshua_core::recording::{AlignedTake, Marker, center_one_sided, fit_alignment, render_take};
 use joshua_core::saturation::{self, Saturation};
 use joshua_core::security::random_suffix;
+use joshua_core::takes::next_take_number;
 use joshua_core::wav::StereoWavWriter;
 use joshua_engine::input::{InputControls, RecordRx};
 
@@ -29,6 +33,8 @@ use crate::state::{AppState, lock};
 const MAX_TAKE_SECS: u64 = 60 * 60;
 /// Writer wake-up interval (rings hold ~2.7 s).
 const DRAIN_EVERY: Duration = Duration::from_millis(20);
+/// At most this fraction of a second is lost when the phone closes the app.
+const CHECKPOINTS_PER_SEC: u64 = 2;
 
 /// A recording in progress.
 #[derive(Debug)]
@@ -46,6 +52,8 @@ struct ActiveInput {
     controls: Arc<InputControls>,
     stop: Arc<AtomicBool>,
     thread: JoinHandle<Result<RawTake, String>>,
+    /// Where the phone app's recording is kept.
+    capture: Option<Capture>,
 }
 
 /// What a writer thread captured.
@@ -57,11 +65,40 @@ struct RawTake {
 }
 
 /// Drains one input's rings to `path` until `stop` (then drains the rest).
-fn write_raw(rx: &Mutex<RecordRx>, path: PathBuf, rate: u32, stop: &AtomicBool) -> Result<RawTake, String> {
-    let mut rx = lock(rx);
+/// With a `marker_file`, what arrived is readable on disk at any moment and
+/// stays there whatever happens.
+fn write_raw(
+    rx: &Mutex<RecordRx>,
+    path: PathBuf,
+    rate: u32,
+    stop: &AtomicBool,
+    mut marker_file: Option<MarkerWriter>,
+) -> Result<RawTake, String> {
     let mut writer = StereoWavWriter::create(&path, rate).map_err(|e| e.to_string())?;
+    match drain(&mut lock(rx), &mut writer, rate, stop, marker_file.as_mut()) {
+        Ok((frames, markers)) => {
+            let path = writer.finish().map_err(|e| e.to_string())?;
+            Ok(RawTake { path, frames, markers })
+        }
+        Err(e) => {
+            if marker_file.is_some() {
+                writer.leave();
+            }
+            Err(e.to_string())
+        }
+    }
+}
+
+fn drain(
+    rx: &mut RecordRx,
+    writer: &mut StereoWavWriter,
+    rate: u32,
+    stop: &AtomicBool,
+    mut marker_file: Option<&mut MarkerWriter>,
+) -> joshua_core::Result<(u64, Vec<Marker>)> {
     let mut markers = Vec::new();
     let mut frames = 0u64;
+    let (mut safe_frames, mut safe_markers) = (0u64, 0);
     let (mut l, mut r) = (Vec::with_capacity(8_192), Vec::with_capacity(8_192));
     let max_frames = MAX_TAKE_SECS * u64::from(rate);
     loop {
@@ -85,17 +122,22 @@ fn write_raw(rx: &Mutex<RecordRx>, path: PathBuf, rate: u32, stop: &AtomicBool) 
             }
             chunk.commit_all();
             if frames < max_frames {
-                writer.write(&l, &r).map_err(|e| e.to_string())?;
+                writer.write(&l, &r)?;
                 frames += l.len() as u64;
             }
         }
+        if let Some(file) = marker_file.as_mut()
+            && (stopping || frames - safe_frames >= u64::from(rate) / CHECKPOINTS_PER_SEC)
+        {
+            file.write(&markers[safe_markers..])?;
+            writer.checkpoint()?;
+            (safe_frames, safe_markers) = (frames, markers.len());
+        }
         if stopping {
-            break;
+            return Ok((frames, markers));
         }
         std::thread::sleep(DRAIN_EVERY);
     }
-    let path = writer.finish().map_err(|e| e.to_string())?;
-    Ok(RawTake { path, frames, markers })
 }
 
 /// Arms capture on every armed input and starts playback (with count-in).
@@ -126,15 +168,10 @@ pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     if armed.is_empty() && !allow_no_inputs {
         return Err(ApiError::new("no_armed_input", "arm at least one input to record"));
     }
-    // Recording again over an input replaces its previous take: those takes
-    // are silenced while recording (the song reload afterwards restores the
-    // mix) and do not count against the limit.
-    let replaced: Vec<usize> = take_names
-        .iter()
-        .enumerate()
-        .filter(|(_, name)| armed.iter().any(|(i, _, _)| take_name(&i.config.name) == **name))
-        .map(|(j, _)| j)
-        .collect();
+    // Replaced takes are silenced while recording (the song reload afterwards
+    // restores the mix) and do not count against the limit.
+    let armed_names: Vec<&str> = armed.iter().map(|(i, _, _)| i.config.name.as_str()).collect();
+    let replaced = replaced_takes(state.phone, &take_names, &armed_names);
     let kept = existing_takes - replaced.len();
     if kept + armed.len() > MAX_TAKES || stems + kept + armed.len() > MAX_TRACKS {
         return Err(ApiError::new("too_many_takes", "delete some takes first"));
@@ -155,12 +192,15 @@ pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
         }
         stream.controls.overflowed.store(false, Ordering::Relaxed);
         let rate = stream.info.sample_rate;
-        let path = ws.tmp_dir().join(format!("rec-{}.wav", random_suffix()));
+        let capture = if state.phone { Some(create_capture(state, &song_id, rate)?) } else { None };
+        let marker_file = capture.as_ref().map(Capture::marker_writer).transpose()?;
+        let scratch = || ws.tmp_dir().join(format!("rec-{}.wav", random_suffix()));
+        let path = capture.as_ref().map_or_else(scratch, Capture::audio_path);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
             .name("joshua-take-writer".into())
-            .spawn(move || write_raw(&rx, path, rate, &stop_t))
+            .spawn(move || write_raw(&rx, path, rate, &stop_t, marker_file))
             .map_err(|e| ApiError::new("recording", e.to_string()))?;
         stream.controls.set_recording(true);
         started.push(ActiveInput {
@@ -169,6 +209,7 @@ pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
             controls: Arc::clone(&stream.controls),
             stop,
             thread,
+            capture,
         });
     }
     drop(inputs);
@@ -179,9 +220,139 @@ pub fn start(state: &AppState, allow_no_inputs: bool) -> ApiResult<i64> {
     Ok(start_pos)
 }
 
+/// Indices of the takes a new recording replaces: those of the same inputs,
+/// which are deleted. On a phone it is all that are heard, and they stay in
+/// the song's history.
+fn replaced_takes(phone: bool, take_names: &[String], armed: &[&str]) -> Vec<usize> {
+    let is_replaced = |name: &str| phone || armed.iter().any(|input| take_name(input) == name);
+    (0..take_names.len()).filter(|i| is_replaced(&take_names[*i])).collect()
+}
+
+/// Makes the folder of a phone recording. The latency is not known yet: see
+/// [`note_latency`].
+fn create_capture(state: &AppState, song_id: &str, input_rate: u32) -> ApiResult<Capture> {
+    let song_rate = lock(&state.current).as_ref().map(|s| s.session_rate).ok_or_else(ApiError::no_song)?;
+    let created_unix = unix_now();
+    let info = CaptureInfo { song_id: song_id.to_owned(), created_unix, input_rate, song_rate, latency_frames: 0.0 };
+    Ok(Capture::create(&state.workspace()?, &info)?)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 /// Whether a recording is running.
 pub fn is_recording(state: &AppState) -> bool {
     lock(&state.recording).is_some()
+}
+
+/// How the phone app's recording is doing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    /// Frames the microphone delivered since it was opened.
+    pub frames: u64,
+    /// Nothing more is written (the disk is full).
+    pub writer_gone: bool,
+    /// The system changed the microphone since the last look.
+    pub device_changed: bool,
+}
+
+/// Progress of the recording kept in `capture`, unless it is over.
+pub fn progress(state: &AppState, capture: &str) -> Option<Progress> {
+    let recording = lock(&state.recording);
+    let input = recording.as_ref()?.inputs.iter().find(|i| i.is_kept_in(capture))?;
+    Some(Progress {
+        frames: input.controls.frames(),
+        writer_gone: input.thread.is_finished(),
+        device_changed: input.controls.take_device_changed(),
+    })
+}
+
+/// Writes the latency down with the phone app's recording, so that it can be
+/// aligned even if the app is closed. The devices report it once the sound
+/// flows. Changes after that belong to another device and are not followed.
+pub fn note_latency(state: &AppState) {
+    let Some((song_rate, output)) = engine_clock(state) else { return };
+    for input in lock(&state.recording).iter().flat_map(|r| &r.inputs) {
+        let Some(capture) = &input.capture else { continue };
+        let Ok(info) = capture.info() else { continue };
+        if info.latency_frames != 0.0 {
+            continue;
+        }
+        let latency_frames = output + input_latency(&input.controls, song_rate);
+        if let Err(e) = capture.set_info(&CaptureInfo { latency_frames, ..info }) {
+            log::warn!("could not note the latency of the recording: {e}");
+        }
+    }
+}
+
+/// Sample rate the song plays at and output latency in its frames.
+fn engine_clock(state: &AppState) -> Option<(u32, f64)> {
+    lock(&state.engine).as_ref().map(|e| (e.info().sample_rate, e.output_latency_frames()))
+}
+
+fn input_latency(controls: &InputControls, song_rate: u32) -> f64 {
+    controls.latency_us.load(Ordering::Relaxed) as f64 * f64::from(song_rate) / 1e6
+}
+
+/// A phone recording that is over and on disk, not saved as a take yet.
+#[derive(Debug)]
+pub struct EndedCapture {
+    pub song_id: String,
+    /// Song position (session frames) when recording started.
+    pub start_pos: i64,
+    pub capture: Capture,
+    pub overflowed: bool,
+}
+
+/// The id of the phone recording in progress.
+pub fn active_capture(state: &AppState) -> Option<String> {
+    let recording = lock(&state.recording);
+    recording.as_ref()?.inputs.iter().find_map(|i| i.capture.as_ref()).map(|c| c.id().to_owned())
+}
+
+/// Ends the recording kept in `capture` and the playback, and waits until
+/// everything that arrived is on disk. `None` if it is over already.
+pub fn stop_capture(state: &AppState, capture: &str) -> Option<EndedCapture> {
+    let rec = lock(&state.recording).take_if(|r| r.inputs.iter().any(|i| i.is_kept_in(capture)))?;
+    end_playback(state, &rec);
+    let mut ended = None;
+    for mut input in rec.inputs {
+        let kept = input.capture.take();
+        let overflowed = input.controls.overflowed.load(Ordering::Relaxed);
+        input.finish_writing(); // what it says about the file is read from the disk
+        ended = ended.or(kept.map(|c| (c, overflowed)));
+    }
+    let (capture, overflowed) = ended?;
+    Some(EndedCapture { song_id: rec.song_id, start_pos: rec.start_pos, capture, overflowed })
+}
+
+fn end_playback(state: &AppState, rec: &ActiveRecording) {
+    for input in &rec.inputs {
+        input.controls.set_recording(false);
+    }
+    if let Ok(shared) = state.shared() {
+        shared.pause();
+    }
+}
+
+impl ActiveInput {
+    fn is_kept_in(&self, capture: &str) -> bool {
+        self.capture.as_ref().is_some_and(|c| c.id() == capture)
+    }
+
+    /// Waits until the writer has written the rest. `None` if it failed.
+    fn finish_writing(self) -> Option<RawTake> {
+        self.stop.store(true, Ordering::Release);
+        match self.thread.join() {
+            Ok(Ok(raw)) => Some(raw),
+            Ok(Err(e)) => {
+                log::warn!("take writer failed: {e}");
+                None
+            }
+            Err(_) => None,
+        }
+    }
 }
 
 /// Outcome of [`stop`].
@@ -202,17 +373,9 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
     let Some(rec) = lock(&state.recording).take() else {
         return Err(ApiError::new("recording", "not recording"));
     };
-    for input in &rec.inputs {
-        input.controls.set_recording(false);
-    }
-    if let Ok(shared) = state.shared() {
-        shared.pause();
-    }
+    end_playback(state, &rec);
     let ws = state.workspace()?;
-    let (out_rate, out_latency) = lock(&state.engine)
-        .as_ref()
-        .map(|e| (e.info().sample_rate, e.output_latency_frames()))
-        .ok_or_else(ApiError::no_audio)?;
+    let (out_rate, out_latency) = engine_clock(state).ok_or_else(ApiError::no_audio)?;
     let offset_ms = f64::from(lock(&state.settings).record_offset_ms);
 
     let mut outcome = Stopped { song_id: rec.song_id.clone(), start_pos: rec.start_pos, ..Stopped::default() };
@@ -220,33 +383,26 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
     let mut project = ws.load_project(&rec.song_id)?;
     let song_len = (project.duration_secs * f64::from(out_rate)) as i64;
     let takes_dir = ws.takes_dir(&rec.song_id)?;
-    let mut next_id = project.takes.iter().filter_map(|t| t.id[5..].parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let mut next_id = next_take_number(project.takes.iter());
 
     for input in rec.inputs {
-        input.stop.store(true, Ordering::Release);
         outcome.overflowed |= input.controls.overflowed.load(Ordering::Relaxed);
-        let raw = match input.thread.join() {
-            Ok(Ok(raw)) => raw,
-            Ok(Err(e)) => {
-                log::warn!("take writer failed: {e}");
-                continue;
-            }
-            Err(_) => continue,
-        };
+        let (name, rate, controls) = (input.name.clone(), input.rate, Arc::clone(&input.controls));
+        let Some(raw) = input.finish_writing() else { continue };
         let result = (|| -> ApiResult<Option<(TakeSettings, Option<f32>)>> {
             if raw.frames < 16 {
                 return Ok(None);
             }
             let audio = decode_file(&raw.path, ws.limits())?;
-            let in_latency = input.controls.latency_us.load(Ordering::Relaxed) as f64 * f64::from(out_rate) / 1e6;
+            let in_latency = input_latency(&controls, out_rate);
             let latency = out_latency + in_latency + offset_ms * f64::from(out_rate) / 1000.0;
-            let Some(done) = finish_take(&audio, &raw.markers, input.rate, out_rate, latency, song_len)? else {
+            let Some(done) = finish_take(&audio, &raw.markers, rate, out_rate, latency, song_len)? else {
                 return Ok(None);
             };
             let saturated_db = done.saturated.map(|found| {
                 log::warn!(
                     "input {:?} arrived overdriven: {} stretches squashed at {:.1} dBFS",
-                    input.name,
+                    name,
                     found.tops,
                     found.ceiling_db()
                 );
@@ -261,12 +417,10 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
             next_id += 1;
             let settings = TakeSettings {
                 id,
-                name: take_name(&input.name),
+                name: take_name(&name),
                 file,
                 offset_secs: take.start as f64 / f64::from(out_rate),
-                created_unix: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
+                created_unix: unix_now(),
                 gain_db: 0.0,
                 pan: 0.0,
                 muted: false,
@@ -310,11 +464,11 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
 
 /// What becomes of one input's recording.
 #[derive(Debug)]
-struct FinishedTake {
+pub struct FinishedTake {
     /// The recording on the song's clock, as it is saved.
-    take: AlignedTake,
+    pub take: AlignedTake,
     /// Set when its loudest hits arrived squashed.
-    saturated: Option<Saturation>,
+    pub saturated: Option<Saturation>,
 }
 
 /// Everything that happens to a recording between the raw capture and the
@@ -328,7 +482,7 @@ struct FinishedTake {
 /// made kicks up to 8 dB louder than they were played).
 ///
 /// `None` when the song never played, or nothing of the take falls inside it.
-fn finish_take(
+pub fn finish_take(
     audio: &StereoBuffer,
     markers: &[Marker],
     in_rate: u32,
@@ -426,6 +580,14 @@ mod tests {
     }
 
     #[test]
+    fn only_a_phone_replaces_the_takes_of_other_inputs() {
+        let takes = ["Yamaha AG06MK2".to_owned(), "SPD-SX PRO".to_owned()];
+        assert_eq!(replaced_takes(false, &takes, &["SPD-SX PRO", "Guitar DI"]), [1]);
+        assert!(replaced_takes(false, &takes, &[]).is_empty());
+        assert_eq!(replaced_takes(true, &takes, &["iPhone"]), [0, 1]);
+    }
+
+    #[test]
     fn a_take_is_saved_as_it_arrived() {
         // The recording that showed "repairing" was a mistake: the first
         // swing of every kick arrives flat at 0.33, the rest is round.
@@ -471,7 +633,7 @@ mod tests {
         let rx = Arc::new(Mutex::new(rx));
         let stop = Arc::new(AtomicBool::new(false));
         let (rx_t, stop_t, path) = (Arc::clone(&rx), Arc::clone(&stop), dir.path().join("raw.wav"));
-        let writer = std::thread::spawn(move || write_raw(&rx_t, path, 48_000, &stop_t));
+        let writer = std::thread::spawn(move || write_raw(&rx_t, path, 48_000, &stop_t, None));
 
         controls.set_recording(true);
         let buffer: Vec<f32> = (0..512).flat_map(|i| [i as f32 / 1024.0, -0.5]).collect();
@@ -494,5 +656,39 @@ mod tests {
         assert_eq!(audio.frames(), 400 * 512);
         assert!((audio.right()[1000] + 0.5).abs() < 1e-4);
         assert!(!controls.overflowed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_phone_recording_is_readable_on_disk_while_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = joshua_core::workspace::Workspace::open(&dir.path().join("ws"), Default::default()).unwrap();
+        let info = CaptureInfo {
+            song_id: "song".into(),
+            created_unix: 1,
+            input_rate: 8_000,
+            song_rate: 8_000,
+            latency_frames: 0.0,
+        };
+        let capture = Capture::create(&ws, &info).unwrap();
+        let controls = Arc::new(InputControls::default());
+        let (mut tap, rx) = InputTap::new(Arc::clone(&controls), None).with_recorder(Arc::new(SharedState::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stop_t, path, markers) = (Arc::clone(&stop), capture.audio_path(), capture.marker_writer().unwrap());
+        let writer = std::thread::spawn(move || write_raw(&Mutex::new(rx), path, 8_000, &stop_t, Some(markers)));
+        controls.set_recording(true);
+        for _ in 0..10 {
+            tap.process(&[0.5f32; 800], 1);
+        }
+        // The app could be closed at any moment from here on.
+        let waiting = std::time::Instant::now();
+        while capture.length_secs() < 1.0 {
+            assert!(waiting.elapsed() < Duration::from_secs(10), "nothing readable on disk");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(capture.markers().unwrap().len() >= 9, "at most the newest one is on its way");
+        stop.store(true, Ordering::Release);
+        assert_eq!(writer.join().unwrap().unwrap().frames, 8_000);
+        let audio = capture.audio(ws.limits()).unwrap();
+        assert!(audio.frames() == 8_000 && audio.left().iter().all(|s| (s - 0.5).abs() < 1e-6));
     }
 }

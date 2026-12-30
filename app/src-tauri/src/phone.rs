@@ -78,6 +78,9 @@ pub async fn separate_song(app: AppHandle, id: String) -> ApiResult<()> {
 pub async fn free_song_space(app: AppHandle, id: String) -> ApiResult<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = phone_state(&app)?;
+        if crate::recorder::is_recording(&state) {
+            return Err(ApiError::new("recording", "stop the recording first"));
+        }
         let ws = state.workspace()?;
         // Not while a song is being loaded from those files.
         let _loading = lock(&state.load_lock);
@@ -95,7 +98,7 @@ pub async fn free_song_space(app: AppHandle, id: String) -> ApiResult<()> {
 
 /// The desktop app separates every song it imports and has more ways to
 /// change an open one, so these commands are the phone app's only.
-fn phone_state(app: &AppHandle) -> ApiResult<tauri::State<'_, AppState>> {
+pub fn phone_state(app: &AppHandle) -> ApiResult<tauri::State<'_, AppState>> {
     let state = app.state::<AppState>();
     if state.phone { Ok(state) } else { Err(ApiError::invalid("only in the phone app")) }
 }

@@ -73,7 +73,7 @@ pub struct DeviceView {
     pub is_default: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongView {
     pub project: SongProject,
@@ -92,6 +92,8 @@ pub struct SongListItem {
     pub cover: Option<String>,
     /// Space the separated instruments take (phone app).
     pub stems_bytes: u64,
+    /// Recordings that go away with the song (phone app).
+    pub takes: usize,
 }
 
 fn cover_url(ws: &Workspace, id: &str, thumbnail: bool) -> Option<String> {
@@ -252,7 +254,8 @@ pub fn list_songs(state: State<'_, AppState>) -> ApiResult<Vec<SongListItem>> {
         .map(|summary| {
             let cover = if summary.has_cover { cover_url(&ws, &summary.id, true) } else { None };
             let stems_bytes = if state.phone { joshua_core::stems::stems_bytes(&ws, &summary.id) } else { 0 };
-            SongListItem { summary, cover, stems_bytes }
+            let takes = if state.phone { joshua_core::takes::count(&ws, &summary.id) } else { 0 };
+            SongListItem { summary, cover, stems_bytes, takes }
         })
         .collect())
 }
@@ -398,6 +401,9 @@ pub fn cancel_job(app: AppHandle, state: State<'_, AppState>, id: u64) -> bool {
 #[tauri::command]
 pub fn delete_song(app: AppHandle, state: State<'_, AppState>, id: String) -> ApiResult<()> {
     let ws = state.workspace()?;
+    if state.phone {
+        crate::takes::forget_song(&state, &ws, &id)?;
+    }
     state.jobs.cancel_separation(&app, &id);
     {
         let mut current = lock(&state.current);

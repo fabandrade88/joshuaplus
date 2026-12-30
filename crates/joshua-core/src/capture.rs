@@ -92,9 +92,9 @@ impl Capture {
         let id = random_suffix();
         let dir = recordings.join(&id);
         std::fs::create_dir(&dir)?;
-        let json = serde_json::to_vec(info).map_err(|e| CoreError::Project(e.to_string()))?;
-        atomic_write(&dir, INFO_FILE, &json, false)?;
-        Ok(Self { id, dir })
+        let capture = Self { id, dir };
+        capture.set_info(info)?;
+        Ok(capture)
     }
 
     /// Finds the recording `id`, which may come from the interface.
@@ -133,6 +133,19 @@ impl Capture {
     /// I/O errors.
     pub fn marker_writer(&self) -> Result<MarkerWriter> {
         Ok(MarkerWriter { file: create_exclusive(&self.dir.join(MARKERS_FILE), false)?, bytes: Vec::new() })
+    }
+
+    /// Replaces the information: the latency is known only once the sound
+    /// flows.
+    ///
+    /// # Errors
+    /// Invalid `info`, I/O errors.
+    pub fn set_info(&self, info: &CaptureInfo) -> Result<()> {
+        if !info.is_valid() {
+            return Err(RejectReason::InvalidProject.into());
+        }
+        let json = serde_json::to_vec(info).map_err(|e| CoreError::Project(e.to_string()))?;
+        atomic_write(&self.dir, INFO_FILE, &json, false)
     }
 
     /// # Errors

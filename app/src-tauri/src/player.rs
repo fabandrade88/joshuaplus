@@ -7,6 +7,7 @@ use joshua_core::peaks::compute_peaks;
 use joshua_core::project::SongProject;
 use joshua_core::resample::resample;
 use joshua_core::security::resolve_within;
+use joshua_core::takes::heard_from_secs;
 use joshua_core::workspace::Workspace;
 use joshua_core::{Result, StereoBuffer};
 
@@ -51,7 +52,8 @@ pub fn build_session(ws: &Workspace, project: &SongProject, target_rate: u32) ->
 }
 
 /// Decodes the song's takes, resampled to `target_rate` and padded with
-/// silence up to their offset, so they line up with the stems. A missing or
+/// silence up to their offset, so they line up with the stems (one that was
+/// moved to before the song loses its beginning). A missing or
 /// broken take becomes silence (keeping channel indices stable) instead of
 /// failing the whole song.
 fn load_takes(
@@ -74,12 +76,13 @@ fn load_takes(
                 continue;
             }
         };
-        let offset = ((take.offset_secs * f64::from(target_rate)) as usize).min(song_len);
+        let from = heard_from_secs(song_dir, take, limits) * f64::from(target_rate);
+        let (offset, skip) = ((from.max(0.0) as usize).min(song_len), (-from).max(0.0) as usize);
         let (_, l, r) = buffer.into_parts();
-        let keep = song_len.saturating_sub(offset).min(l.len());
+        let keep = song_len.saturating_sub(offset).min(l.len().saturating_sub(skip));
         let pad = |src: &[f32]| {
             let mut v = vec![0.0f32; offset];
-            v.extend_from_slice(&src[..keep]);
+            v.extend(src.iter().skip(skip).take(keep));
             v
         };
         out.push(StereoBuffer::new(target_rate, pad(&l), pad(&r))?);

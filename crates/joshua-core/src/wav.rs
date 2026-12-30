@@ -78,6 +78,12 @@ impl StereoWavWriter {
         self.writer.as_mut().map_or(Ok(()), |w| w.flush().map_err(hound_err))
     }
 
+    /// Stops writing without deleting the `.part` file, for sound that must
+    /// not be lost because the disk is full.
+    pub fn leave(mut self) {
+        drop(self.writer.take()); // still writes what it can
+    }
+
     /// Finalises the header and renames the file into place.
     ///
     /// # Errors
@@ -169,6 +175,15 @@ mod tests {
         let back = decode_file(&path, &Limits::default()).unwrap();
         assert_eq!(back.frames(), 1_500);
         assert!((back.left()[999] - 0.25).abs() < 1e-6 && (back.left()[1_000] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_file_left_behind_keeps_its_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = StereoWavWriter::create(&dir.path().join("take.wav"), 44_100).unwrap();
+        w.write(&[0.25; 100], &[0.25; 100]).unwrap();
+        w.leave();
+        assert_eq!(wav_length(&dir.path().join("take.wav.part")).unwrap(), (44_100, 100));
     }
 
     #[test]

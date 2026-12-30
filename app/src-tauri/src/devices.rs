@@ -157,6 +157,39 @@ pub fn restart_inputs(state: &AppState) {
     }
 }
 
+/// Opens the only input a phone has, the one the system is using, armed and
+/// without monitoring. The desktop app has a list to choose from instead.
+/// Returns its sample rate.
+pub fn open_system_input(state: &AppState) -> ApiResult<u32> {
+    let no_input = || ApiError::new("no_input", "no microphone available");
+    let available = list_input_devices();
+    let dev = available.iter().find(|d| d.is_default).or(available.first()).ok_or_else(no_input)?;
+    let stream = InputStream::start(&dev.id, None, Some(state.shared()?)).map_err(|e| {
+        log::warn!("could not open the microphone: {e}");
+        no_input()
+    })?;
+    let sample_rate = stream.info.sample_rate;
+    let config = InputConfig {
+        device_id: stream.info.id.clone(),
+        name: stream.info.name.clone(),
+        first_channel: 0,
+        stereo: stream.info.channels >= 2,
+        monitor: false,
+        gain_db: 0.0,
+        armed: true,
+    };
+    stream.controls.set_routing(config.first_channel, config.stereo);
+    let live = LiveInput { config, stream: Some(stream), error: None, monitor_ok: false, direct_monitor: false };
+    *lock(&state.devices.inputs) = vec![live];
+    Ok(sample_rate)
+}
+
+/// Closes every input. The phone app holds the microphone only while it
+/// records.
+pub fn close_inputs(state: &AppState) {
+    lock(&state.devices.inputs).clear();
+}
+
 fn input_views(state: &AppState) -> Vec<InputView> {
     lock(&state.devices.inputs)
         .iter()
