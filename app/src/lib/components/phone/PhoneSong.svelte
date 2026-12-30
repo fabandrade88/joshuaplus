@@ -9,6 +9,7 @@
   import Icon from "../Icon.svelte";
   import StemIcon from "../StemIcon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
+  import PhoneExport from "./PhoneExport.svelte";
   import PhoneRecorder from "./PhoneRecorder.svelte";
   import PhoneTakes from "./PhoneTakes.svelte";
 
@@ -136,12 +137,13 @@
         (patch) => void app.updateMetronome(patch),
       )}
     </ul>
+    <PhoneExport songId={project.id} />
     {#if separated && stemsBytes > 0}
-      <button class="free" disabled={app.loadingId !== null || app.songHeld} onclick={() => app.freeSongSpace(project.id, project.title)}>
+      <button class="free" disabled={app.loadingId !== null || app.songHeld || app.exportProgress !== null} onclick={() => app.freeSongSpace(project.id, project.title)}>
         <Icon name="folder" size={18} />{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}
       </button>
     {/if}
-    <button class="delete" disabled={app.songHeld} onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
+    <button class="delete" disabled={app.songHeld || app.exportProgress !== null} onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
   </div>
 
   {#if takes.notice}
@@ -178,7 +180,7 @@
         <button class="play" aria-label={playing ? i18n.t("transport.pause") : i18n.t("transport.play")} disabled={!app.canPlay} onclick={() => app.togglePlay()}>
           <Icon name={playing ? "pause" : "play"} size={30} fill />
         </button>
-        <button class="icon record" aria-label={i18n.t("phone.record.start")} disabled={!takes.canRecord} onclick={() => takes.start()}>
+        <button class="icon record" aria-label={i18n.t("phone.record.start")} disabled={!takes.canRecord || app.exportProgress !== null} onclick={() => takes.start()}>
           <Icon name="record" size={28} fill />
         </button>
         <span class="sub tabular end">{formatTime(project.durationSecs)}</span>

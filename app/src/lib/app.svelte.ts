@@ -1058,16 +1058,23 @@ class AppStore {
     this.meters = [...view.project.tracks, ...(view.project.takes ?? [])].map(() => 0);
   }
 
-  async exportMix(includeClick: boolean): Promise<void> {
-    if (!this.song || this.exportProgress !== null) return;
+  /** Returns the path of the exported file. */
+  async exportMix(includeClick: boolean): Promise<string | undefined> {
+    if (!this.song || this.exportProgress !== null) return undefined;
     this.exportDialogOpen = false;
     this.exportProgress = 0;
     const path = await this.guard(() => api.exportMix(includeClick));
     this.exportProgress = null;
-    if (!path) return;
+    if (!path) return undefined;
     this.lastExport = path;
-    this.notify(i18n.t("export.done"));
+    if (!this.phone) this.notify(i18n.t("export.done"));
     void this.refreshExports();
+    return path;
+  }
+
+  /** Opens the phone's share sheet for an exported file. */
+  async shareExport(path: string): Promise<void> {
+    await this.guard(() => api.shareExport(path));
   }
 
   async revealExport(path = this.lastExport): Promise<void> {

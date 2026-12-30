@@ -103,6 +103,7 @@ pub fn run() {
             phone::import_picked,
             phone::separate_song,
             phone::free_song_space,
+            phone::share_export,
             catalog::add_catalog_folder,
             catalog::list_catalog,
             catalog::rescan_catalog_folder,

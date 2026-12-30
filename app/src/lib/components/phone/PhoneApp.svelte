@@ -32,6 +32,7 @@
       app.importing ||
         catalog.busy ||
         app.modelProgress !== null ||
+        app.exportProgress !== null ||
         app.transport.playing ||
         app.transport.countingIn ||
         app.songHeld,

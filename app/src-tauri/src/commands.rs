@@ -971,7 +971,7 @@ pub fn list_exports(state: State<'_, AppState>) -> ApiResult<ExportList> {
 }
 
 /// An exported file, checked to be inside the current export folder.
-fn export_file(state: &AppState, path: &str) -> ApiResult<PathBuf> {
+pub(crate) fn export_file(state: &AppState, path: &str) -> ApiResult<PathBuf> {
     let dir = state.export_dir()?;
     let canon = PathBuf::from(path).canonicalize().map_err(|_| ApiError::new("not_found", "file not found"))?;
     joshua_core::security::ensure_inside(&dir, &canon)?;

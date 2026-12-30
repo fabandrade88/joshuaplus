@@ -174,6 +174,16 @@ mockIPC(
         return params.get("update") === "1"
           ? { version: "0.6.0", url: "https://github.com/fabandrade88/joshuaplus/releases/tag/v0.6.0" }
           : null;
+      case "export_mix":
+        return (async () => {
+          for (let p = 0.02; p <= 1; p += 0.02) {
+            void emit("export-progress", p);
+            await new Promise((r) => setTimeout(r, params.get("slow") === "1" ? 1000 : 20));
+          }
+          return "/Users/musician/Music/Joshua+/Exports/Sunday Groove mix.wav";
+        })();
+      case "share_export":
+        return null;
       case "list_exports": {
         const dir = "/Users/musician/Music/Joshua+/Exports";
         const now = Math.floor(Date.now() / 1000);

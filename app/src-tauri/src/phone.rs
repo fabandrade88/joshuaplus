@@ -96,6 +96,17 @@ pub async fn free_song_space(app: AppHandle, id: String) -> ApiResult<()> {
     .map_err(|_| ApiError::new("internal", "freeing space crashed"))?
 }
 
+/// Opens the system's share sheet for an exported file.
+#[tauri::command]
+pub async fn share_export(app: AppHandle, path: String) -> ApiResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = crate::commands::export_file(&*phone_state(&app)?, &path)?;
+        crate::native::share_file(&app, &file)
+    })
+    .await
+    .map_err(|_| ApiError::new("internal", "sharing crashed"))?
+}
+
 /// The desktop app separates every song it imports and has more ways to
 /// change an open one, so these commands are the phone app's only.
 pub fn phone_state(app: &AppHandle) -> ApiResult<tauri::State<'_, AppState>> {
