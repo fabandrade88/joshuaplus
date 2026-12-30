@@ -17,8 +17,7 @@
 //!
 //! All buffers are allocated when a [`Stretcher`] is built.
 
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -26,13 +25,14 @@ use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 
 use super::attack::{Ear, Hearing};
+use super::queue::Queue;
 use super::resample::{Kernel, REACH};
 
 /// Frames per window: four of them overlap everywhere.
 const OVERLAP: usize = 4;
-/// Quieter bins than this (compared to the loudest one) follow their own
-/// frequency: they are too weak to carry phases on to their neighbours.
-const FAINT: f32 = 1e-5;
+/// Energy, compared to the loudest bin, below which the phase of a bin does
+/// not matter.
+const FAINT: f32 = 1e-10;
 /// Cuts the stretcher can know of at once. There is never more than one per
 /// [`Ear`] pause in a window.
 const CUTS: usize = 32;
@@ -58,49 +58,25 @@ struct Cut {
     at: Option<i64>,
 }
 
-/// A bin that can hand its phase on. The loudest one goes first.
-#[derive(Debug, Clone, Copy)]
-struct Known {
-    loudness: f32,
-    bin: usize,
-    /// It is from the frame before, not from this one.
-    before: bool,
-}
-
-impl PartialEq for Known {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
-    }
-}
-impl Eq for Known {}
-impl PartialOrd for Known {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for Known {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.loudness.total_cmp(&other.loudness)
-    }
-}
-
 /// What the phases of a frame are worked out from, bin by bin.
 #[derive(Debug, Clone)]
 struct Measured {
-    loudness: Vec<f32>,
-    phase: Vec<f32>,
+    energy: Vec<f32>,
+    /// Both sides together.
+    sound: Vec<Complex32>,
     /// Frequency of what is in the bin (radians per frame).
     pitch: Vec<f32>,
     /// Where in the window it sounds (frames from its middle).
     place: Vec<f32>,
-    /// The phase it gets.
-    laid: Vec<f32>,
+    /// How far its phase is turned.
+    turn: Vec<f32>,
 }
 
 impl Measured {
     fn new(bins: usize) -> Self {
         let zero = vec![0.0; bins];
-        Self { loudness: zero.clone(), phase: zero.clone(), pitch: zero.clone(), place: zero.clone(), laid: zero }
+        let sound = vec![Complex32::default(); bins];
+        Self { energy: zero.clone(), sound, pitch: zero.clone(), place: zero.clone(), turn: zero }
     }
 }
 
@@ -130,7 +106,9 @@ pub(crate) struct Stretcher {
     now: Measured,
     before: Measured,
     done: Vec<bool>,
-    known: BinaryHeap<Known>,
+    /// Bins that can hand their phase on: of this frame, and after them those
+    /// of the frame before.
+    known: Queue,
     /// Running sum of the energy over the bins, and the levels made of it.
     summed: Vec<f64>,
     levels: Vec<f32>,
@@ -200,7 +178,7 @@ impl Stretcher {
             now: Measured::new(bins),
             before: Measured::new(bins),
             done: vec![false; bins],
-            known: BinaryHeap::with_capacity(2 * bins),
+            known: Queue::new(2 * bins),
             summed: vec![0.0; bins + 1],
             levels: vec![0.0; bins],
             song: vec![[0.0; 2]; ring],
@@ -261,8 +239,8 @@ impl Stretcher {
     /// Takes in the next frames of the song.
     pub(crate) fn feed(&mut self, frames: &[[f32; 2]]) {
         for frame in frames {
-            let slot = self.fed.rem_euclid(self.song.len() as i64) as usize;
-            self.song[slot] = *frame;
+            let len = self.song.len();
+            self.song[slot(self.fed, len)] = *frame;
             self.fed += 1;
             if let Some(ago) = self.ear.hears(*frame) {
                 self.add_cut(self.fed - ago - self.ear.lead(), self.ear.lead());
@@ -298,8 +276,7 @@ impl Stretcher {
             self.lay_frame(pitch[1], way);
         }
         let ready = &self.ready;
-        let len = ready.len() as i64;
-        let sample = |w: i64| ready[w.rem_euclid(len) as usize];
+        let sample = |w: i64| ready[slot(w, ready.len())];
         let step = (pitch[1] - pitch[0]) / out.len().max(1) as f64;
         for (i, frame) in out.iter_mut().enumerate() {
             let pitch = pitch[0] + step * i as f64;
@@ -336,12 +313,12 @@ impl Stretcher {
         let silent = !self.take_frame(from.round() as i64, cut.from, next.map(|n| n.from), direct);
         if silent {
             // A muted instrument costs nothing.
-            self.now.loudness.fill(0.0);
-            self.now.laid.fill(0.0);
+            self.now.energy.fill(0.0);
+            self.now.turn.fill(0.0);
         } else {
             self.measure();
             if direct {
-                self.now.laid.copy_from_slice(&self.now.phase);
+                self.now.turn.fill(0.0);
             } else {
                 let stretched = self.hop as f64 / (from - self.taken).max(1.0);
                 self.lay_phases(stretched.min(16.0) as f32);
@@ -394,7 +371,7 @@ impl Stretcher {
                 at = 2 * first - at;
             }
             let inside = at < end.min(self.fed) && at > self.fed - len;
-            let [l, r] = if inside { self.song[at.rem_euclid(len) as usize] } else { [0.0; 2] };
+            let [l, r] = if inside { self.song[slot(at, self.song.len())] } else { [0.0; 2] };
             sounds |= l != 0.0 || r != 0.0;
             let sample = Complex32::new(l, r);
             // The middle of the window at 0, so phases are those of the middle.
@@ -411,7 +388,7 @@ impl Stretcher {
         sounds
     }
 
-    /// Loudness, phase, frequency and place of what is in every bin.
+    /// Energy, frequency and place of what is in every bin.
     fn measure(&mut self) {
         let (n, half) = (self.window, self.window as f32 / 2.0);
         for bin in 0..=n / 2 {
@@ -431,54 +408,56 @@ impl Stretcher {
                 let [left, right] = sides(frame, bin);
                 left * l + right * r
             };
-            let sound = of(&self.sound);
-            let power = sound.norm_sqr().max(1e-24);
-            self.now.loudness[bin] = energy.sqrt();
-            self.now.phase[bin] = sound.arg();
-            let pitch = TAU * bin as f32 / n as f32 - (of(&self.sloped) * sound.conj()).im / power;
+            let sound = left * l + right * r;
+            let weight = 1.0 / sound.norm_sqr().max(1e-24);
+            let pitch = TAU * bin as f32 / n as f32 - (of(&self.sloped) * sound.conj()).im * weight;
+            self.now.energy[bin] = energy;
+            self.now.sound[bin] = sound;
             self.now.pitch[bin] = pitch.clamp(0.0, PI);
-            self.now.place[bin] = ((of(&self.ramped) * sound.conj()).re / power).clamp(-half, half);
+            self.now.place[bin] = ((of(&self.ramped) * sound.conj()).re * weight).clamp(-half, half);
         }
     }
 
-    /// Works out the phases of a frame that is laid down `hop` after the last
-    /// one, with its content spread by the factor `stretched`.
+    /// Works out how far the phases of a frame have to be turned that is laid
+    /// down `hop` after the last one, with its content spread by the factor
+    /// `stretched`.
     fn lay_phases(&mut self, stretched: f32) {
-        let hop = self.hop as f32;
         let (now, before) = (&mut self.now, &self.before);
-        let loudest = now.loudness.iter().chain(&before.loudness).fold(0.0f32, |a, b| a.max(*b));
-        self.known.clear();
-        for bin in 0..now.loudness.len() {
-            let faint = now.loudness[bin] <= loudest * FAINT;
+        let bins = now.energy.len();
+        let loudest = now.energy.iter().chain(&before.energy).fold(0.0f32, |a, b| a.max(*b));
+        self.known.restart(loudest);
+        for bin in 0..bins {
+            let faint = now.energy[bin] <= loudest * FAINT;
             self.done[bin] = faint;
             if faint {
-                now.laid[bin] = before.laid[bin] + hop * now.pitch[bin];
+                now.turn[bin] = 0.0;
             } else {
-                self.known.push(Known { loudness: before.loudness[bin], bin, before: true });
+                self.known.push(bins + bin, before.energy[bin]);
             }
         }
         let spread = TAU / self.window as f32 * (stretched - 1.0);
-        while let Some(Known { bin, before: old, .. }) = self.known.pop() {
-            if old {
+        while let Some(number) = self.known.pop() {
+            if let Some(bin) = number.checked_sub(bins) {
                 if !self.done[bin] {
-                    now.laid[bin] = before.laid[bin] + hop * 0.5 * (before.pitch[bin] + now.pitch[bin]);
+                    // A tone goes on: by as much as its frequency says, not by
+                    // as much as it did in the song.
+                    let on = self.hop as f32 * 0.5 * (before.pitch[bin] + now.pitch[bin]);
+                    let did = (now.sound[bin] * before.sound[bin].conj()).arg();
+                    let turn = before.turn[bin] + on - did;
+                    now.turn[bin] = turn - (turn / TAU).round() * TAU;
                     self.done[bin] = true;
-                    self.known.push(Known { loudness: now.loudness[bin], bin, before: false });
+                    self.known.push(bin, now.energy[bin]);
                 }
                 continue;
             }
+            let bin = number;
             for (to, up) in [(bin.wrapping_sub(1), -1.0), (bin + 1, 1.0)] {
                 if self.done.get(to) == Some(&false) {
-                    let place = 0.5 * (now.place[bin] + now.place[to]);
-                    now.laid[to] = now.laid[bin] + (now.phase[to] - now.phase[bin]) - up * spread * place;
+                    now.turn[to] = now.turn[bin] - up * spread * 0.5 * (now.place[bin] + now.place[to]);
                     self.done[to] = true;
-                    self.known.push(Known { loudness: now.loudness[to], bin: to, before: false });
+                    self.known.push(to, now.energy[to]);
                 }
             }
-        }
-        // Large numbers would lose their decimals.
-        for phase in &mut now.laid {
-            *phase -= (*phase / TAU).round() * TAU;
         }
     }
 
@@ -486,11 +465,11 @@ impl Stretcher {
     /// timbre with the notes, so the timbre is moved back beforehand. The
     /// loudness of the frame does not change.
     fn keep_timbre(&mut self, pitch: f32) {
-        let bins = self.now.loudness.len();
+        let bins = self.now.energy.len();
         let mut sum = 0.0f64;
-        for (energy, loudness) in self.summed.iter_mut().zip(&self.now.loudness) {
-            *energy = sum;
-            sum += f64::from(loudness * loudness);
+        for (below, energy) in self.summed.iter_mut().zip(&self.now.energy) {
+            *below = sum;
+            sum += f64::from(*energy);
         }
         self.summed[bins] = sum;
         // Averages wide enough to see no single harmonics.
@@ -503,12 +482,12 @@ impl Stretcher {
         }
         let gain = |bin: usize| {
             let there = ((bin as f32 * pitch) as usize).min(bins - 1);
-            (self.levels[there] / self.levels[bin]).sqrt().clamp(0.1, 4.0)
+            (self.levels[there] / self.levels[bin]).clamp(0.01, 16.0)
         };
-        let after: f32 = self.now.loudness.iter().enumerate().map(|(i, l)| (l * gain(i)).powi(2)).sum();
-        let even = if after > 0.0 { (sum as f32 / after).sqrt() } else { 1.0 };
+        let after: f32 = self.now.energy.iter().enumerate().map(|(i, e)| e * gain(i)).sum();
+        let even = if after > 0.0 { sum as f32 / after } else { 1.0 };
         for bin in 0..bins {
-            let gain = gain(bin) * even;
+            let gain = (gain(bin) * even).sqrt();
             self.sound[bin] *= gain;
             if bin > 0 && 2 * bin < self.window {
                 self.sound[self.window - bin] *= gain;
@@ -521,7 +500,7 @@ impl Stretcher {
     fn turn(&mut self) {
         let n = self.window;
         for bin in 0..=n / 2 {
-            let turn = Complex32::from_polar(1.0, self.now.laid[bin] - self.now.phase[bin]);
+            let turn = Complex32::from_polar(1.0, self.now.turn[bin]);
             let [left, right] = sides(&self.sound, bin).map(|side| side * turn);
             let i = Complex32::new(0.0, 1.0);
             self.sound[bin] = left + i * right;
@@ -534,7 +513,7 @@ impl Stretcher {
 
     /// Adds the frame to the output between its two cuts.
     fn add_frame(&mut self, cut: i64, next: Option<i64>, direct: bool) {
-        let (n, len) = (self.window, self.sum.len() as i64);
+        let (n, len) = (self.window, self.sum.len());
         let from = if direct { cut } else { cut + self.attack };
         let fade = self.fade as f32;
         let scale = 1.0 / n as f32;
@@ -545,7 +524,7 @@ impl Stretcher {
             let weight = self.hann[i] * rise * fall;
             if weight > 0.0 {
                 let sample = self.sound[(i + n / 2) % n] * (scale * weight);
-                let (sum, weights) = &mut self.sum[at.rem_euclid(len) as usize];
+                let (sum, weights) = &mut self.sum[slot(at, len)];
                 sum[0] += sample.re;
                 sum[1] += sample.im;
                 *weights += self.hann[i] * weight;
@@ -555,13 +534,17 @@ impl Stretcher {
 
     /// No later frame reaches the output before `end`.
     fn finish_to(&mut self, end: i64) {
-        let len = self.sum.len() as i64;
         for at in end - self.hop as i64..end {
-            let slot = at.rem_euclid(len) as usize;
+            let slot = slot(at, self.sum.len());
             let (sum, weights) = std::mem::take(&mut self.sum[slot]);
             self.ready[slot] = if weights > 1e-6 { sum.map(|s| s / weights) } else { [0.0; 2] };
         }
     }
+}
+
+/// Slot of a frame in a ring, whose length is a power of two.
+fn slot(at: i64, len: usize) -> usize {
+    at as usize & (len - 1)
 }
 
 /// Both sides of a transform that carries them in its real and imaginary part.

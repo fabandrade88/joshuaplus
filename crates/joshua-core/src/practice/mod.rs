@@ -15,6 +15,7 @@
 
 mod attack;
 mod clock;
+mod queue;
 mod resample;
 mod stretch;
 
