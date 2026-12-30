@@ -112,8 +112,7 @@ final class Camera: NSObject {
   /// The interface has to be transparent where the picture is to be seen.
   private static func letThrough(_ webview: WKWebView, _ on: Bool) {
     webview.isOpaque = !on
-    webview.backgroundColor = on ? .clear : .systemBackground
-    webview.scrollView.backgroundColor = on ? .clear : .systemBackground
+    webview.setBackground(on ? .clear : .interface)
   }
 
   func close(_ webview: WKWebView?, _ done: @escaping () -> Void) {

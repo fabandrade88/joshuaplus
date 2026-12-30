@@ -19,7 +19,13 @@ final class PhonePlugin: Plugin {
   /// The system's sound calls block, some for a good part of a second.
   private let soundQueue = DispatchQueue(label: "joshua.sound", qos: .userInitiated)
 
-  override func load(webview: WKWebView) { self.webview = webview }
+  override func load(webview: WKWebView) {
+    self.webview = webview
+    // The interface keeps clear of the status bar by itself. With iOS doing it
+    // as well, an iPad showed a white strip at the bottom, as high as that bar.
+    webview.scrollView.contentInsetAdjustmentBehavior = .never
+    webview.setBackground(.interface)
+  }
 
   // MARK: Events
 
