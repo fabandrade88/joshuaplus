@@ -10,7 +10,7 @@ Applies to the Joshua+ desktop and phone apps. Last updated: 2026-12-30.
 |---|---|---|---|
 | Separation engine | Once. The phone app asks first; the desktop app downloads it with the first import or from Settings | A download request | Hugging Face (huggingface.co) |
 | New version check (desktop only) | At start and a few times a day; can be turned off in Settings | A request for the latest release | GitHub (github.com) |
-| Lyrics (desktop only) | When you turn lyrics on | The song's title, artist, album and duration | LRCLIB (lrclib.net) |
+| Lyrics | Desktop: when you turn lyrics on. Phone: only when you tap "Look up lyrics", for that song | The song's title, artist, album and duration | LRCLIB (lrclib.net) |
 | Cloud separation (desktop only) | Only if you add your own LALAL.AI key and choose it | The song you import, and your key | LALAL.AI (lalal.ai) |
 
 As with any internet request, the service you reach sees your IP address. What it does with it is described in its own privacy policy. Separating songs with the built-in engine happens entirely on your device.

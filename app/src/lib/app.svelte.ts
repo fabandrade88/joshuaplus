@@ -995,8 +995,8 @@ class AppStore {
     this.lyrics = null;
     this.lyricsStatus = "loading";
     try {
-      // The phone app has the lyrics the user pasted and looks up none.
-      const l = await api.getLyrics(!this.phone, refresh);
+      // The phone app looks a song up only when asked to (`refresh`).
+      const l = await api.getLyrics(!this.phone || refresh, refresh);
       if (this.lyricsFor !== id) return;
       this.lyrics = l;
       this.lyricsStatus = l ? "ready" : "none";

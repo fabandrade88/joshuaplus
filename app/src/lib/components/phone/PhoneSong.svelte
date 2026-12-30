@@ -355,9 +355,10 @@
   }
   .controls {
     display: grid;
-    grid-template-columns: 1fr 44px 64px 44px 44px 1fr;
+    grid-template-columns: 1fr 44px auto 44px 44px 1fr;
     align-items: center;
-    gap: clamp(4px, 3.2vw, 12px);
+    /* From 320 px (room for "12:34" on both sides) to 375 px. */
+    gap: clamp(4px, 14.5vw - 42px, 12px);
   }
   .end {
     text-align: right;
@@ -385,7 +386,7 @@
   .play {
     display: grid;
     place-items: center;
-    width: 64px;
+    width: clamp(52px, 22vw - 18px, 64px);
     height: 64px;
     border-radius: var(--radius-l);
     background: var(--accent);

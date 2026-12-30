@@ -39,6 +39,13 @@
     void app.clearLoop();
   }
 
+  /** The song whose lyrics were looked up, so that "nothing found" is said only then. */
+  let lookedUp = $state("");
+  function lookUp(): void {
+    lookedUp = project?.id ?? "";
+    void app.loadLyrics(true);
+  }
+
   /** The lyrics while they are typed. */
   let draft = $state<string | null>(null);
   async function save(): Promise<void> {
@@ -90,10 +97,26 @@
           <button class="option on" onclick={save}>{i18n.t("guide.save")}</button>
         </div>
       {:else}
-        {#if app.lyricsStatus === "none"}<p>{i18n.t("phone.lyrics.none")}</p>{/if}
+        {#if !app.lyrics}
+          <p role="status">
+            {#if app.lyricsStatus === "loading" && lookedUp === project?.id}
+              {i18n.t("guide.lyricsLoading")}
+            {:else if app.lyricsStatus === "offline"}
+              {i18n.t("guide.lyricsOffline")}
+            {:else if app.lyricsStatus === "none" && lookedUp === project?.id}
+              {i18n.t("guide.lyricsNone", { title: project?.title ?? "" })}
+            {:else}
+              {i18n.t("phone.lyrics.none")}
+            {/if}
+          </p>
+          <button class="option on" disabled={app.lyricsStatus === "loading"} onclick={lookUp}>{i18n.t("phone.lyrics.lookUp")}</button>
+          <p>{i18n.t("phone.lyrics.lookUpHint")}</p>
+        {/if}
         <div class="row">
           <button class="option" onclick={edit}>{i18n.t(app.lyrics ? "guide.edit" : "guide.paste")}</button>
         </div>
+        {#if app.lyrics?.instrumental}<p>{i18n.t("guide.instrumental")}</p>{/if}
+        {#if app.lyrics?.source === "lrclib"}<p>{i18n.t("guide.fromLrclib")}</p>{/if}
         {#if app.lyrics?.synced.length}
           <div class="row between">
             <button class="option key" aria-label={i18n.t("guide.earlier")} onclick={() => app.nudgeLyrics(-0.5)}>−</button>

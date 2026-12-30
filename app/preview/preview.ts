@@ -328,6 +328,8 @@ mockIPC(
         return { version: 1, key: "G", chords, bpm: BPM, firstBeat: beats[0] ?? 0 };
       }
       case "get_lyrics": {
+        // &lyrics=0: a song without any, until they are looked up.
+        if (params.get("lyrics") === "0" && !(args as { refresh?: boolean })?.refresh) return null;
         const words = [
           "Sunday morning, light comes through the door",
           "We play it loud like we never did before",

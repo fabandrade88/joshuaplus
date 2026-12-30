@@ -7,9 +7,10 @@
 //! kept in the song's directory (`lyrics.json`) and shows offline from then
 //! on; the user can also paste lyrics. With "download lyrics automatically"
 //! on, a background worker looks up every song of the library that has none
-//! yet (one request a second), and tries again later when offline. Chords
-//! never leave the machine: they are recognised from the stems and kept in
-//! `chords.json`.
+//! yet (one request a second), and tries again later when offline. The phone
+//! app looks up one song at a time, when the user taps the button for it.
+//! Chords never leave the machine: they are recognised from the stems and
+//! kept in `chords.json`.
 
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -35,6 +36,9 @@ const LRCLIB: &str = "https://lrclib.net/api";
 const DURATION_TOLERANCE_SECS: f64 = 4.0;
 /// A song whose lyrics were not found is looked up again after this long.
 const MISS_RETRY_SECS: u64 = 14 * 24 * 3600;
+/// LRCLIB bans clients that ignore its `Retry-After`. A longer one ends the
+/// lookup.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(10);
 /// Background pass: pause between songs, and between passes.
 const PREFETCH_GAP: Duration = Duration::from_secs(1);
 const PREFETCH_EVERY: Duration = Duration::from_secs(30 * 60);
@@ -62,6 +66,13 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// How long a busy server is left alone before the next try: as long as we
+/// planned to, or as long as it asks for. `None`: longer than the user waits.
+fn pause(planned: Duration, retry_after: Option<&str>) -> Option<Duration> {
+    let asked = retry_after.and_then(|s| s.trim().parse().ok()).map_or(Duration::ZERO, Duration::from_secs);
+    (asked <= MAX_RETRY_AFTER).then(|| planned.max(asked))
+}
+
 /// GET with the query; a busy server (it often is, briefly) gets two more
 /// tries, a little further apart each time.
 fn get(agent: &ureq::Agent, path: &str, query: &[(&str, String)]) -> Result<Option<String>, String> {
@@ -79,10 +90,13 @@ fn get(agent: &ureq::Agent, path: &str, query: &[(&str, String)]) -> Result<Opti
                 return Ok(Some(body));
             }
             404 => return Ok(None),
-            503 | 502 | 429 => match backoff.next() {
-                Some(ms) => std::thread::sleep(Duration::from_millis(ms)),
-                None => return Err("server busy".to_owned()),
-            },
+            503 | 502 | 429 => {
+                let asked = res.headers().get("retry-after").and_then(|v| v.to_str().ok());
+                match backoff.next().and_then(|ms| pause(Duration::from_millis(ms), asked)) {
+                    Some(wait) => std::thread::sleep(wait),
+                    None => return Err("server busy".to_owned()),
+                }
+            }
             s => return Err(format!("HTTP {s}")),
         }
     }
@@ -226,7 +240,7 @@ pub fn start_prefetch(app: AppHandle) {
         wait(Duration::from_secs(10));
         loop {
             let state = app.state::<AppState>();
-            let enabled = lock(&state.settings).lyrics_auto;
+            let enabled = lock(&state.settings).lyrics_auto && !state.phone;
             let next = match (enabled, state.workspace()) {
                 (true, Ok(ws)) => match prefetch_pass(&app, &ws) {
                     Ok(()) => PREFETCH_EVERY,
@@ -288,11 +302,12 @@ pub async fn get_lyrics(app: AppHandle, online: bool, refresh: Option<bool>) -> 
         let state = app.state::<AppState>();
         let (ws, project, _) = flush_and_project(&state)?;
         let dir = ws.song_dir(&project.id)?;
-        if !refresh.unwrap_or(false) && !needs_lookup(&dir) {
+        let asked = refresh.unwrap_or(false);
+        if !asked && !needs_lookup(&dir) {
             return Ok(read_json::<Lyrics>(&dir, LYRICS_FILE).filter(|l| !l.is_miss()));
         }
-        // The phone app only has what the user pasted.
-        if !online || state.phone {
+        // The phone app asks nobody by itself.
+        if !online || (state.phone && !asked) {
             return Ok(None);
         }
         match lookup_and_store(&dir, &project) {
@@ -444,6 +459,16 @@ mod tests {
         let l = fetch(&p).unwrap().unwrap();
         assert!(l.synced.len() > 20, "{} synced lines", l.synced.len());
         println!("{:?}", &l.synced[..3]);
+    }
+
+    #[test]
+    fn a_busy_server_is_left_alone_as_long_as_it_asks() {
+        let planned = Duration::from_millis(1500);
+        assert_eq!(pause(planned, None), Some(planned));
+        assert_eq!(pause(planned, Some("1")), Some(planned));
+        assert_eq!(pause(planned, Some("7")), Some(Duration::from_secs(7)));
+        assert_eq!(pause(planned, Some("120")), None);
+        assert_eq!(pause(planned, Some("Wed, 30 Dec 2026 18:00:00 GMT")), Some(planned));
     }
 
     #[test]

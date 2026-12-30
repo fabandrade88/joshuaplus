@@ -46,9 +46,9 @@ The Simulator runs the real app, Swift included: `pnpm tauri ios build --debug -
   - *Everything is off for a new take.* Room, tone and body are behind the picture of the take's channel, and "Balance" is a button; nothing of it runs by itself.
   - *Balance* changes levels only, never the tone.
   - *A take goes up to +30 dB* (`project::MAX_TAKE_DB`), a stem to +6. A record is mastered and a take is not: three real drum takes needed 11.5 to 18.6 dB to be as loud as the record's drums, and 17 to 24 dB to be as loud as the whole record. Its hits are then up to 11 dB above what a device can play, so on phones the output has the look-ahead limiter of the exports (`Processor::with_limiter`) in place of the soft clipper. It delays the sound by 5 ms, which `note_output` adds, so takes stay in time.
-  - *Lyrics* are only what the user pastes. The phone app looks nothing up (`guide::get_lyrics`), see Guideline 5.2.2 below.
+  - *Lyrics* are what the user pastes, or what LRCLIB has when the user taps "Look up lyrics" (`guide::get_lyrics`). Nothing is looked up by itself, and no other song's lyrics are fetched. See Guideline 5.2.2 below.
   - *A loop ends* when the microphone opens or a take is changed: the song is loaded again.
-- **Left out for now:** MIDI, several inputs at once, the video studio (texts, picture formats, cuts), looking up lyrics, cloud separation, update check.
+- **Left out for now:** MIDI, several inputs at once, the video studio (texts, picture formats, cuts), cloud separation, update check.
 
 ## Recording on a phone
 
@@ -148,7 +148,7 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 | Guideline 2.5.14 | Consent and a visible sign while recording | Done: the system asks at the first recording and at the first video; a red bar with the time and the level stays on the screen until microphone and camera are closed |
 | Guideline 5.1.1 (ii) | Purpose strings match what the app does | The phone app has its own texts for the microphone, the camera and adding to Photos ("Save Video" in the share sheet), in three languages (`Info.ios.plist`, `ios/*.lproj`) |
 | Guideline 3.1.1 | No license keys to unlock features | Cloud separation (own key) is not in the phone app |
-| Guidelines 5.2.2, 5.2.3 | Authorisation for third-party services; no media downloads | The phone app looks up no lyrics, it shows what the user pasted; only the user's own files |
+| Guidelines 5.2.2, 5.2.3 | Authorisation for third-party services; no media downloads | LRCLIB: "openly accessible to all users and applications" ([docs](https://lrclib.net/docs)); the app names itself in every request and obeys `Retry-After`. Before submitting: register the app in LRCLIB's developer portal and give App Review the authorisation document it issues. LRCLIB says nothing about the rights to the texts themselves (5.2.1). If Apple objects, `phone.lyrics.lookUp` and `asked` in `get_lyrics` go, and pasting stays. Media: only the user's own files |
 | Guideline 2.3.10 | No mention of other mobile platforms | Keep phone texts neutral |
 | Guideline 2.1 | Complete and tested on a device | Remove the "beta" mark from the phone app before submitting |
 | Privacy manifest | Collected data and required reason API | `ios/PrivacyInfo.xcprivacy`; compare with Xcode's privacy report |
