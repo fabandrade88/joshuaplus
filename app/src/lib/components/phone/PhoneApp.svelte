@@ -9,11 +9,13 @@
   import { microphone } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
+  import { videoEditor } from "../../videoEditor.svelte";
   import PhoneAbout from "./PhoneAbout.svelte";
   import PhoneCamera from "./PhoneCamera.svelte";
   import PhoneInput from "./PhoneInput.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
   import PhoneSong from "./PhoneSong.svelte";
+  import PhoneVideoEdit from "./PhoneVideoEdit.svelte";
 
   onMount(() => {
     document.documentElement.classList.add("phone");
@@ -64,6 +66,8 @@
     <PhoneCamera />
   {:else if microphone.choosing}
     <PhoneInput />
+  {:else if app.view.kind === "song" && videoEditor.film}
+    <PhoneVideoEdit film={videoEditor.film} />
   {:else if app.view.kind === "song" && app.song}
     <PhoneSong />
   {:else if app.view.kind === "about"}

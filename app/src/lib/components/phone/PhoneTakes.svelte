@@ -10,6 +10,7 @@
   import { MAX_SHIFT_MS, SHIFT_STEP_MS, takes } from "../../phoneTakes.svelte";
   import { takeVideo } from "../../takeVideo.svelte";
   import type { TakeEntry } from "../../types";
+  import { videoEditor } from "../../videoEditor.svelte";
   import Icon from "../Icon.svelte";
   import LeftRecordings from "./LeftRecordings.svelte";
   import PhoneChannel from "./PhoneChannel.svelte";
@@ -166,7 +167,7 @@
               <div class="options">
                 {#if !take.active}<button class="option" disabled={locked} onclick={() => takes.use(take)}>{i18n.t("phone.takes.use")}</button>{/if}
                 {#if take.filmBytes !== null}
-                  <button class="option" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.make(take)}>{i18n.t("phone.video.make")}</button>
+                  <button class="option" disabled={locked || app.exportProgress !== null} onclick={() => videoEditor.open(take)}>{i18n.t("phone.video.make")}</button>
                   <button class="option delete" disabled={locked || app.exportProgress !== null} onclick={() => takeVideo.remove(take)}>{i18n.t("phone.video.delete")}</button>
                 {/if}
                 <button class="option" disabled={locked} onclick={() => (newName = take.name)}>{i18n.t("phone.takes.rename")}</button>
