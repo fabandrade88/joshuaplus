@@ -54,6 +54,8 @@ pub struct AppState {
     pub devices: crate::devices::Devices,
     /// Serialises song loads so engine and `current` always match.
     pub load_lock: Mutex<()>,
+    /// Serialises changes to the user's folders.
+    pub folder_lock: Mutex<()>,
     /// The take recording in progress, if any.
     pub recording: Mutex<Option<crate::recorder::ActiveRecording>>,
     /// Recording and takes in the phone app.
@@ -95,6 +97,7 @@ impl AppState {
             model_lock: Mutex::new(()),
             devices: crate::devices::Devices::default(),
             load_lock: Mutex::new(()),
+            folder_lock: Mutex::new(()),
             recording: Mutex::new(None),
             takes: crate::takes::PhoneTakes::default(),
             camera: crate::camera::Camera::default(),

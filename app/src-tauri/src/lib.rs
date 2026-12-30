@@ -13,6 +13,7 @@ mod error;
 mod guide;
 mod inbox;
 mod jobs;
+mod library;
 mod microphone;
 mod mix;
 mod mp4_priming;
