@@ -29,6 +29,8 @@ import type {
   TempoEdit,
   TempoMode,
   BeatAnalysis,
+  CatalogFolder,
+  CatalogScan,
   ChordChart,
   ClipTiming,
   SavedClip,
@@ -56,6 +58,14 @@ export const api = {
   /** Phone app: separates the instruments of a song, or deletes them. */
   separateSong: (id: string) => invoke<void>("separate_song", { id }),
   freeSongSpace: (id: string) => invoke<void>("free_song_space", { id }),
+  /** Phone app: the user's folders. Adding one asks the system for it, and
+   *  gives `null` if the user gave up; `reopen` replaces a folder. */
+  addCatalogFolder: (reopen: string | null) => invoke<CatalogScan | null>("add_catalog_folder", { reopen }),
+  listCatalog: () => invoke<CatalogFolder[]>("list_catalog"),
+  rescanCatalogFolder: (id: string) => invoke<CatalogScan>("rescan_catalog_folder", { id }),
+  removeCatalogFolder: (id: string) => invoke<void>("remove_catalog_folder", { id }),
+  /** Copies the song into the library (seconds, or longer from the cloud). */
+  importCatalogSong: (folder: string, path: string) => invoke<string>("import_catalog_song", { folder, path }),
   listFolders: () => invoke<Folder[]>("list_folders"),
   createFolder: (name: string, color: FolderColor) => invoke<Folder>("create_folder", { name, color }),
   updateFolder: (id: string, name: string | null, color: FolderColor | null) =>

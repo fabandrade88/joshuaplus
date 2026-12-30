@@ -1,22 +1,52 @@
 <script lang="ts">
+  import { onMount, tick } from "svelte";
   import { app } from "../../app.svelte";
+  import { catalog } from "../../catalog.svelte";
   import { formatBpm, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import type { MessageKey } from "../../i18n/en";
   import type { JobUpdate, SongSummary } from "../../types";
   import Icon from "../Icon.svelte";
+  import CatalogFolder from "./CatalogFolder.svelte";
   import EngineDownload from "./EngineDownload.svelte";
   import WavStems from "../WavStems.svelte";
   import Logo from "../Logo.svelte";
 
-  /** Separations show on their song; only a failed one needs a card. */
-  const cards = $derived(app.jobs.filter((j) => j.kind === "import" || j.status === "failed"));
+  /** Separations and songs of a folder show on their song; only a failed
+   *  separation needs a card. */
+  const cards = $derived(app.jobs.filter((j) => j.kind === "import" || (j.kind === "separation" && j.status === "failed")));
+  const working = $derived(app.jobs.some((j) => j.kind !== "folderImport" && (j.status === "queued" || j.status === "running")));
   const stemsBytes = $derived(app.songs.reduce((sum, s) => sum + (s.stemsBytes ?? 0), 0));
 
   const report = $derived(app.lastReport?.report);
   const reportTitle = $derived(app.songs.find((s) => s.id === app.lastReport?.songId)?.title ?? app.lastReport?.fileName);
   const oneDecimal = (n: number) =>
     new Intl.NumberFormat(i18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+
+  const searching = $derived(catalog.query.trim() !== "");
+  const folders = $derived(searching ? catalog.folders.filter((f) => catalog.found(f).length > 0) : catalog.folders);
+
+  let scroller = $state<HTMLElement>();
+  let searchTop = $state<HTMLElement>();
+
+  // Songs that come, go or are deleted change what a folder still offers.
+  $effect(() => {
+    if (app.songs) void catalog.refresh();
+  });
+
+  // Back from a song, the library is where the user left it.
+  onMount(() => {
+    const box = scroller;
+    void tick().then(() => box?.scrollTo(0, catalog.scrollTop));
+    const remember = () => (catalog.scrollTop = box?.scrollTop ?? 0);
+    box?.addEventListener("scroll", remember, { passive: true });
+    return () => catalog.leave();
+  });
+
+  /** The results start right below the search field. */
+  function showResults(): void {
+    if (scroller && searchTop) scroller.scrollTop = Math.min(scroller.scrollTop, searchTop.offsetTop);
+  }
 
   function jobText(job: JobUpdate): string {
     if (job.status === "failed") return i18n.error(job.error?.code);
@@ -42,85 +72,117 @@
   </button>
 </header>
 
-<div class="scroll">
-  <button class="action" onclick={() => app.pickSongs()}><Icon name="plus" size={20} />{i18n.t("phone.import")}</button>
-  <EngineDownload />
+<div class="scroll" bind:this={scroller}>
+  <div class="content">
+    <div class="actions">
+      <button class="action" onclick={() => app.pickSongs()}><Icon name="plus" size={20} />{i18n.t("phone.import")}</button>
+      <button class="action second" disabled={catalog.adding} onclick={() => catalog.add()}>
+        <Icon name="folder" size={20} />{i18n.t(catalog.adding ? "phone.catalog.reading" : "phone.catalog.add")}
+      </button>
+    </div>
+    <EngineDownload />
 
-  {#each cards as job (job.id)}
-    {@const active = job.status === "queued" || job.status === "running"}
-    <section class="card" class:failed={job.status === "failed"}>
-      <div class="row">
-        <div class="text">
-          <span class="name">{job.fileName}</span>
-          <span class="sub tabular">{jobText(job)}</span>
+    {#each cards as job (job.id)}
+      {@const active = job.status === "queued" || job.status === "running"}
+      <section class="card" class:failed={job.status === "failed"}>
+        <div class="row">
+          <div class="text">
+            <span class="name">{job.fileName}</span>
+            <span class="sub tabular">{jobText(job)}</span>
+          </div>
+          <button
+            class="icon"
+            aria-label={active ? i18n.t("jobs.cancel") : i18n.t("jobs.dismiss")}
+            onclick={() => (active ? app.cancelJob(job.id) : app.dismissJob(job.id))}><Icon name="close" size={20} /></button
+          >
         </div>
-        <button
-          class="icon"
-          aria-label={active ? i18n.t("jobs.cancel") : i18n.t("jobs.dismiss")}
-          onclick={() => (active ? app.cancelJob(job.id) : app.dismissJob(job.id))}><Icon name="close" size={20} /></button
-        >
-      </div>
-      {#if job.status === "running"}
-        <div class="bar"><div style={`width:${job.progress * 100}%`}></div></div>
-      {/if}
-    </section>
-  {/each}
-  {#if app.importing}<p class="hint">{i18n.t("phone.keepOpen")}</p>{/if}
+        {#if job.status === "running"}
+          <div class="bar"><div style={`width:${job.progress * 100}%`}></div></div>
+        {/if}
+      </section>
+    {/each}
+    {#if working}<p class="hint">{i18n.t("phone.keepOpen")}</p>{/if}
 
-  {#if report && report.separatingSecs > 0}
-    <section class="card" aria-labelledby="report-title">
-      <h2 id="report-title">{i18n.t("phone.report")}</h2>
-      <p class="name">{reportTitle}</p>
-      <p class="sub tabular">
-        {i18n.t("phone.reportTime", {
-          song: formatTime(report.songSecs),
-          time: formatTime(report.separatingSecs),
-          x: oneDecimal(report.songSecs / report.separatingSecs),
-        })}
-      </p>
-      {#if report.peakMemoryMb}
-        <p class="sub tabular">{i18n.t("phone.reportMemory", { gb: oneDecimal(report.peakMemoryMb / 1000) })}</p>
-      {/if}
-    </section>
-  {/if}
-
-  <div class="list-title">
-    <h2>{i18n.t("phone.songs")}</h2>
-    {#if stemsBytes > 0}
-      <span class="sub tabular">{i18n.t("phone.stemsSpace", { size: formatSize(stemsBytes, i18n.locale) })}</span>
+    {#if report && report.separatingSecs > 0}
+      <section class="card" aria-labelledby="report-title">
+        <h2 id="report-title">{i18n.t("phone.report")}</h2>
+        <p class="name">{reportTitle}</p>
+        <p class="sub tabular">
+          {i18n.t("phone.reportTime", {
+            song: formatTime(report.songSecs),
+            time: formatTime(report.separatingSecs),
+            x: oneDecimal(report.songSecs / report.separatingSecs),
+          })}
+        </p>
+        {#if report.peakMemoryMb}
+          <p class="sub tabular">{i18n.t("phone.reportMemory", { gb: oneDecimal(report.peakMemoryMb / 1000) })}</p>
+        {/if}
+      </section>
     {/if}
+
+    {#if catalog.searchable}
+      <div bind:this={searchTop}></div>
+      <input
+        class="search"
+        type="search"
+        placeholder={i18n.t("phone.catalog.search")}
+        aria-label={i18n.t("phone.catalog.search")}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="search"
+        bind:value={catalog.query}
+        oninput={showResults}
+        onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    {/if}
+
+    {#if !searching}
+      <div class="list-title">
+        <h2>{i18n.t("phone.songs")}</h2>
+        {#if stemsBytes > 0}
+          <span class="sub tabular">{i18n.t("phone.stemsSpace", { size: formatSize(stemsBytes, i18n.locale) })}</span>
+        {/if}
+      </div>
+      <WavStems action="plain" />
+    {/if}
+    {#if searching && catalog.songs.length === 0 && folders.length === 0}
+      <p class="hint">{i18n.t("phone.catalog.noMatch", { q: catalog.query.trim() })}</p>
+    {:else if app.songs.length === 0 && !searching}
+      <p class="hint">{i18n.t("phone.empty")}</p>
+    {:else if catalog.songs.length > 0}
+      <ul>
+        {#each catalog.songs as song (song.id)}
+          {@const separation = app.separationOf(song.id)}
+          <li>
+            <button class="song" disabled={app.loadingId !== null} aria-busy={app.loadingId === song.id} onclick={() => app.openSong(song.id)}>
+              <span class="art">{#if song.cover}<img src={song.cover} alt="" />{:else}<Icon name="music" size={20} />{/if}</span>
+              <span class="text">
+                <span class="name">{song.title}</span>
+                <span class="sub tabular">{songText(song, separation)}</span>
+                {#if separation?.status === "running"}
+                  <span class="bar"><span style={`width:${separation.progress * 100}%`}></span></span>
+                {/if}
+              </span>
+            </button>
+            {#if separation}
+              <button class="icon" aria-label={`${song.title} · ${i18n.t("jobs.cancel")}`} onclick={() => app.cancelJob(separation.id)}>
+                <Icon name="close" size={20} />
+              </button>
+            {:else if !app.isSeparated(song) && !app.isAwaitingEngine(song.id)}
+              <button class="separate" aria-label={`${song.title} · ${i18n.t("phone.separateAll")}`} onclick={() => app.separateSong(song.id)}>
+                {i18n.t("phone.separate")}
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#each folders as folder (folder.id)}
+      <CatalogFolder {folder} {scroller} />
+    {/each}
   </div>
-  <WavStems action="plain" />
-  {#if app.songs.length === 0}
-    <p class="hint">{i18n.t("phone.empty")}</p>
-  {:else}
-    <ul>
-      {#each app.songs as song (song.id)}
-        {@const separation = app.separationOf(song.id)}
-        <li>
-          <button class="song" disabled={app.loadingId !== null} aria-busy={app.loadingId === song.id} onclick={() => app.openSong(song.id)}>
-            <span class="art">{#if song.cover}<img src={song.cover} alt="" />{:else}<Icon name="music" size={20} />{/if}</span>
-            <span class="text">
-              <span class="name">{song.title}</span>
-              <span class="sub tabular">{songText(song, separation)}</span>
-              {#if separation?.status === "running"}
-                <span class="bar"><span style={`width:${separation.progress * 100}%`}></span></span>
-              {/if}
-            </span>
-          </button>
-          {#if separation}
-            <button class="icon" aria-label={`${song.title} · ${i18n.t("jobs.cancel")}`} onclick={() => app.cancelJob(separation.id)}>
-              <Icon name="close" size={20} />
-            </button>
-          {:else if !app.isSeparated(song) && !app.isAwaitingEngine(song.id)}
-            <button class="separate" aria-label={`${song.title} · ${i18n.t("phone.separateAll")}`} onclick={() => app.separateSong(song.id)}>
-              {i18n.t("phone.separate")}
-            </button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
 </div>
 
 <style>
@@ -132,16 +194,42 @@
     border-bottom: 1px solid var(--line);
   }
   .scroll {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overflow-anchor: none; /* the lists place their rows themselves */
+  }
+  .content {
     padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
-  .scroll > * {
-    flex-shrink: 0;
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  /* Within reach however far down a long folder is scrolled. */
+  .search {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-emph); /* the iPhone zooms in on smaller text */
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-user-select: text;
+    user-select: text;
   }
   .card {
     display: flex;
@@ -174,6 +262,7 @@
     line-height: 1.5;
   }
   .action {
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -188,6 +277,14 @@
   }
   .action:active {
     background: var(--accent-strong);
+  }
+  .action.second {
+    border: 1px solid var(--line-strong);
+    background: none;
+    color: var(--accent);
+  }
+  .action.second:active {
+    background: var(--bg-hover);
   }
   .icon {
     display: grid;

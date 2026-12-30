@@ -3,6 +3,7 @@
   // desktop app; only the layout is different.
   import { onMount } from "svelte";
   import { app } from "../../app.svelte";
+  import { catalog } from "../../catalog.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
   import PhoneAbout from "./PhoneAbout.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
@@ -14,7 +15,7 @@
   });
 
   $effect(() => {
-    keepScreenOn(app.importing || app.modelProgress !== null || app.transport.playing || app.transport.countingIn);
+    keepScreenOn(app.importing || catalog.busy || app.modelProgress !== null || app.transport.playing || app.transport.countingIn);
   });
 </script>
 

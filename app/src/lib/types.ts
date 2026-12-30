@@ -212,8 +212,9 @@ export interface SongView {
 
 export interface JobUpdate {
   id: number;
-  /** A file becomes a song, or a song's instruments are separated. */
-  kind: "import" | "separation";
+  /** A file (or a song in one of the user's folders) becomes a song of the
+   *  library, or a song's instruments are separated. */
+  kind: "import" | "folderImport" | "separation";
   /** The imported file, or the title of the song being separated. */
   fileName: string;
   status: JobStatus;
@@ -225,6 +226,36 @@ export interface JobUpdate {
   folder: string | null;
   /** What the job cost, once it is done. */
   report: JobReport | null;
+}
+
+/** A song in a folder that the user let the phone app read. */
+export interface CatalogSong {
+  /** Names the song in a command; not for display. */
+  path: string;
+  title: string;
+  /** Folders between the chosen folder and the song. */
+  within: string | null;
+  /** Zero if not known. */
+  bytes: number;
+  /** The song of the library that this file became. */
+  songId: string | null;
+  /** The library has an earlier version of this file. */
+  changed: boolean;
+}
+
+export interface CatalogFolder {
+  id: string;
+  name: string;
+  songs: CatalogSong[];
+}
+
+/** What reading a folder found. */
+export interface CatalogScan {
+  folder: string;
+  name: string;
+  added: number;
+  changed: number;
+  removed: number;
 }
 
 /** 16-bit FLAC or 24-bit WAV. */

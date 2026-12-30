@@ -4,10 +4,11 @@
 //
 // URL parameters: ?state=welcome|home|folder|song|away|settings  &lang=en|pt-BR|de
 //   &phone=1 shows the phone app (use a phone-sized window); &engine=0 before its download;
-//   &whole=1 opens a song that is not separated, &separating=1 while that runs
+//   &whole=1 opens a song that is not separated, &separating=1 while that runs;
+//   &folders=small|large|denied|offline adds folders of the user (large: 5,000 songs)
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
+import type { CatalogFolder, CatalogSong, Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
 
 const params = new URLSearchParams(location.search);
 const state = params.get("state") ?? "home";
@@ -101,6 +102,41 @@ if (params.get("phone") === "1") {
     project.tracks = [{ stem: "other", file: project.sourceFile, gainDb: 0, pan: 0, muted: false, solo: false }];
   }
 }
+
+// Phone app: the user's own folders.
+const listed = (path: string, mb: number, songId: string | null = null, changed = false): CatalogSong => ({
+  path,
+  title: path.replace(/^.*\//, "").replace(/\.\w+$/, "").replace(/^\d+ /, ""),
+  within: path.includes("/") ? path.replace(/\/[^/]*$/, "") : null,
+  bytes: mb * 1e6,
+  songId,
+  changed,
+});
+const userFolders = params.get("folders");
+const largeFolder = (): CatalogSong[] => {
+  const words = ["Coração", "Night", "Água", "Straße", "Blues", "Saudade", "River", "Funk", "Luz", "Zeit"];
+  return Array.from({ length: 5000 }, (_, i) => {
+    const title = `${words[i % 10]} ${words[(i * 7 + 3) % 10]} ${i + 1}`;
+    return listed(`Artist ${1 + (i % 120)}/${String(1 + (i % 12)).padStart(2, "0")} ${title}.m4a`, 4 + (i % 9));
+  });
+};
+const catalogFolders: CatalogFolder[] = !userFolders || userFolders === "none" ? [] : [
+  {
+    id: "f1",
+    name: userFolders === "large" ? "Music" : "Ensaio de quinta",
+    songs: userFolders === "large" ? largeFolder() : [
+      listed("Asa Branca.mp3", 7),
+      listed("Blackbird.mp3", 5, "blackbird-9f8e7d6c"),
+      listed("Setlist 2026/01 Águas de Março (ao vivo no Teatro Municipal).flac", 31),
+      listed("Setlist 2026/02 Wonderwall.m4a", 9),
+      listed("Trem das Onze.wav", 48, null, true),
+    ],
+  },
+  ...(userFolders === "small" ? [{ id: "f2", name: "Garota", songs: [listed("Garota de Ipanema.mp3", 11, "garota-de-ipanema-55aa11bb")] }] : []),
+];
+/** Fails like the backend. */
+const fail = (code: string) => Promise.reject({ code, message: code });
+const later = <T>(value: T, ms: number) => new Promise<T>((r) => setTimeout(() => r(value), ms));
 
 mockWindows("main");
 const savedBytes: Record<number, number> = {};
@@ -203,6 +239,34 @@ mockIPC(
         };
       case "list_songs":
         return state === "welcome" ? [] : songs;
+      case "list_catalog":
+        return catalogFolders.map((f) => ({ ...f, songs: [...f.songs] }));
+      case "add_catalog_folder": {
+        if (catalogFolders.some((f) => f.id === "new")) return null; // gave up
+        catalogFolders.push({ id: "new", name: "iCloud Drive", songs: [listed("Novo tempo.mp3", 6), listed("Oração.mp3", 8)] });
+        return later({ folder: "new", name: "iCloud Drive", added: 2, changed: 0, removed: 0 }, 800);
+      }
+      case "rescan_catalog_folder":
+        if (userFolders === "denied" || userFolders === "offline") return fail(`folder_${userFolders}`);
+        return later({ folder: (args as { id: string }).id, name: catalogFolders[0]?.name ?? "", added: 0, changed: 0, removed: 0 }, 800);
+      case "remove_catalog_folder":
+        catalogFolders.splice(catalogFolders.findIndex((f) => f.id === (args as { id: string }).id), 1);
+        return null;
+      case "import_catalog_song": {
+        if (userFolders === "denied" || userFolders === "offline") return fail(`folder_${userFolders}`);
+        const { folder, path } = args as { folder: string; path: string };
+        const file = catalogFolders.find((f) => f.id === folder)?.songs.find((s) => s.path === path);
+        if (!file) return fail("file_gone");
+        return later(null, 1200).then(() => {
+          const copy = { ...song(`copied-${songs.length}`, file.title, 104, 201, "none", 1, 10 + songs.length, null), cover: null };
+          songs.unshift(copy);
+          file.songId = copy.id;
+          void emit("library-changed", null);
+          return copy.id;
+        });
+      }
+      case "plugin:dialog|message":
+        return (args as { buttons?: { OkCancelCustom?: string[] } }).buttons?.OkCancelCustom?.[0] ?? "Ok"; // agrees
       case "get_wav_stems":
         return params.get("old") === "1" ? { songs: 5, bytes: 1_860_000_000 } : { songs: 0, bytes: 0 };
       case "list_folders":
@@ -292,6 +356,10 @@ if (phone && state !== "welcome") {
   await separation(1, songs[1], "running", 0.62);
   await separation(2, songs[2], "queued", 0);
   if (params.get("separating") === "1") await separation(4, songs[0], "running", 0.38);
+  if (userFolders === "denied" || userFolders === "offline") {
+    const { catalog } = await import("../src/lib/catalog.svelte");
+    await catalog.rescan("f1");
+  }
 } else if (state !== "welcome") {
   await emit("job-update", { id: 1, kind: "import", fileName: "Wonderwall (Remastered).mp3", status: "running", stage: "separating", progress: 0.62, error: null, songId: null, folder: "banda", report: null });
   await emit("job-update", { id: 2, kind: "import", fileName: "Asa Branca.flac", status: "queued", stage: null, progress: 0, error: null, songId: null, folder: null, report: null });
