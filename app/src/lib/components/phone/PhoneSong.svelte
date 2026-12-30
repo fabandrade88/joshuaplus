@@ -1,42 +1,58 @@
 <script lang="ts">
-  import { confirm } from "@tauri-apps/plugin-dialog";
+  // An open song. One part of the screen shows at a time: the instruments,
+  // what helps to practise, or the recordings. The player stays below them,
+  // and what is done once in a while is behind the two buttons at the top.
   import { untrack } from "svelte";
   import { app } from "../../app.svelte";
   import { camera } from "../../camera.svelte";
-  import { formatSize, formatTime } from "../../format";
+  import { formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
-  import { panExtra } from "../../phoneMix";
   import { takes } from "../../phoneTakes.svelte";
   import { practice } from "../../practice.svelte";
-  import { STEM_COLORS, stemLabelKey } from "../../stems";
+  import { SONG_PARTS, songScreen } from "../../songScreen.svelte";
   import Icon from "../Icon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
-  import PhoneChannel from "./PhoneChannel.svelte";
-  import PhoneClick from "./PhoneClick.svelte";
+  import PhoneActive from "./PhoneActive.svelte";
   import PhoneExport from "./PhoneExport.svelte";
   import PhoneGuide from "./PhoneGuide.svelte";
-  import PhoneListSelect from "./PhoneListSelect.svelte";
+  import PhoneMix from "./PhoneMix.svelte";
   import PhoneNext from "./PhoneNext.svelte";
   import PhonePractice from "./PhonePractice.svelte";
   import PhoneRecorder from "./PhoneRecorder.svelte";
+  import PhoneSheet from "./PhoneSheet.svelte";
+  import PhoneSongMenu from "./PhoneSongMenu.svelte";
   import PhoneTakes from "./PhoneTakes.svelte";
+
+  const NAMES = { mix: "phone.mix.instruments", practice: "phone.practice.title", takes: "phone.record.title" } as const;
 
   const project = $derived(app.song?.project);
   const playing = $derived(app.transport.playing || app.transport.countingIn);
-  const anySolo = $derived(!!project?.tracks.some((t) => t.solo));
-
-  /** A recording plays with the song. */
-  const recorded = $derived((project?.takes?.length ?? 0) > 0);
 
   const separated = $derived(!!project && app.isSeparated(project));
   const separation = $derived(project && app.separationOf(project.id));
   const waiting = $derived(!!project && app.isAwaitingEngine(project.id));
   const percent = $derived(Math.round((separation?.progress ?? 0) * 100));
-  const stemsBytes = $derived(app.songs.find((s) => s.id === project?.id)?.stemsBytes ?? 0);
+
+  let sharing = $state(false);
+  let menu = $state(false);
 
   /** Where the finger is while it drags the position. */
   let dragged = $state<number | null>(null);
   const position = $derived(dragged ?? app.transport.positionSecs);
+  const share = (secs: number) => (project && project.durationSecs > 0 ? (secs / project.durationSecs) * 100 : 0);
+
+  // Each part of the screen begins at its top.
+  let page = $state<HTMLElement>();
+  $effect(() => {
+    void songScreen.part;
+    page?.scrollTo({ top: 0 });
+  });
+
+  // The song with other takes, or another song.
+  $effect(() => {
+    void app.song;
+    void takes.refresh();
+  });
 
   // Chords follow the song and its tempo.
   $effect(() => {
@@ -44,143 +60,78 @@
     untrack(() => app.syncGuides());
   });
 
-  async function resetMix(): Promise<void> {
-    const sure = await confirm(i18n.t("mix.resetConfirm"), { okLabel: i18n.t("mix.reset"), cancelLabel: i18n.t("common.cancel") });
-    if (sure) await app.resetMix(true);
-  }
-
-  /** The new name of the song while it is typed. */
-  let newTitle = $state<string | null>(null);
-  async function rename(): Promise<void> {
-    const title = newTitle?.trim();
-    newTitle = null;
-    if (project && title && title !== project.title) await app.renameSong(project.id, title);
-  }
-
-  async function remove(): Promise<void> {
-    if (!project) return;
-    const { id, title } = project;
-    const n = takes.countOf(id);
-    const question = n > 0 ? i18n.t("phone.takes.deleteSong", { title, n }) : i18n.t("song.deleteConfirm", { title });
-    if (await confirm(question, { kind: "warning" })) await app.deleteSong(id);
+  /** As in any row of tabs, the arrow keys go from one to the next. */
+  function move(e: KeyboardEvent): void {
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const to = SONG_PARTS[SONG_PARTS.indexOf(songScreen.part) + by];
+    if (by === 0 || !to) return;
+    e.preventDefault();
+    songScreen.part = to;
+    document.getElementById(`part-${to}`)?.focus();
   }
 </script>
-
-{#snippet track(i: number)}
-  {@const t = project?.tracks[i]}
-  {#if t}
-    <PhoneChannel
-      kind={t.stem}
-      name={separated ? i18n.t(stemLabelKey(t.stem)) : i18n.t("phone.wholeSong")}
-      color={STEM_COLORS[t.stem]}
-      gainDb={t.gainDb}
-      muted={t.muted}
-      silenced={anySolo && !t.solo}
-      solo={separated ? { on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) } : undefined}
-      extras={[panExtra(t.pan, (pan) => void app.updateTrack(i, { pan }))]}
-      onchange={(patch) => void app.updateTrack(i, patch)}
-    />
-  {/if}
-{/snippet}
-
-<!-- Without separation the only track is the song. -->
-{#snippet wholeSong()}
-  {#if project && !separated}
-    {@render track(0)}
-  {:else if project}
-    <PhoneChannel
-      kind="song"
-      name={i18n.t("console.song")}
-      color="var(--text)"
-      gainDb={project.songGainDb ?? 0}
-      muted={project.songMuted ?? false}
-      onchange={(patch) => void app.updateSongBus(patch.gainDb ?? null, patch.muted ?? null)}
-    />
-  {/if}
-{/snippet}
 
 {#if project}
   <header>
     <button data-back class="icon" aria-label={i18n.t("phone.back")} disabled={app.songHeld} onclick={() => app.backFromSong()}><Icon name="back" size={24} /></button>
     <div class="title">
       <h1>{project.title}</h1>
-      <span class="sub tabular">{[project.metadata?.artist, practice.tempoText, practice.text].filter(Boolean).join(" · ")}</span>
+      <span class="sub about tabular">{[project.metadata?.artist, practice.tempoText].filter(Boolean).join(" · ")}</span>
     </div>
+    <button class="icon" aria-label={i18n.t("phone.export.title")} disabled={app.songHeld} onclick={() => (sharing = true)}><Icon name="export" size={22} /></button>
+    <button class="icon" aria-label={i18n.t("phone.menu")} disabled={app.songHeld} onclick={() => (menu = true)}><Icon name="more" size={24} /></button>
   </header>
   <PhoneNext />
 
-  <div class="scroll">
-    {#if app.instrumentsReady}
-      <section class="card">
-        <p>{i18n.t("phone.ready")}</p>
-        <button class="action" disabled={app.loadingId !== null || app.songHeld} onclick={() => app.reopenSong(playing)}>{i18n.t("phone.useNow")}</button>
-      </section>
-    {:else if !separated}
-      <EngineDownload />
-      <section class="card">
-        {#if separation?.status === "running"}
-          <div class="row">
-            <p class="tabular">{i18n.t("stage.separating")} · {percent}%</p>
-            <button class="icon" aria-label={i18n.t("jobs.cancel")} onclick={() => app.cancelJob(separation.id)}><Icon name="close" size={20} /></button>
-          </div>
-          <div class="bar" role="progressbar" aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100" aria-label={i18n.t("stage.separating")}>
-            <span style={`width:${percent}%`}></span>
-          </div>
-          <p class="sub">{i18n.t("phone.keepOpen")}</p>
-        {:else if separation}
-          <div class="row">
-            <p>{i18n.t("jobs.queued")}</p>
-            <button class="icon" aria-label={i18n.t("jobs.cancel")} onclick={() => app.cancelJob(separation.id)}><Icon name="close" size={20} /></button>
-          </div>
-        {:else if waiting}
-          <p>{i18n.t("jobs.queued")}</p>
-        {:else if app.separationsFull}
-          <p>{app.separationsFullText()}</p>
-        {:else}
-          <p>{i18n.t("phone.separateBody")}</p>
-          <button class="action" onclick={() => app.separateSong(project.id)}>{i18n.t("phone.separateAll")}</button>
-        {/if}
-      </section>
-    {/if}
-    <PhoneTakes song={wholeSong} />
-    {#if separated}<h2>{i18n.t("phone.mix.instruments")}</h2>{/if}
-    <ul>
-      {#if !recorded}{@render wholeSong()}{/if}
-      {#if separated}
-        {#each project.tracks as t, i (t.file)}{@render track(i)}{/each}
-      {/if}
-      <PhoneChannel
-        kind="master"
-        name={i18n.t("console.master")}
-        color="var(--text)"
-        gainDb={project.masterGainDb}
-        onchange={(patch) => patch.gainDb !== undefined && void app.setMasterGain(patch.gainDb)}
-      />
-    </ul>
-    <button class="free" onclick={resetMix}><Icon name="reset" size={18} />{i18n.t("mix.reset")}</button>
-    <PhoneClick />
-    <PhonePractice />
-    <PhoneExport songId={project.id} />
-    {#if separated && stemsBytes > 0}
-      <button class="free" disabled={app.loadingId !== null || app.songHeld || app.exportProgress !== null} onclick={() => app.freeSongSpace(project.id, project.title)}>
-        <Icon name="folder" size={18} />{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}
+  <div class="tabs" role="tablist" aria-label={project.title}>
+    {#each SONG_PARTS as part (part)}
+      {@const on = songScreen.part === part}
+      <button id={`part-${part}`} role="tab" aria-selected={on} aria-controls="part" tabindex={on ? 0 : -1} onkeydown={move} onclick={() => (songScreen.part = part)}>
+        <span>{i18n.t(NAMES[part])}</span>{#if part === "takes" && takes.list.length > 0}<span class="count tabular">{takes.list.length}</span>{/if}
       </button>
-    {/if}
-    <PhoneListSelect id={project.id} folder={project.folder} />
-    {#if newTitle !== null}
-      <form
-        onsubmit={(e) => {
-          e.preventDefault();
-          void rename();
-        }}
-      >
-        <input class="text-field" type="text" maxlength="200" aria-label={i18n.t("song.rename")} bind:value={newTitle} />
-        <button class="save" type="submit">{i18n.t("guide.save")}</button>
-      </form>
+    {/each}
+  </div>
+
+  <div class="scroll" id="part" role="tabpanel" aria-labelledby={`part-${songScreen.part}`} bind:this={page}>
+    {#if songScreen.part === "practice"}
+      <PhonePractice />
+    {:else if songScreen.part === "takes"}
+      <PhoneTakes />
     {:else}
-      <button class="free" disabled={app.songHeld} onclick={() => (newTitle = project.title)}><Icon name="edit" size={18} />{i18n.t("song.rename")}</button>
+      {#if app.instrumentsReady}
+        <section class="card">
+          <p>{i18n.t("phone.ready")}</p>
+          <button class="action" disabled={app.loadingId !== null || app.songHeld} onclick={() => app.reopenSong(playing)}>{i18n.t("phone.useNow")}</button>
+        </section>
+      {:else if !separated}
+        <EngineDownload />
+        <section class="card">
+          {#if separation?.status === "running"}
+            <div class="row">
+              <p class="tabular">{i18n.t("stage.separating")} · {percent}%</p>
+              <button class="icon" aria-label={i18n.t("jobs.cancel")} onclick={() => app.cancelJob(separation.id)}><Icon name="close" size={20} /></button>
+            </div>
+            <div class="bar" role="progressbar" aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100" aria-label={i18n.t("stage.separating")}>
+              <span style={`width:${percent}%`}></span>
+            </div>
+            <p class="sub">{i18n.t("phone.keepOpen")}</p>
+          {:else if separation}
+            <div class="row">
+              <p>{i18n.t("jobs.queued")}</p>
+              <button class="icon" aria-label={i18n.t("jobs.cancel")} onclick={() => app.cancelJob(separation.id)}><Icon name="close" size={20} /></button>
+            </div>
+          {:else if waiting}
+            <p>{i18n.t("jobs.queued")}</p>
+          {:else if app.separationsFull}
+            <p>{app.separationsFullText()}</p>
+          {:else}
+            <p>{i18n.t("phone.separateBody")}</p>
+            <button class="action" onclick={() => app.separateSong(project.id)}>{i18n.t("phone.separateAll")}</button>
+          {/if}
+        </section>
+      {/if}
+      <PhoneMix />
     {/if}
-    <button class="delete" disabled={app.songHeld || app.exportProgress !== null} onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
   </div>
 
   {#if takes.notice}
@@ -189,27 +140,33 @@
       <button class="icon" aria-label={i18n.t("common.close")} onclick={() => (takes.notice = null)}><Icon name="close" size={20} /></button>
     </div>
   {/if}
+  <PhoneActive onexport={() => (sharing = true)} />
   <PhoneGuide />
   {#if takes.phase !== "idle"}
     <PhoneRecorder />
   {:else}
     <footer>
-      <input
-        type="range"
-        min="0"
-        max={project.durationSecs}
-        step="0.1"
-        value={position}
-        disabled={!app.canPlay}
-        aria-label={i18n.t("phone.position")}
-        aria-valuetext={formatTime(position)}
-        style={`--pct:${project.durationSecs > 0 ? (position / project.durationSecs) * 100 : 0}%`}
-        oninput={(e) => (dragged = Number(e.currentTarget.value))}
-        onchange={(e) => {
-          void app.seek(Number(e.currentTarget.value));
-          dragged = null;
-        }}
-      />
+      <div class="position">
+        <input
+          type="range"
+          min="0"
+          max={project.durationSecs}
+          step="0.1"
+          value={position}
+          disabled={!app.canPlay}
+          aria-label={i18n.t("phone.position")}
+          aria-valuetext={formatTime(position)}
+          style={`--pct:${share(position)}%`}
+          oninput={(e) => (dragged = Number(e.currentTarget.value))}
+          onchange={(e) => {
+            void app.seek(Number(e.currentTarget.value));
+            dragged = null;
+          }}
+        />
+        {#if app.loop && app.loopEnabled}
+          <span class="part" style={`left:${share(app.loop.start)}%;width:${share(app.loop.end) - share(app.loop.start)}%`}></span>
+        {/if}
+      </div>
       <div class="controls">
         <span class="sub tabular">{formatTime(position)}</span>
         <button class="icon" aria-label={i18n.t("transport.toStart")} disabled={!app.canPlay} onclick={() => app.seek(0)}>
@@ -228,6 +185,11 @@
       </div>
     </footer>
   {/if}
+
+  {#if sharing}
+    <PhoneSheet title={i18n.t("phone.export.title")} onclose={() => (sharing = false)}><PhoneExport songId={project.id} /></PhoneSheet>
+  {/if}
+  {#if menu}<PhoneSongMenu {project} onclose={() => (menu = false)} />{/if}
 {/if}
 
 <style>
@@ -235,8 +197,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 8px 16px 8px 4px;
-    border-bottom: 1px solid var(--line);
+    padding: 8px 4px;
   }
   .title {
     flex: 1;
@@ -254,6 +215,12 @@
     color: var(--text-dim);
     font-size: var(--fs-small);
   }
+  .about {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .icon {
     display: grid;
     place-items: center;
@@ -262,58 +229,49 @@
     height: 44px;
     color: var(--text);
   }
+  .tabs {
+    display: flex;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .tabs button {
+    /* As wide as their words need, so that the longest fits a small phone. */
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 2px 6px 0;
+    border-bottom: 2px solid transparent;
+    color: var(--text-dim);
+    font-size: min(var(--fs-body), 3.9vw);
+    font-weight: 500;
+  }
+  .tabs span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tabs [aria-selected="true"] {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .count {
+    color: var(--text-dim);
+    font-size: var(--fs-small);
+    font-weight: 400;
+  }
   .scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 4px 16px 16px;
   }
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  h2 {
-    margin: 16px 0 0;
-    font-size: var(--fs-emph);
-    font-weight: 600;
-  }
-  form {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-  }
-  .text-field {
-    flex: 1;
-    min-width: 0;
-    min-height: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    background: var(--bg);
-    font-family: inherit;
-    font-size: 16px; /* smaller text makes iOS zoom into the field */
-  }
-  .save {
-    min-height: 44px;
-    padding: 6px 14px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-  }
   input {
     display: block;
     width: 100%;
-  }
-  .free,
-  .delete {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    margin-top: 8px;
-  }
-  .delete {
-    color: var(--danger);
   }
   .card {
     display: flex;
@@ -359,6 +317,17 @@
     padding: 4px 16px calc(12px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line-strong);
     background: var(--bg-raised);
+  }
+  .position {
+    position: relative;
+  }
+  /* The part that repeats, below the line of the position. */
+  .part {
+    position: absolute;
+    bottom: 10px;
+    height: 3px;
+    background: var(--accent);
+    pointer-events: none;
   }
   .controls {
     display: grid;

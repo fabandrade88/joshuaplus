@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The metronome: its volume, and its tempo and sound behind one line.
+  // The metronome: its volume in the mixer, and a panel with its tempo and
+  // sound. What moves the click onto the beat comes last: few songs need it.
   import { app } from "../../app.svelte";
   import { MAX_BOOST_DB, formatBpm } from "../../format";
   import type { MessageKey } from "../../i18n/en";
@@ -9,6 +10,7 @@
   import type { ClickSound } from "../../types";
   import Icon from "../Icon.svelte";
   import PhoneChannel from "./PhoneChannel.svelte";
+  import PhoneSheet from "./PhoneSheet.svelte";
 
   const SOUNDS: ClickSound[] = ["classic", "woodblock", "beep", "cowbell", "sticks", "drums"];
   const COUNT_INS = [0, 1, 2, 4];
@@ -25,6 +27,7 @@
   );
 
   let open = $state(false);
+  let fixing = $state(false);
   /** The tempo while it is typed. */
   let typed = $state<string | null>(null);
 
@@ -44,33 +47,25 @@
 </script>
 
 {#if analysis && click}
-  <section aria-labelledby="click-title">
-    <h2 id="click-title">{i18n.t("click.title")}</h2>
-    <ul>
-      <PhoneChannel
-        kind="metronome"
-        name={i18n.t("track.volume")}
-        color={STEM_COLORS.metronome}
-        gainDb={click.gainDb}
-        muted={click.muted}
-        max={MAX_BOOST_DB}
-        onchange={(patch) => void app.updateMetronome(patch)}
-      />
-    </ul>
-    <button class="line" aria-expanded={open} onclick={() => (open = !open)}>
-      <span>{i18n.t("phone.click.settings")}</span>
-      <span class="sub tabular">{formatBpm(analysis.bpm)} BPM · {analysis.beatsPerBar}/4</span>
-      <span class="arrow" class:open><Icon name="back" size={18} /></span>
-    </button>
+  <PhoneChannel
+    kind="metronome"
+    name={i18n.t("click.title")}
+    color={STEM_COLORS.metronome}
+    gainDb={click.gainDb}
+    muted={click.muted}
+    max={MAX_BOOST_DB}
+    settings={{ label: i18n.t("phone.click.settings"), open: () => (open = true) }}
+    onchange={(patch) => void app.updateMetronome(patch)}
+  />
 
-    {#if open}
+  {#if open}
+    <PhoneSheet title={i18n.t("click.title")} player onclose={() => (open = false)}>
       <div class="panel">
         <div class="beats" aria-hidden="true">
           {#each Array.from({ length: analysis.beatsPerBar }, (_, i) => i + 1) as b (b)}
             <i class:on={beat === b} class:one={b === 1}></i>
           {/each}
         </div>
-
         <div class="row">
           <button class="key" aria-label={i18n.t("phone.click.slower")} onclick={() => step(-1)}>−</button>
           <label class="bpm">
@@ -93,50 +88,16 @@
           </label>
           <button class="key" aria-label={i18n.t("phone.click.faster")} onclick={() => step(1)}>+</button>
         </div>
-        <div class="row">
-          <button class="option" aria-label={i18n.t("tempo.half")} onclick={() => app.editTempo({ kind: "half" })}>÷2</button>
-          <button class="option" aria-label={i18n.t("tempo.double")} onclick={() => app.editTempo({ kind: "double" })}>×2</button>
-          <button class="option wide" class:active={app.taps.length > 0} onclick={() => app.tap()}>
-            {i18n.t("tempo.tap")}{app.taps.length > 0 ? ` · ${app.taps.length}` : ""}
-          </button>
-        </div>
-        <p>{i18n.t("phone.click.tapHint")}</p>
         {#if app.typedBpmReminder}
           <div class="row between">
             <span class="tabular">{i18n.t("tempo.typed", { bpm: formatBpm(app.typedBpmReminder) })}</span>
             <button class="option" onclick={() => app.useTypedBpm()}>{i18n.t("tempo.useTyped")}</button>
           </div>
         {/if}
-
-        <div class="row">
-          <button class="key" aria-label={i18n.t("tempo.earlier")} onclick={() => app.editTempo({ kind: "nudge", value: -NUDGE_SECS })}>◀</button>
-          <button class="option wide" onclick={() => app.editTempo({ kind: "downbeatAt", value: app.transport.positionSecs })}>{i18n.t("tempo.downbeat")}</button>
-          <button class="key" aria-label={i18n.t("tempo.later")} onclick={() => app.editTempo({ kind: "nudge", value: NUDGE_SECS })}>▶</button>
-        </div>
-        <p>{i18n.t("phone.click.moveHint")}</p>
-
-        <div class="choices" role="radiogroup" aria-label={i18n.t("tempo.mode")}>
-          {#each ["constant", "variable"] as const as mode (mode)}
-            {@const on = (analysis.variableTempo ?? false) === (mode === "variable")}
-            <button role="radio" aria-checked={on} disabled={app.analyzing} onclick={() => !on && app.reanalyzeTempo(mode)}>
-              {i18n.t(mode === "variable" ? "tempo.variableShort" : "tempo.constant")}
-            </button>
-          {/each}
-        </div>
-        <button class="option" disabled={app.analyzing} onclick={() => app.reanalyzeTempo("auto")}>
-          {app.analyzing ? i18n.t("phone.click.detecting") : i18n.t("phone.click.detect")}
-        </button>
-
         <label class="field">
           <span>{i18n.t("click.sound")}</span>
           <select value={click.sound} onchange={(e) => app.updateMetronome({ sound: e.currentTarget.value as ClickSound })}>
             {#each SOUNDS as s (s)}<option value={s}>{i18n.t(`click.sound.${s}` as MessageKey)}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          <span>{i18n.t("tempo.signature")}</span>
-          <select value={analysis.beatsPerBar} onchange={(e) => app.editTempo({ kind: "beatsPerBar", value: Number(e.currentTarget.value) })}>
-            {#each [2, 3, 4, 5, 6, 7] as n (n)}<option value={n}>{n}/4</option>{/each}
           </select>
         </label>
         <div class="field">
@@ -153,38 +114,58 @@
             {/each}
           </div>
         </div>
+
+        <button class="line" aria-expanded={fixing} onclick={() => (fixing = !fixing)}>
+          <span>{i18n.t("phone.click.fix")}</span><span class="arrow" class:open={fixing}><Icon name="back" size={18} /></span>
+        </button>
+        {#if fixing}
+          <button class="option" class:active={app.taps.length > 0} onclick={() => app.tap()}>
+            {i18n.t("phone.click.tap")}{app.taps.length > 0 ? ` · ${app.taps.length}` : ""}
+          </button>
+          <p>{i18n.t("phone.click.tapHint")}</p>
+          <div class="row">
+            <button class="option wide" aria-label={i18n.t("tempo.half")} onclick={() => app.editTempo({ kind: "half" })}>÷2</button>
+            <button class="option wide" aria-label={i18n.t("tempo.double")} onclick={() => app.editTempo({ kind: "double" })}>×2</button>
+          </div>
+          <div class="row">
+            <button class="key" aria-label={i18n.t("tempo.earlier")} onclick={() => app.editTempo({ kind: "nudge", value: -NUDGE_SECS })}>◀</button>
+            <button class="option wide" onclick={() => app.editTempo({ kind: "downbeatAt", value: app.transport.positionSecs })}>{i18n.t("tempo.downbeat")}</button>
+            <button class="key" aria-label={i18n.t("tempo.later")} onclick={() => app.editTempo({ kind: "nudge", value: NUDGE_SECS })}>▶</button>
+          </div>
+          <p>{i18n.t("phone.click.moveHint")}</p>
+          <label class="field">
+            <span>{i18n.t("tempo.signature")}</span>
+            <select value={analysis.beatsPerBar} onchange={(e) => app.editTempo({ kind: "beatsPerBar", value: Number(e.currentTarget.value) })}>
+              {#each [2, 3, 4, 5, 6, 7] as n (n)}<option value={n}>{n}/4</option>{/each}
+            </select>
+          </label>
+          <div class="choices" role="radiogroup" aria-label={i18n.t("tempo.mode")}>
+            {#each ["constant", "variable"] as const as mode (mode)}
+              {@const on = (analysis.variableTempo ?? false) === (mode === "variable")}
+              <button role="radio" aria-checked={on} disabled={app.analyzing} onclick={() => !on && app.reanalyzeTempo(mode)}>
+                {i18n.t(mode === "variable" ? "tempo.variableShort" : "tempo.constant")}
+              </button>
+            {/each}
+          </div>
+          <button class="option" disabled={app.analyzing} onclick={() => app.reanalyzeTempo("auto")}>
+            {app.analyzing ? i18n.t("phone.click.detecting") : i18n.t("phone.click.detect")}
+          </button>
+        {/if}
       </div>
-    {/if}
-  </section>
+    </PhoneSheet>
+  {/if}
 {/if}
 
 <style>
-  section {
-    padding-top: 14px;
-    border-bottom: 1px solid var(--line-strong);
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--fs-emph);
-    font-weight: 600;
-  }
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   .line {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 10px;
     width: 100%;
     min-height: 48px;
+    border-top: 1px solid var(--line);
     text-align: left;
-  }
-  .sub {
-    margin-left: auto;
-    color: var(--text-dim);
-    font-size: var(--fs-small);
   }
   .arrow {
     flex: none;
@@ -199,7 +180,7 @@
   .panel {
     display: grid;
     gap: 12px;
-    padding: 4px 0 18px;
+    padding: 4px 16px 20px;
   }
   .panel p {
     margin: -4px 0 4px;
@@ -241,7 +222,7 @@
     flex: none;
     width: 56px;
     padding: 0;
-    font-size: var(--fs-title);
+    font-size: var(--fs-h1);
   }
   .wide {
     flex: 1;
@@ -278,7 +259,7 @@
     overflow: hidden;
   }
   .choices button {
-    flex: 1;
+    flex: 1 0 auto;
     min-width: 48px;
     min-height: 46px;
     padding: 0 10px;

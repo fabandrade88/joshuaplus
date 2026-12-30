@@ -222,7 +222,12 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 2px;
   border-radius: 0;
-  background: linear-gradient(to right, var(--fill, var(--accent)) var(--pct, 0%), var(--line-strong) var(--pct, 0%));
+  background: linear-gradient(
+    to right,
+    var(--line-strong) var(--from, 0%),
+    var(--fill, var(--accent)) var(--from, 0%) var(--pct, 0%),
+    var(--line-strong) var(--pct, 0%)
+  );
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -268,6 +273,24 @@ html.phone input[type="range"]::-webkit-slider-thumb {
   height: 28px;
   margin-top: -12px;
   border-radius: var(--radius-s);
+}
+
+/* On and off, as on the phone's own screens. */
+html.phone input.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: linear-gradient(var(--text-dim), var(--text-dim)) 4px center / 18px 18px no-repeat var(--bg-panel);
+}
+
+html.phone input.switch:checked {
+  border-color: var(--accent);
+  background: linear-gradient(var(--accent-ink), var(--accent-ink)) right 4px center / 18px 18px no-repeat var(--accent);
 }
 
 ::-webkit-scrollbar {

@@ -5,8 +5,8 @@ import { app } from "./app.svelte";
 class BarsStore {
   /** The chart is on the screen. */
   showing = $state(false);
-  /** It was left just now: the song's screen starts where it was opened. */
-  left = false;
+  /** It was opened to choose the part that repeats. */
+  choosing = false;
 
   private loudnessOf = "";
   /** How loud the song is in equal steps (0..255), once that is known. */
@@ -23,9 +23,13 @@ class BarsStore {
     if (this.loudnessOf === id) this.loudness = loudness;
   }
 
+  open(choosing = false): void {
+    this.choosing = choosing;
+    this.showing = true;
+  }
+
   close(): void {
     this.showing = false;
-    this.left = true;
   }
 }
 

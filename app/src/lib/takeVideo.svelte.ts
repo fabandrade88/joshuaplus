@@ -5,6 +5,7 @@ import { api, isApiError } from "./api";
 import { app } from "./app.svelte";
 import { i18n } from "./i18n/index.svelte";
 import { takes } from "./phoneTakes.svelte";
+import { songScreen } from "./songScreen.svelte";
 import type { TakeEntry, VideoEdit } from "./types";
 
 /** The user knows that they cancelled. */
@@ -31,6 +32,7 @@ class TakeVideo {
     if (!songId) return false;
     this.made = null;
     this.making = take.id;
+    songScreen.part = "takes"; // where its progress and the video are shown
     app.exportProgress = 0;
     const path = await app.guard(() => api.exportTakeVideo(take.id, edit).catch(unlessCancelled));
     app.exportProgress = null;

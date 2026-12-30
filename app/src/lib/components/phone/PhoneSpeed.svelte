@@ -2,124 +2,135 @@
   // The song slower or faster in its own key, and in another key at its own
   // speed.
   import { app } from "../../app.svelte";
+  import { sliderFill } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { FARTHEST_KEY, FASTEST, SLOWEST, keyText, practice } from "../../practice.svelte";
-  import Icon from "../Icon.svelte";
 
-  const SPEED_STEPS = [-5, -1, 1, 5] as const;
-  const KEY_STEPS = [-1, 1] as const;
-
-  let open = $state(false);
   const locked = $derived(!app.canPlay || app.songHeld);
+
+  /** Where the finger is; the song follows when it lets go. */
+  let speed = $state<number | null>(null);
+  let key = $state<number | null>(null);
+  const percent = $derived(speed ?? practice.percent);
+  const semitones = $derived(key ?? practice.key);
+  /** A finger finds whole fives; the buttons have the rest. */
+  const five = (value: string) => Math.round(Number(value) / 5) * 5;
 </script>
 
-<button class="line" aria-expanded={open} onclick={() => (open = !open)}>
-  <span>{i18n.t("phone.speed.title")}</span>
-  <span class="sub tabular" class:on={practice.on}>{practice.on ? practice.text : i18n.t("phone.speed.original")}</span>
-  <span class="arrow" class:open><Icon name="back" size={18} /></span>
-</button>
-{#if open}
-  <div class="panel">
-    <div class="value" role="status">
-      <span>{i18n.t("phone.speed.speed")}</span>
-      <strong class="tabular">{practice.speedText}</strong>
-      <span class="tempo tabular">{practice.tempoText}</span>
-    </div>
-    <div class="row">
-      {#each SPEED_STEPS as step (step)}
-        <button
-          class="step tabular"
-          aria-label={i18n.t(step < 0 ? "phone.speed.slower" : "phone.speed.faster", { n: Math.abs(step) })}
-          disabled={locked || practice.percent === (step < 0 ? SLOWEST : FASTEST)}
-          onclick={() => practice.changeSpeed(step)}
-        >
-          {keyText(step)}
-        </button>
-      {/each}
-    </div>
-    <div class="value" role="status">
-      <span>{i18n.t("phone.speed.key")}</span>
-      <strong class="tabular">{keyText(practice.key)}</strong>
-    </div>
-    <div class="row">
-      {#each KEY_STEPS as step (step)}
-        <button
-          class="step"
-          aria-label={i18n.t(step < 0 ? "phone.speed.lower" : "phone.speed.higher")}
-          disabled={locked || practice.key === step * FARTHEST_KEY}
-          onclick={() => practice.changeKey(step)}
-        >
-          {step < 0 ? "−" : "+"}
-        </button>
-      {/each}
-    </div>
-    <button class="step" disabled={locked || !practice.on} onclick={() => practice.reset()}>{i18n.t("phone.speed.reset")}</button>
-    <p>{i18n.t("phone.speed.drums")} {i18n.t("phone.speed.recordings")}</p>
+<div class="setting">
+  <div class="value">
+    <span>{i18n.t("phone.speed.speed")}</span>
+    <span class="tempo tabular">{speed === null ? practice.tempoText : ""}</span>
+    <strong class="tabular" class:on={percent !== 100} role="status">{percent}%</strong>
   </div>
+  <div class="row">
+    <button aria-label={i18n.t("phone.speed.slower", { n: 1 })} disabled={locked || percent === SLOWEST} onclick={() => practice.changeSpeed(-1)}>−</button>
+    <input
+      type="range"
+      min={SLOWEST}
+      max={FASTEST}
+      step="1"
+      value={percent}
+      disabled={locked}
+      aria-label={i18n.t("phone.speed.speed")}
+      aria-valuetext={`${percent}%`}
+      style={sliderFill(percent, SLOWEST, FASTEST, 100)}
+      oninput={(e) => (speed = five(e.currentTarget.value))}
+      onchange={(e) => {
+        void practice.set(five(e.currentTarget.value), practice.key);
+        speed = null;
+      }}
+    />
+    <button aria-label={i18n.t("phone.speed.faster", { n: 1 })} disabled={locked || percent === FASTEST} onclick={() => practice.changeSpeed(1)}>+</button>
+  </div>
+</div>
+<div class="setting">
+  <div class="value">
+    <span>{i18n.t("phone.speed.key")}</span>
+    <strong class="tabular" class:on={semitones !== 0} role="status">{keyText(semitones)}</strong>
+  </div>
+  <div class="row">
+    <button aria-label={i18n.t("phone.speed.lower")} disabled={locked || semitones === -FARTHEST_KEY} onclick={() => practice.changeKey(-1)}>−</button>
+    <input
+      type="range"
+      min={-FARTHEST_KEY}
+      max={FARTHEST_KEY}
+      step="1"
+      value={semitones}
+      disabled={locked}
+      aria-label={i18n.t("phone.speed.key")}
+      aria-valuetext={keyText(semitones)}
+      style={sliderFill(semitones, -FARTHEST_KEY, FARTHEST_KEY, 0)}
+      oninput={(e) => (key = Number(e.currentTarget.value))}
+      onchange={(e) => {
+        void practice.set(practice.percent, Number(e.currentTarget.value));
+        key = null;
+      }}
+    />
+    <button aria-label={i18n.t("phone.speed.higher")} disabled={locked || semitones === FARTHEST_KEY} onclick={() => practice.changeKey(1)}>+</button>
+  </div>
+</div>
+{#if practice.on}
+  <button class="reset" disabled={locked} onclick={() => practice.reset()}>{i18n.t("phone.speed.reset")}</button>
+  <p>{#if practice.key !== 0}{i18n.t("phone.speed.drums")}{" "}{/if}{i18n.t("phone.speed.recordings")}</p>
 {/if}
 
 <style>
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 48px;
-    text-align: left;
-  }
-  .sub {
-    margin-left: auto;
-    color: var(--text-dim);
-    font-size: var(--fs-small);
-  }
-  .sub.on {
-    color: var(--accent);
-  }
-  .arrow {
-    flex: none;
-    display: grid;
-    color: var(--text-dim);
-    transform: rotate(-90deg);
-    transition: transform 0.12s;
-  }
-  .arrow.open {
-    transform: rotate(90deg);
-  }
-  .panel {
-    display: grid;
-    gap: 10px;
-    padding: 2px 0 14px;
+  .setting {
+    padding: 14px 0 8px;
+    border-bottom: 1px solid var(--line);
   }
   .value {
     display: flex;
     align-items: baseline;
+    justify-content: space-between;
     gap: 10px;
+    font-weight: 500;
+  }
+  .tempo {
+    margin-left: auto;
     color: var(--text-dim);
+    font-size: var(--fs-small);
+    font-weight: 400;
   }
   strong {
-    margin-left: auto;
-    color: var(--accent);
-    font-size: 30px;
-    line-height: 1.1;
-  }
-  .tempo:not(:empty) {
-    min-width: 9ch;
+    min-width: 5ch;
+    font-size: var(--fs-h1);
+    font-weight: 600;
+    line-height: 1.2;
     text-align: right;
+  }
+  strong.on {
+    color: var(--accent);
   }
   .row {
     display: flex;
-    gap: 8px;
+    align-items: center;
+    gap: 12px;
   }
-  .step {
+  input {
     flex: 1;
+    min-width: 0;
+  }
+  button {
     min-height: 48px;
-    padding: 6px 12px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
   }
+  .row button {
+    flex: none;
+    width: 48px;
+    font-size: var(--fs-h1);
+  }
+  .reset {
+    width: 100%;
+    margin-top: 12px;
+    padding: 6px 12px;
+  }
   p {
-    margin: 0;
+    margin: 10px 0 0;
     color: var(--text-dim);
+    font-size: var(--fs-small);
     line-height: 1.5;
   }
   button:disabled {

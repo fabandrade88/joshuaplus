@@ -1,7 +1,7 @@
 <script lang="ts">
   // The phone app's screens. They share the store and the backend with the
   // desktop app; only the layout is different.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api } from "../../api";
   import { app } from "../../app.svelte";
   import { followBack } from "../../back";
@@ -12,6 +12,7 @@
   import { microphone } from "../../microphone.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
+  import { songScreen } from "../../songScreen.svelte";
   import { videoEditor } from "../../videoEditor.svelte";
   import PhoneAbout from "./PhoneAbout.svelte";
   import PhoneBars from "./PhoneBars.svelte";
@@ -55,6 +56,13 @@
     if (app.canPlay || app.songHeld || app.loadingId !== null) return;
     await app.reopenSong(false);
   }
+
+  const onSong = $derived(app.view.kind === "song");
+  $effect(() => {
+    if (!onSong) return;
+    untrack(() => songScreen.enter(app.song?.project.id));
+    return () => songScreen.leave(app.song?.project.id);
+  });
 
   /** The playlist on the screen. */
   const list = $derived(app.view.kind === "folder" ? app.folderById(app.view.folder) : undefined);

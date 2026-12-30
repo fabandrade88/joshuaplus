@@ -10,13 +10,10 @@ import { i18n } from "./i18n/index.svelte";
 import { lists } from "./lists.svelte";
 import { inputText, microphone, microphoneProblem } from "./microphone.svelte";
 import { practice } from "./practice.svelte";
+import { songScreen } from "./songScreen.svelte";
+import { SHIFT_AFTER_MS, clampShift } from "./takeTiming";
 import type { LeftRecording, Listening, PhoneInput, SavedTake, SongView, TakeEntry, TakeFinished } from "./types";
 
-/** Farthest a take can be moved, and by how much a press of a button does. */
-export const MAX_SHIFT_MS = 300;
-export const SHIFT_STEP_MS = 5;
-/** The song is loaded again for every move, so wait for the last press. */
-const SHIFT_AFTER_MS = 500;
 /** If the result of a recording never arrives, the screen must not wait. */
 const RESULT_WITHIN_MS = 4000;
 
@@ -126,6 +123,7 @@ class PhoneTakes {
     void camera.hide();
     if (f.take?.film) this.filmed = f.take;
     if (f.song) this.showSong(f.song);
+    if (f.take) songScreen.part = "takes";
     const name = f.take?.name ?? "";
     if (f.error) this.notice = i18n.t("phone.record.unsaved");
     else if (!f.take) app.notify(i18n.t("phone.record.nothing"));
@@ -204,7 +202,7 @@ class PhoneTakes {
 
   /** Moves the take that is heard, in milliseconds (positive: earlier). */
   shift(take: TakeEntry, ms: number): void {
-    take.shiftMs = Math.min(MAX_SHIFT_MS, Math.max(-MAX_SHIFT_MS, Math.round(ms)));
+    take.shiftMs = clampShift(ms);
     clearTimeout(this.shiftTimer);
     this.shiftTimer = setTimeout(() => void this.change(() => api.shiftTake(take.id, take.shiftMs)), SHIFT_AFTER_MS);
   }

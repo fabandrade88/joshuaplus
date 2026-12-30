@@ -10,8 +10,11 @@
     title,
     onclose,
     tall = false,
+    player = false,
     children,
-  }: { title: string; onclose: () => void; tall?: boolean; children: Snippet } = $props();
+  }: { title: string; onclose: () => void; tall?: boolean; player?: boolean; children: Snippet } = $props();
+
+  const playing = $derived(app.transport.playing || app.transport.countingIn);
 
   const id = $props.id();
   let dialog = $state<HTMLDialogElement>();
@@ -24,6 +27,12 @@
   <div class="panel">
     <header>
       <h2 {id}>{title}</h2>
+      {#if player}
+        <!-- The song's own button is behind the panel. -->
+        <button class="play" aria-label={i18n.t(playing ? "transport.pause" : "transport.play")} disabled={!app.canPlay || app.songHeld} onclick={() => app.togglePlay()}>
+          <Icon name={playing ? "pause" : "play"} size={20} fill />
+        </button>
+      {/if}
       <button data-back class="icon" aria-label={i18n.t("common.close")} onclick={() => dialog?.close()}><Icon name="close" size={22} /></button>
     </header>
     {@render children()}
@@ -86,6 +95,19 @@
     width: 44px;
     height: 44px;
     color: var(--text-dim);
+  }
+  .play {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 56px;
+    height: 44px;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .play:disabled {
+    opacity: 0.4;
   }
   .toast {
     margin: 0;

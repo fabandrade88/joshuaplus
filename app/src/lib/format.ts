@@ -65,3 +65,11 @@ export function formatDate(unixSecs: number, locale: string): string {
 export function formatBpm(bpm: number): string {
   return Number.isFinite(bpm) ? (Math.round(bpm * 10) / 10).toString() : "–";
 }
+
+/** The coloured part of a slider's line, as its style. It begins at `origin`:
+ * a setting that goes both ways is coloured from the middle. */
+export function sliderFill(value: number, min: number, max: number, origin = min): string {
+  const place = (v: number) => (max > min ? ((v - min) / (max - min)) * 100 : 0);
+  const [a, b] = [place(origin), place(value)];
+  return `--from:${Math.min(a, b)}%;--pct:${Math.max(a, b)}%`;
+}

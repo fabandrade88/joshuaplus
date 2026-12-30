@@ -86,14 +86,15 @@
   }
 
   // ── Choosing a part ──────────────────────────────────────────────────────
-  let choosing = $state(false);
+  let choosing = $state(bars.choosing);
   let from = $state<number | null>(null);
   const span = $derived(loopSpan(cells, app.loop));
 
   // Bar numbers of another song or tempo say nothing here.
+  let shown: BarCell[] | undefined;
   $effect(() => {
-    void cells;
-    untrack(stopChoosing);
+    if (shown && shown !== cells) untrack(stopChoosing);
+    shown = cells;
   });
 
   function stopChoosing(): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_BOOST_DB, MAX_TAKE_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime, peakToMeter } from "./format";
+import { MAX_BOOST_DB, MAX_TAKE_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime, peakToMeter, sliderFill } from "./format";
 
 describe("formatTime", () => {
   it("formats minutes, hours and tenths", () => {
@@ -65,5 +65,15 @@ describe("display helpers", () => {
     expect(formatSize(1_840_000_000, "pt-BR")).toBe("1,8 GB");
     expect(formatSize(1_840_000_000, "en")).toBe("1.8 GB");
     expect(formatSize(20, "en")).toBe("1 MB");
+  });
+});
+
+describe("sliderFill", () => {
+  it("colours the line from the left, or from the middle for what goes both ways", () => {
+    expect(sliderFill(30, 0, 120)).toBe("--from:0%;--pct:25%");
+    expect(sliderFill(-3, -6, 6, 0)).toBe("--from:25%;--pct:50%");
+    expect(sliderFill(3, -6, 6, 0)).toBe("--from:50%;--pct:75%");
+    expect(sliderFill(0, -6, 6, 0)).toBe("--from:50%;--pct:50%");
+    expect(sliderFill(1, 0, 0)).toBe("--from:0%;--pct:0%");
   });
 });

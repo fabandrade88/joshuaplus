@@ -20,16 +20,16 @@ beforeEach(() => {
 describe("pan", () => {
   it("is easy to put back in the middle", () => {
     const set = vi.fn();
-    const pan = panExtra(0.5, set);
+    const pan = panExtra("Bass", 0.5, set);
     [0.03, -0.03, -0.4].forEach(pan.onchange);
     expect(set.mock.calls.flat()).toEqual([0, 0, -0.4]);
-    expect([0, 0.3, -1].map(panText)).toEqual(["C", "R30", "L100"]);
+    expect([0, 0.3, -1].map(panText)).toEqual(["middle", "30% right", "100% left"]);
   });
 });
 
 describe("a take's settings", () => {
-  it("are its place and the room, both off for a take as it was played", () => {
-    expect(takeExtras(take()).map((e) => [e.label, e.value])).toEqual([["Pan", 0], ["Room", 0]]);
+  it("are the room and its place, both off for a take as it was played", () => {
+    expect(takeExtras(take()).map((e) => [e.label, e.value])).toEqual([["Ambience", 0], ["Left and right", 0]]);
   });
   it("can still turn off a tone match from before", () => {
     const matched = take({ toneEq: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], tone: 0.4, body: 0.3 });
