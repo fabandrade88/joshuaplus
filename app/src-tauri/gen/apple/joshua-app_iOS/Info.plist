@@ -41,12 +41,16 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Joshua+ listens to your audio interface so you can hear and record your instrument while playing along.</string>
+	<string>Joshua+ records your instrument or your voice while the song plays, and keeps the recording in your library.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Joshua+ uses your camera to film you playing along, for videos you can share on YouTube and social media.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 </dict>
 </plist>

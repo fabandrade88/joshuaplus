@@ -7,5 +7,14 @@
   <true/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
+  <!-- A song goes on playing with the screen locked, and for nothing else:
+       App Review Guideline 2.5.4. -->
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>audio</string>
+  </array>
+  <!-- Replaces the text of the desktop app; translated in ios/*.lproj. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Joshua+ records your instrument or your voice while the song plays, and keeps the recording in your library.</string>
 </dict>
 </plist>

@@ -1,0 +1,2 @@
+/* The question the iPhone asks before the first recording. */
+"NSMicrophoneUsageDescription" = "Joshua+ records your instrument or your voice while the song plays, and keeps the recording in your library.";
