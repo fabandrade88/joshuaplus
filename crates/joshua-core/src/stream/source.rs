@@ -47,6 +47,8 @@ pub(super) struct Source {
     right: Vec<f32>,
     /// Where the last read ended.
     next: u64,
+    /// A damaged block was found, and the log says so.
+    damaged: bool,
     /// Reading failed here: there is silence from this frame on.
     lost_from: u64,
 }
@@ -79,6 +81,7 @@ impl Source {
                 left: Vec::new(),
                 right: Vec::new(),
                 next: 0,
+                damaged: false,
                 lost_from: u64::MAX,
             };
             // The rate is certain once something was decoded.
@@ -159,6 +162,10 @@ impl Source {
                 }
             } else if self.next < self.start {
                 // A damaged block is silent; what follows stays in its place.
+                if !self.damaged {
+                    self.damaged = true;
+                    log::error!("{} is damaged at {:.1} s", self.name, self.next as f64 / f64::from(self.rate));
+                }
                 self.next = self.start.min(end);
             } else {
                 #[allow(clippy::cast_possible_truncation)] // both are inside a buffer
@@ -403,7 +410,7 @@ mod tests {
                 assert_eq!(largest_error(&mut source, &audio), 0.0, "{extension}");
                 while source.prepare() {}
                 assert_eq!(largest_error(&mut source, &audio), 0.0, "{extension}, with the whole index");
-                assert_eq!(source.lost_from, u64::MAX, "{extension}");
+                assert!(!source.damaged && source.lost_from == u64::MAX, "{extension}");
             }
         }
     }
@@ -424,7 +431,7 @@ mod tests {
         for at in [wrong[0] * 4096 + 100, 4096 * 11, 4096 * 17] {
             assert_eq!(read(&mut source, at, 3 * 4096).0[2 * 4096..], l[at + 2 * 4096..][..4096], "{at}");
         }
-        assert_eq!(source.lost_from, u64::MAX);
+        assert!(source.damaged && source.lost_from == u64::MAX);
     }
 
     #[test]

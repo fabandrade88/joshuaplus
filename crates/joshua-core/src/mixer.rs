@@ -403,6 +403,15 @@ impl Session {
         }
     }
 
+    /// Whether playback can start at frame `pos`, or has to wait for the disk.
+    fn ready(&self, pos: i64, region: Option<(i64, i64)>) -> bool {
+        let frame = |f: i64| u64::try_from(f).unwrap_or(0);
+        match &self.sound {
+            Sound::Memory(_) => true,
+            Sound::Disk(stream) => stream.ready(frame(pos), region.map(|(a, b)| (frame(a), frame(b)))),
+        }
+    }
+
     /// Tells the reader, if there is one, where the playhead is.
     fn follow(&self, pos: i64, region: Option<(i64, i64)>) {
         if let Sound::Disk(stream) = &self.sound {
@@ -429,8 +438,8 @@ pub struct Mixer {
     /// Tone equaliser of each track and the control version it was built from.
     tone: [ToneEq; MAX_TRACKS],
     tone_seen: [u32; MAX_TRACKS],
-    /// The song has been playing without a jump: having to wait for the disk
-    /// now is an underrun.
+    /// The song is playing. Not after a jump, until its next frames have been
+    /// read from disk.
     flowing: bool,
 }
 
@@ -576,8 +585,6 @@ impl Mixer {
         sends.r.fill(0.0);
 
         let mut done = 0usize;
-        // The next frames are still on the disk: the whole timeline waits.
-        let mut waiting = false;
         while done < frames {
             // A loop ending past the audio (bar math vs. resampled length)
             // wraps at the real end instead of stopping playback.
@@ -590,13 +597,13 @@ impl Mixer {
                 }
                 _ => pos,
             };
+            // The count-in too starts once the music can follow it in time.
+            self.flowing = self.flowing || session.ready(next, loop_region);
+            if !self.flowing {
+                break;
+            }
             let remaining_ci = shared.count_in_remaining.load(Ordering::Relaxed);
             if remaining_ci > 0 {
-                // The count-in starts once the music can follow it in time.
-                if next < session.length && session.part(next, 1).is_none() {
-                    waiting = true;
-                    break;
-                }
                 let n = usize::try_from(remaining_ci).unwrap_or(usize::MAX).min(frames - done);
                 // Virtual timeline position: the music is `remaining_ci` frames away.
                 render_count_in(shared, session, &ramp, pos - remaining_ci, done, n, out, channels);
@@ -628,24 +635,22 @@ impl Mixer {
                 continue;
             }
             let Some((part, n)) = session.part(pos, n) else {
-                waiting = true;
+                shared.underruns.fetch_add(1, Ordering::Relaxed);
+                self.flowing = false;
                 break;
             };
             render_segment(shared, session, &part, &ramp, &mut sends, &mut self.tone, pos, done, n, out, channels);
             pos += n as i64;
             done += n;
         }
-        if waiting && (self.flowing || done > 0) {
-            shared.underruns.fetch_add(1, Ordering::Relaxed);
-        }
-        self.flowing = !waiting;
-        // After a wait the sound fades in, as after loading a song.
-        self.gains = if waiting { [[0.0; 2]; MAX_TRACKS + 1] } else { targets };
+        // While the next frames are on the disk, the whole timeline waits.
+        // Then the sound fades in, as after loading a song.
+        self.gains = if self.flowing { targets } else { [[0.0; 2]; MAX_TRACKS + 1] };
         self.sends = send_targets;
         shared.position.store(pos, Ordering::Relaxed);
         session.follow(pos, shared.loop_region());
         // Nothing moves during a wait, the room's echo included.
-        let frames = if waiting { done } else { frames };
+        let frames = if self.flowing { frames } else { done };
         let out = &mut out[..frames * channels];
 
         // The shared room, added under the dry signal.

@@ -39,6 +39,9 @@ use source::Source;
 /// Frames in a page: 85 ms at 48 kHz. What a seek has to read before the
 /// sound returns.
 const PAGE: usize = 4_096;
+/// What has to be here before the sound starts, or starts again: a seek to
+/// the last frames of a page would stop once more right after them.
+const HEAD_START: usize = PAGE / 2;
 /// Pages kept ready ahead of the playhead: about 4 s.
 const AHEAD: usize = 48;
 /// Pages kept ready after the end of a loop, for when it is switched off.
@@ -278,6 +281,35 @@ impl Stream {
         Some((page, from, PAGE - from))
     }
 
+    /// Whether the song can start to play at `position`, with `region` as its
+    /// loop.
+    pub(crate) fn ready(&self, position: u64, region: Option<(u64, u64)>) -> bool {
+        let region = region.filter(|(_, end)| position < *end);
+        let end = region.map_or(self.length, |(_, end)| end);
+        let (mut at, mut left) = (position, HEAD_START as u64);
+        // A few times around a very short loop are enough.
+        for _ in 0..4 {
+            if at >= end {
+                let Some((start, _)) = region else { return true };
+                at = start;
+            }
+            let Some((_, _, in_page)) = self.page(at) else { return false };
+            let n = (in_page as u64).min(end - at);
+            if n >= left {
+                return true;
+            }
+            left -= n;
+            at += n;
+        }
+        true
+    }
+
+    /// Keeps the pages that are here now, or lets new ones take their place.
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, hold: bool) {
+        self.offline = hold;
+    }
+
     /// Waits until the `frames` from `position` on are here, for a render
     /// that does not happen in real time.
     ///
@@ -288,7 +320,7 @@ impl Stream {
         // for is still there when it is rendered.
         self.offline = true;
         self.follow(i64::try_from(position).unwrap_or(i64::MAX), None);
-        let end = (position + frames as u64).min(self.length);
+        let end = (position + frames.max(HEAD_START) as u64).min(self.length);
         loop {
             self.take_pages();
             if pages(position, end).all(|p| self.slots.iter().flatten().any(|s| s.number == p)) {

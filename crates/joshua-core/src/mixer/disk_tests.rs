@@ -150,11 +150,21 @@ impl Player {
     fn render(&mut self, frames: usize) -> Vec<f32> {
         let mut out = vec![0.0; frames * 2];
         self.mixer.render(&self.shared, &mut out, 2);
+        self.hold_pages(false);
         out
+    }
+
+    /// Like an offline render: what [`let_it_read`](Self::let_it_read) has
+    /// waited for cannot be replaced before it is rendered.
+    fn hold_pages(&mut self, hold: bool) {
+        if let Some(Sound::Disk(stream)) = self.mixer.session.as_deref_mut().map(|s| &mut s.sound) {
+            stream.hold(hold);
+        }
     }
 
     /// Gives the reader time until the next `frames` can be rendered.
     fn let_it_read(&mut self, frames: usize) {
+        self.hold_pages(false);
         let region = self.shared.loop_region();
         let session = self.mixer.session.as_deref_mut().unwrap();
         let length = session.length;
@@ -163,7 +173,8 @@ impl Player {
         let region = region.map(|(a, b)| (a, b.min(length))).filter(|(a, b)| a < b);
         let start = Instant::now();
         let mut at = position;
-        for _ in 0..=frames {
+        // A little more than asked for: playback does not start with less.
+        for _ in 0..frames + 4_096 {
             if let Some((a, _)) = region.filter(|(_, b)| at >= *b) {
                 at = a;
             }
@@ -175,6 +186,7 @@ impl Player {
             }
             at += 1;
         }
+        self.hold_pages(true);
     }
 }
 
@@ -395,12 +407,15 @@ fn a_seek_is_a_wait_but_not_an_underrun() {
     player.shared.play();
     player.let_it_read(1_000);
     player.render(1_000);
-    for at in [400_000, 20_000, 300_000, 0] {
+    // The last one is ten frames before the end of a page.
+    for at in [400_000, 20_000, 300_000, 0, 80 * 4_096 - 10] {
         player.shared.seek(at);
         let start = Instant::now();
         while player.shared.position() == at {
-            assert!(player.render(64).len() == 128 && start.elapsed() < Duration::from_secs(5));
+            assert!(player.render(8).len() == 16 && start.elapsed() < Duration::from_secs(5));
         }
+        player.render(1_000);
+        assert_eq!(player.shared.position(), at + 1_008, "no second wait right after the first");
     }
     assert_eq!(player.shared.underruns(), 0);
 }
@@ -428,7 +443,11 @@ fn a_bar_loops_without_a_gap_also_when_it_is_set_while_playing() {
         }
         player.shared.set_loop(Some((start, start + BAR)));
         // Once around was read; from there on nothing has to be read again.
-        player.let_it_read(5_000 + 2 * BAR as usize);
+        for _ in 0..2 {
+            // A page chosen just before the loop was set may still arrive.
+            player.let_it_read(5_000 + 2 * BAR as usize);
+            std::thread::sleep(Duration::from_millis(20));
+        }
         play(&mut player, 20 * BAR);
         assert!((start..=start + BAR).contains(&player.shared.position()));
     }
@@ -440,7 +459,7 @@ fn a_bar_loops_without_a_gap_also_when_it_is_set_while_playing() {
 }
 
 #[test]
-fn files_deleted_or_cut_while_playing_do_no_harm() {
+fn files_deleted_cut_or_overwritten_while_playing_do_no_harm() {
     let song = Song::separated("flac");
     let sound_of = |player: &mut Player, at: i64| {
         player.shared.seek(at);
@@ -461,6 +480,16 @@ fn files_deleted_or_cut_while_playing_do_no_harm() {
     // A file cut in half in place is silent from there on.
     let half = std::fs::metadata(&song.stems[1]).unwrap().len() / 2;
     std::fs::OpenOptions::new().write(true).open(&song.stems[1]).unwrap().set_len(half).unwrap();
+    // One that turns into something else is silent as well. (The first four
+    // seconds may have been read before.)
+    let size = std::fs::metadata(&song.stems[2]).unwrap().len() as usize;
+    std::fs::write(&song.stems[2], vec![0xF8; size]).unwrap();
+    disk.shared.channels[2].set_mute(false);
+    disk.shared.channels[1].set_mute(true);
+    assert!(sound_of(&mut disk, 210_000).iter().all(|s| *s == 0.0));
+    disk.shared.channels[2].set_mute(true);
+    disk.shared.channels[1].set_mute(false);
+    assert!(sound_of(&mut disk, 210_000) == sound_of(&mut memory, 210_000));
     assert!(sound_of(&mut disk, 450_000).iter().all(|s| *s == 0.0));
     assert!(sound_of(&mut disk, 100_000) == sound_of(&mut memory, 100_000));
     #[cfg(unix)]

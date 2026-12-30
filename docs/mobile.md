@@ -26,7 +26,12 @@ pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=
 - **The library** is the app's documents folder, looked up on every start because iOS moves it. Half-finished imports are cleared at start: phones close apps without warning.
 - **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song waits for its turn. Temporary copies are removed after the import; a file the user owns never is.
 - **Sound** starts with the first song, not with the app, so opening Joshua+ does not stop other music.
-- **Memory with a song open:** the player keeps all stems decoded in memory (about 550 MB for 4 minutes). Opening a song while another one is separated peaked at 2.5 GB on the iPhone. Phones with less memory will need stems read from disk.
+- **The open song is read from disk while it plays** (`joshua_core::stream`); the desktop app keeps it decoded in memory. One thread decodes *pages*: 85 ms of every track, instruments and recordings, at the output rate. Finished pages go to the audio thread through a wait-free ring and come back through another. The audio thread only publishes where the playhead is and what loops, and the reader keeps the next 4 seconds ready, the start of the loop included.
+  - *Together or not at all:* a page has all the tracks, so none can drift or drop out alone. If a page is late, the whole timeline waits in silence. `SharedState::underruns` counts this and the log mentions it; waiting after a seek does not count.
+  - *Finding a place:* FLAC and WAV files say where every block belongs. Other formats (a song that is not separated) are indexed in the reader's spare time, so a jump in the first moments after opening one can take longer.
+  - *Broken files:* a damaged block is silent. A file that ends early or cannot be read is silent from there on, and the log says so once.
+  - *Exports* use the same reader and wait for it. They give the same samples as from memory.
+  - Measured on an M4 Pro with six instruments of a 4:10 song, 44.1 kHz FLAC played at 48 kHz: 17 MB of memory (730 MB decoded), under 5 ms to open it, 1–3 % of one core while playing, 6 ms from a seek to the sound (10 ms at worst, also with every core busy), no underruns. The mastered export took 6.4 s. Not measured on a phone yet.
 - **Left out for now:** MIDI, audio inputs, recording, video, lyrics, cloud separation, update check.
 
 ## Building for iPhone

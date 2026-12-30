@@ -61,7 +61,7 @@ fn stream_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Re
 
 /// Decodes all stems in parallel, resamples them to `target_rate` and builds
 /// the click track. Returns the session and per-track waveform peaks.
-fn build_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Result<(Session, Vec<Vec<u8>>)> {
+pub fn build_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Result<(Session, Vec<Vec<u8>>)> {
     let song_dir = ws.song_dir(&project.id)?;
     let limits = *ws.limits();
     // Decode at most 3 stems at once: bounds peak memory on long songs and
