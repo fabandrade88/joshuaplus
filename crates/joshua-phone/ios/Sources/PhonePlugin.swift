@@ -1,0 +1,177 @@
+// What Rust can ask of the iPhone. Each method answers one command of
+// `app/src-tauri/src/native.rs`; the work is in the other files.
+//
+// Tauri calls them one after the other on a single queue that every plugin
+// shares, so nothing here may wait: slow work moves to a queue of its own and
+// answers from there.
+import Foundation
+import Tauri
+import UIKit
+
+final class PhonePlugin: Plugin {
+  private let sound = SoundSession()
+  private let player = NowPlaying()
+  private let folders = Folders()
+  /// The system's sound calls block, some for a good part of a second.
+  private let soundQueue = DispatchQueue(label: "joshua.sound", qos: .userInitiated)
+
+  // MARK: Events
+
+  private struct ListenArgs: Decodable { let events: Channel }
+
+  /// The first call: gets everything ready, and from now on sends what
+  /// happens outside the app to Rust (see `Event`). Not done in `init`, which
+  /// runs before the system has started the app.
+  @objc func listen(_ invoke: Invoke) throws {
+    let events = try invoke.parseArgs(ListenArgs.self).events
+    let send: (Event) -> Void = { events.send($0.message) }
+    DispatchQueue.main.async { [self] in
+      Backup.keepRemakeableFilesOut()
+      sound.start(isPlaying: { [player] in player.isPlaying }, send)
+      player.start(send)
+      Visibility.start(send) { [sound, soundQueue] in soundQueue.async { try? sound.settle() } }
+      invoke.resolve()
+    }
+  }
+
+  // MARK: Playing
+
+  private struct NowPlayingArgs: Decodable { let song: NowPlaying.Song? }
+
+  @objc func setNowPlaying(_ invoke: Invoke) throws {
+    let song = try invoke.parseArgs(NowPlayingArgs.self).song
+    DispatchQueue.main.async { [player] in player.show(song) }
+    invoke.resolve()
+  }
+
+  private struct SwitchArgs: Decodable { let on: Bool }
+
+  /// Whether the "next" button has somewhere to go.
+  @objc func setHasNext(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    DispatchQueue.main.async { [player] in player.hasNext = on }
+    invoke.resolve()
+  }
+
+  /// The sound output opens or has closed.
+  @objc func setOutput(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    answer(invoke, on: soundQueue) { [sound] in try sound.setOutput(on) }
+  }
+
+  @objc func setRecordingSession(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    answer(invoke, on: soundQueue) { [sound] in try sound.setRecording(on) }
+  }
+
+  @objc func requestMicrophone(_ invoke: Invoke) {
+    Microphone.request { allowed in invoke.resolve(["value": allowed]) }
+  }
+
+  // MARK: Finishing in the background
+
+  private var backgroundTasks: [Int: UIBackgroundTaskIdentifier] = [:]
+  private struct TaskArgs: Decodable { let id: Int }
+
+  /// Asks for time to finish something short, such as opening the next song
+  /// after a button on the lock screen woke the app.
+  @objc func beginTask(_ invoke: Invoke) throws {
+    let id = try invoke.parseArgs(TaskArgs.self).id
+    DispatchQueue.main.async { [self] in
+      backgroundTasks[id] = UIApplication.shared.beginBackgroundTask(withName: "Joshua+") { [weak self] in
+        self?.endTask(id)
+      }
+      invoke.resolve()
+    }
+  }
+
+  @objc func endTask(_ invoke: Invoke) throws {
+    let id = try invoke.parseArgs(TaskArgs.self).id
+    DispatchQueue.main.async { [self] in endTask(id) }
+    invoke.resolve()
+  }
+
+  private func endTask(_ id: Int) {
+    guard let task = backgroundTasks.removeValue(forKey: id) else { return }
+    UIApplication.shared.endBackgroundTask(task)
+  }
+
+  // MARK: Files
+
+  private struct ShareArgs: Decodable { let path: String }
+
+  @objc func shareFile(_ invoke: Invoke) throws {
+    let file = URL(fileURLWithPath: try invoke.parseArgs(ShareArgs.self).path)
+    DispatchQueue.main.async { [self] in
+      ShareSheet.present(file, over: topViewController) { invoke.finish($0) }
+    }
+  }
+
+  @objc func pickFolder(_ invoke: Invoke) {
+    DispatchQueue.main.async { [self] in
+      folders.pick(over: topViewController) { invoke.finish($0) }
+    }
+  }
+
+  @objc func renewFolder(_ invoke: Invoke) throws {
+    folders.renew(try invoke.parseArgs(Folders.FolderArgs.self)) { invoke.finish($0) }
+  }
+
+  @objc func listFolder(_ invoke: Invoke) throws {
+    folders.list(try invoke.parseArgs(Folders.ListArgs.self)) { invoke.finish($0) }
+  }
+
+  @objc func copyFromFolder(_ invoke: Invoke) throws {
+    folders.copy(try invoke.parseArgs(Folders.CopyArgs.self)) { invoke.finish($0) }
+  }
+
+  // MARK: Helpers
+
+  private func answer(_ invoke: Invoke, on queue: DispatchQueue, _ work: @escaping () throws -> Void) {
+    queue.async {
+      invoke.finish(
+        Result {
+          try work()
+          return Nothing()
+        })
+    }
+  }
+
+  /// The screen a sheet can be presented from.
+  private var topViewController: UIViewController? {
+    var top = manager.viewController
+    while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+    return top
+  }
+}
+
+/// A command that has nothing to say but that it is done.
+struct Nothing: Encodable {
+  func encode(to encoder: Encoder) throws {
+    var value = encoder.singleValueContainer()
+    try value.encodeNil()
+  }
+}
+
+/// An error Rust knows by its code. The text is for the log and never holds
+/// a path or a name.
+struct PhoneError: Error {
+  let code: String
+  let text: String
+}
+
+extension Invoke {
+  func finish<T: Encodable>(_ result: Result<T, Error>) {
+    switch result {
+    case .success(let value): resolve(value)
+    case .failure(let error as PhoneError): reject(error.text, code: error.code)
+    case .failure(let error as NSError): reject("\(error.domain) \(error.code)", code: "io")
+    }
+  }
+}
+
+/// `public`, or an optimised build hides the name and Rust cannot link to it.
+@_cdecl("init_plugin_joshua_phone")
+public func initPlugin() -> Plugin {
+  PhonePlugin()
+}

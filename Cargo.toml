@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/joshua-core", "crates/joshua-engine", "crates/joshua-ai", "crates/joshua-midi", "app/src-tauri"]
+members = ["crates/joshua-core", "crates/joshua-engine", "crates/joshua-ai", "crates/joshua-midi", "crates/joshua-phone", "app/src-tauri"]
 
 [workspace.package]
 version = "0.5.8"

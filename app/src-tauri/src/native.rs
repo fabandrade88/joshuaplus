@@ -1,18 +1,46 @@
 //! What the phone app asks the operating system for: the controls on the lock
 //! screen, the share sheet, the microphone, and folders of other apps.
 //!
-//! On an iPhone these calls go to Swift. Anywhere else a stand-in answers, so
-//! that the phone app can be tried in a window on a computer. Every function
-//! may block: never call one from the main thread or the audio thread.
+//! On an iPhone these calls go to Swift (`crates/joshua-phone`). Anywhere else
+//! a stand-in answers, so that the phone app can be tried in a window on a
+//! computer. Every function may block, and on an iPhone some need the main
+//! thread to answer: never call one from the main thread or the audio thread.
+//!
+//! Errors of picked folders have codes of their own: `folder_denied` (choose
+//! the folder again), `folder_offline` (try again later) and `file_gone`.
 // Not everything here has a caller yet.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use joshua_core::security::{Limits, allowed_extension, ensure_inside, open_regular};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::error::{ApiError, ApiResult};
+use crate::state::{AppState, lock};
+
+#[cfg(target_os = "ios")]
+#[path = "native/ios.rs"]
+mod system;
+#[cfg(not(target_os = "ios"))]
+#[path = "native/stand_in.rs"]
+mod system;
+
+/// How deep [`list_folder`] looks: files directly in the picked folder are 0
+/// folders deep.
+const MAX_DEPTH: usize = 12;
+/// Most files [`list_folder`] returns.
+const MAX_FILES: usize = 5_000;
+/// Most files and folders [`list_folder`] looks at.
+const MAX_ENTRIES: usize = 50_000;
+/// A file provider with which nothing has moved for so long counts as
+/// offline. There is no limit to the whole time a file may take.
+const QUIET: Duration = Duration::from_secs(60);
+/// The same for a file whose provider does not say how far the download is:
+/// nothing tells a slow one from a stuck one.
+const SILENT: Duration = Duration::from_secs(5 * 60);
 
 /// What the lock screen and Control Center show.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -41,6 +69,17 @@ pub enum RemoteCommand {
     Seek(f64),
 }
 
+/// What Swift sends without being asked.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(untagged)]
+enum Event {
+    Remote(RemoteCommand),
+    /// Somebody can see the app, or not any more.
+    Visibility {
+        visible: bool,
+    },
+}
+
 /// A folder of another app that the user let Joshua+ read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +96,7 @@ pub struct PickedFolder {
 pub struct FolderFile {
     /// Path inside the folder, with `/` between its parts.
     pub path: String,
+    /// 0 if a file that is only in the cloud does not say.
     pub bytes: u64,
     pub modified_unix: u64,
 }
@@ -65,44 +105,184 @@ fn unavailable() -> ApiError {
     ApiError::new("unavailable", "not available on this system")
 }
 
+/// The codes Swift may answer with.
+fn known_code(code: Option<&str>) -> &'static str {
+    const CODES: [&str; 7] = [
+        "folder_denied",
+        "folder_offline",
+        "file_gone",
+        "not_a_regular_file",
+        "too_large",
+        "nested_workspace",
+        "unavailable",
+    ];
+    CODES.into_iter().find(|known| Some(*known) == code).unwrap_or("io")
+}
+
+// ── Playing ─────────────────────────────────────────────────────────────────
+
 /// Shows a song on the lock screen, or nothing.
-pub fn set_now_playing(_app: &AppHandle, _song: Option<&NowPlaying>) -> ApiResult<()> {
-    Ok(())
+pub fn set_now_playing(app: &AppHandle, song: Option<&NowPlaying>) -> ApiResult<()> {
+    system::set_now_playing(app, song)
 }
 
-/// Registers who answers the buttons outside the app. Call it once.
-pub fn on_remote_command(_app: &AppHandle, _handler: impl Fn(RemoteCommand) + Send + Sync + 'static) -> ApiResult<()> {
-    Ok(())
+/// Whether the lock screen offers a next song.
+pub fn set_has_next(app: &AppHandle, has_next: bool) -> ApiResult<()> {
+    system::set_has_next(app, has_next)
 }
 
-/// Opens the system's share sheet for a file of the library.
-pub fn share_file(_app: &AppHandle, _path: &Path) -> ApiResult<()> {
-    Err(unavailable())
+/// Registers who answers the buttons outside the app. Call it once, before
+/// anything else here: it also prepares the system's sound for playing.
+pub fn on_remote_command(app: &AppHandle, handler: impl Fn(RemoteCommand) + Send + Sync + 'static) -> ApiResult<()> {
+    system::on_remote_command(app, handler)
+}
+
+/// Tells the system that the sound output is about to open, or has closed.
+/// Nothing keeps the app awake in the background while it is closed.
+pub fn set_output(app: &AppHandle, open: bool) -> ApiResult<()> {
+    system::set_output(app, open)
+}
+
+/// Nobody sees the app: the phone is locked or shows another one.
+pub fn in_background() -> bool {
+    system::in_background()
+}
+
+/// Keeps the app from being suspended until it is dropped, for a few seconds
+/// at most.
+pub fn stay_awake(app: &AppHandle) -> StayAwake {
+    StayAwake { app: app.clone(), task: system::begin_task(app) }
+}
+
+#[derive(Debug)]
+pub struct StayAwake {
+    app: AppHandle,
+    task: Option<u32>,
+}
+
+impl Drop for StayAwake {
+    fn drop(&mut self) {
+        if let Some(task) = self.task {
+            system::end_task(&self.app, task);
+        }
+    }
+}
+
+// ── Sharing and recording ───────────────────────────────────────────────────
+
+/// Opens the system's share sheet for a file of the library, and returns when
+/// the user closes it.
+pub fn share_file(app: &AppHandle, path: &Path) -> ApiResult<()> {
+    let library = crate::phone::library_dir(app).map_err(|_| ApiError::no_workspace())?;
+    ensure_inside(&library, path)?;
+    open_regular(path)?;
+    system::share_file(app, path)
 }
 
 /// Whether the app may use the microphone. Asks the user the first time.
-pub fn request_microphone(_app: &AppHandle) -> ApiResult<bool> {
-    Ok(!cfg!(mobile))
+pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
+    system::request_microphone(app)
 }
 
 /// Prepares the system's sound for recording while playing, or puts it back
-/// to playing only.
-pub fn set_recording_session(_app: &AppHandle, _recording: bool) -> ApiResult<()> {
+/// to playing only, and returns once the change is in effect. Open inputs
+/// after switching it on and close them before switching it off. While it is
+/// on, the output stays open (so that a take starts at once) and the lock
+/// screen cannot leave the song.
+pub fn set_recording_session(app: &AppHandle, recording: bool) -> ApiResult<()> {
+    let state = app.state::<AppState>();
+    if !state.phone {
+        return Ok(());
+    }
+    // The output does not survive the change.
+    if let Some(engine) = lock(&state.engine).as_mut() {
+        engine.rest()?;
+    }
+    system::set_recording_session(app, recording)
+}
+
+// ── Folders of other apps ───────────────────────────────────────────────────
+
+/// Lets the user choose a folder. `None` if they gave up.
+pub fn pick_folder(app: &AppHandle) -> ApiResult<Option<PickedFolder>> {
+    system::pick_folder(app)
+}
+
+/// The folder with a new bookmark and name, if the old ones are out of date
+/// because it was moved or renamed. The old bookmark still works, but may
+/// stop doing so: store the new one instead.
+pub fn renew_folder(app: &AppHandle, bookmark: &str) -> ApiResult<Option<PickedFolder>> {
+    system::renew_folder(app, bookmark)
+}
+
+/// Audio files in a picked folder and the folders inside it, sorted by path.
+/// Hidden files and links are left out, and so is what lies deeper than
+/// [`MAX_DEPTH`] folders or beyond [`MAX_FILES`].
+pub fn list_folder(app: &AppHandle, bookmark: &str) -> ApiResult<Vec<FolderFile>> {
+    let mut files = system::list_folder(app, bookmark)?;
+    files.retain(|f| check_folder_path(&f.path).is_ok());
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+/// Copies one file of a picked folder to `to`, which must not exist yet and
+/// does not exist after an error. Downloads it first if it is only in the
+/// cloud, for as long as that moves. Different files may be copied at the same
+/// time.
+pub fn copy_from_folder(app: &AppHandle, bookmark: &str, path: &str, to: &Path) -> ApiResult<()> {
+    check_folder_path(path)?;
+    system::copy_from_folder(app, bookmark, path, to)
+}
+
+/// Only paths [`list_folder`] can return: relative, not hidden, an audio type
+/// and no way out of the folder.
+fn check_folder_path(path: &str) -> ApiResult<()> {
+    let parts = path.split('/').count();
+    let plain = path.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && !part.contains('\0'));
+    let inside = Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !plain || !inside || parts > MAX_DEPTH + 1 || path.len() > 4_096 {
+        return Err(ApiError::invalid("not a file of the folder"));
+    }
+    allowed_extension(Path::new(path))?;
     Ok(())
 }
 
-/// Lets the user choose a folder. `None` if they gave up.
-pub fn pick_folder(_app: &AppHandle) -> ApiResult<Option<PickedFolder>> {
-    Err(unavailable())
+/// Largest file taken from a folder: more than that is not imported either.
+fn max_bytes() -> u64 {
+    Limits::default().max_file_bytes
 }
 
-/// Audio files in a picked folder and the folders inside it.
-pub fn list_folder(_app: &AppHandle, _bookmark: &str) -> ApiResult<Vec<FolderFile>> {
-    Err(unavailable())
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Copies one file of a picked folder to `to`, which must not exist yet.
-/// Downloads it first if it is only in the cloud.
-pub fn copy_from_folder(_app: &AppHandle, _bookmark: &str, _path: &str, _to: &Path) -> ApiResult<()> {
-    Err(unavailable())
+    #[test]
+    fn swift_events_are_understood() {
+        let event = |json: &str| serde_json::from_str::<Event>(json).unwrap();
+        assert_eq!(event(r#"{"command":"play"}"#), Event::Remote(RemoteCommand::Play));
+        assert_eq!(event(r#"{"command":"previous"}"#), Event::Remote(RemoteCommand::Previous));
+        assert_eq!(event(r#"{"command":"seek","seconds":12.5}"#), Event::Remote(RemoteCommand::Seek(12.5)));
+        assert_eq!(event(r#"{"visible":false}"#), Event::Visibility { visible: false });
+        assert!(serde_json::from_str::<Event>(r#"{"command":"explode"}"#).is_err());
+    }
+
+    #[test]
+    fn only_codes_the_interface_knows_get_through() {
+        assert_eq!(known_code(Some("folder_offline")), "folder_offline");
+        assert_eq!(known_code(Some("<b>surprise</b>")), "io");
+        assert_eq!(known_code(None), "io");
+    }
+
+    #[test]
+    fn folder_paths_cannot_leave_the_folder() {
+        for good in ["Asa Branca.mp3", "Banda/Ensaio 2/Só Hoje.FLAC", "a:b.wav"] {
+            assert!(check_folder_path(good).is_ok(), "{good}");
+        }
+        let deep = format!("{}song.mp3", "a/".repeat(MAX_DEPTH + 1));
+        for bad in ["", "/etc/song.mp3", "../song.mp3", "a/../b.mp3", "a//b.mp3", ".hidden.mp3", ".git/a.mp3"] {
+            assert!(check_folder_path(bad).is_err(), "{bad}");
+        }
+        assert!(check_folder_path(&deep).is_err());
+        assert_eq!(check_folder_path("notes.txt").unwrap_err().code, "unsupported_extension");
+    }
 }
