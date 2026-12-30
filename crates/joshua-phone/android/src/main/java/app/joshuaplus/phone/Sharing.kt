@@ -21,7 +21,7 @@ class SharedFiles : FileProvider()
 /** Android's sheet to send a file to another app or a person. */
 internal object ShareSheet {
     fun intent(context: Context, file: File): Intent {
-        val address = FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
+        val address = addressOf(context, file)
         val type = typeOf(file)
         val send = Intent(Intent.ACTION_SEND)
             .setType(type)
@@ -35,7 +35,15 @@ internal object ShareSheet {
         return Intent.createChooser(send, null).putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(save))
     }
 
-    fun typeOf(file: File): String =
+    /** Opens a file in the app that the phone has for it. */
+    fun show(context: Context, file: File): Intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(addressOf(context, file), typeOf(file))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    private fun addressOf(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
+
+    private fun typeOf(file: File): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
 }
 

@@ -7,6 +7,7 @@ package app.joshuaplus.phone
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
@@ -65,7 +66,26 @@ internal class RecordingArgs {
     var input: String? = null
 }
 
-@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")])
+@InvokeArg
+internal class CameraArgs {
+    var front = false
+}
+
+@InvokeArg
+internal class VideoArgs {
+    var film = ""
+    var at = 0.0
+    var from = 0.0
+    var sound = ""
+    var to = ""
+}
+
+@TauriPlugin(
+    permissions = [
+        Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
+        Permission(strings = [Manifest.permission.CAMERA], alias = "camera"),
+    ]
+)
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val app = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -76,12 +96,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val sound = SoundSession(app, events, { player.isPlaying }) { atWork ->
         main.post { running.playing = atWork }
     }
+    private val camera = Camera(activity, events)
     private val documents = Documents(app)
     private val folders = Folders(app, documents)
+
+    private lateinit var page: WebView
 
     override fun load(webView: WebView) {
         // The volume buttons turn the music, also while it is paused.
         activity.volumeControlStream = AudioManager.STREAM_MUSIC
+        page = webView
     }
 
     // ── Events ──────────────────────────────────────────────────────────────
@@ -180,6 +204,60 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** The clock of the pictures and of AAudio, in seconds. */
     @Command
     fun hostTime(invoke: Invoke) = invoke.finish { value(System.nanoTime() / 1e9) }
+
+    // ── Filming ─────────────────────────────────────────────────────────────
+
+    /** Shows a camera behind the interface. Asks the user the first time. */
+    @Command
+    fun openCamera(invoke: Invoke) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) return cameraAnswered(invoke)
+        requestPermissionForAlias("camera", invoke, "cameraAnswered")
+    }
+
+    @PermissionCallback
+    fun cameraAnswered(invoke: Invoke) {
+        if (getPermissionState("camera") != PermissionState.GRANTED) {
+            return invoke.reject("the camera is not allowed", "camera_denied")
+        }
+        camera.open(invoke.parseArgs(CameraArgs::class.java).front, page) { invoke.finish(it::getOrThrow) }
+    }
+
+    @Command
+    fun closeCamera(invoke: Invoke) = camera.close(invoke::resolve)
+
+    @Command
+    fun startFilming(invoke: Invoke) {
+        val to = File(invoke.parseArgs(PathArgs::class.java).path)
+        camera.film(to) { first -> invoke.finish { value(first.getOrThrow()) } }
+    }
+
+    @Command
+    fun stopFilming(invoke: Invoke) = camera.stopFilm { invoke.finish(it::getOrThrow) }
+
+    @Command
+    fun filmRange(invoke: Invoke) {
+        val args = invoke.parseArgs(VideoArgs::class.java)
+        invoke.finishOn(files) { Video.range(File(args.film), args.at) }
+    }
+
+    @Command
+    fun joinVideo(invoke: Invoke) {
+        val args = invoke.parseArgs(VideoArgs::class.java)
+        invoke.finishOn(files) { Video.join(File(args.film), args.from, File(args.sound), File(args.to)) }
+    }
+
+    /** In the phone's own player. */
+    @Command
+    fun playVideo(invoke: Invoke) {
+        val file = File(invoke.parseArgs(PathArgs::class.java).path)
+        invoke.finish {
+            try {
+                activity.startActivity(ShareSheet.show(activity, file))
+            } catch (_: ActivityNotFoundException) {
+                throw PhoneError("unavailable", "no app plays videos")
+            }
+        }
+    }
 
     // ── Files ───────────────────────────────────────────────────────────────
 

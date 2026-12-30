@@ -11,6 +11,12 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- Films the user while they record. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false" />
+
     <application>
         <service
             android:name="app.joshuaplus.phone.PlayerService"

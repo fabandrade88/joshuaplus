@@ -17,7 +17,8 @@ internal fun Invoke.finish(work: () -> Any?) {
     } catch (e: PhoneError) {
         return reject(e.message, e.code)
     } catch (e: Exception) {
-        return reject(e.javaClass.simpleName, "io")
+        val at = e.stackTrace.find { it.className.startsWith("app.joshuaplus") }
+        return reject("${e.javaClass.simpleName} in ${at?.fileName}:${at?.lineNumber}", "io")
     }
     if (answer == null || answer == Unit) resolve() else resolveObject(answer)
 }
@@ -50,6 +51,9 @@ internal class Events {
 
     /** Another app handed over these songs. */
     fun opened(addresses: List<String>) = send(mapOf("opened" to addresses))
+
+    /** The film ended without anybody asking. */
+    fun cameraStopped() = send(mapOf("camera" to "stopped"))
 
     /** An input was connected or is gone. */
     fun inputsChanged() = send(mapOf("inputs" to "changed"))
