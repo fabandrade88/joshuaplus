@@ -291,15 +291,24 @@ pub fn note_latency(app: &AppHandle, state: &AppState) {
             // The markers say what left the phone while each block came in:
             // only the devices themselves are missing.
             Some(delay) => {
-                let ahead = input.controls.playhead_ahead() as f64 * 1000.0 / f64::from(song_rate);
-                log::info!("recording with {delay:?}; the playhead was {ahead:.1} ms ahead of the sound");
-                (delay.input + delay.output) * f64::from(song_rate)
+                log::info!("recording with {delay:?}: {:.1} ms", delay.total() * 1000.0);
+                delay.total() * f64::from(song_rate)
             }
             None => output + input_latency(&input.controls, song_rate),
         };
         if let Err(e) = capture.set_info(&CaptureInfo { latency_frames, ..info }) {
             log::warn!("could not note the latency of the recording: {e}");
         }
+    }
+}
+
+/// For the log, while the song still plays: how far what is rendered was
+/// ahead of what left the phone.
+pub fn log_lead(state: &AppState) {
+    let Some((song_rate, _)) = engine_clock(state) else { return };
+    for input in lock(&state.recording).iter().flat_map(|r| &r.inputs) {
+        let ahead = input.controls.playhead_ahead() as f64 * 1000.0 / f64::from(song_rate);
+        log::info!("song at {song_rate} Hz, input at {} Hz, playhead {ahead:.1} ms ahead", input.rate);
     }
 }
 

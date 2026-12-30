@@ -350,7 +350,7 @@ impl InputStream {
                 }
             })
             .map_err(|e| EngineError::Device(e.to_string()))?;
-        let info = ready_rx.recv().map_err(|_| EngineError::ThreadDied)??;
+        let info = crate::answer(&ready_rx)??;
         Ok(Self { info, controls, recorder, stop, thread: Some(thread) })
     }
 }
@@ -360,7 +360,7 @@ impl Drop for InputStream {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             t.thread().unpark();
-            let _ = t.join();
+            crate::see_off(t);
         }
     }
 }

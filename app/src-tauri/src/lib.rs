@@ -40,13 +40,19 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "ios")]
     let builder = builder.plugin(joshua_phone::init());
+    let log = tauri_plugin_log::Builder::default();
+    // On a phone the lines come without a time.
+    #[cfg(mobile)]
+    let log = log.format(|out, message, record| {
+        let now = tauri_plugin_log::TimezoneStrategy::UseLocal.get_now();
+        let (h, m, s, ms) = (now.hour(), now.minute(), now.second(), now.millisecond());
+        out.finish(format_args!("{h:02}:{m:02}:{s:02}.{ms:03} [{}] {message}", record.target()));
+    });
     let result = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
-            tauri_plugin_log::Builder::default()
-                .level(if cfg!(debug_assertions) { log::LevelFilter::Debug } else { log::LevelFilter::Info })
-                .build(),
+            log.level(if cfg!(debug_assertions) { log::LevelFilter::Debug } else { log::LevelFilter::Info }).build(),
         )
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
@@ -125,6 +131,7 @@ pub fn run() {
             microphone::open_microphone,
             microphone::close_microphone,
             microphone::choose_input,
+            microphone::pick_input,
             microphone::choose_channels,
             phone_player::current_song,
             commands::cancel_job,

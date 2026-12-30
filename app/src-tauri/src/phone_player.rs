@@ -64,6 +64,9 @@ pub struct PhonePlayer {
     queue: Mutex<Queue>,
     /// The system's sound is prepared for recording.
     recording: AtomicBool,
+    /// The output stays open although nothing plays, so that a take starts
+    /// at once.
+    ready: AtomicBool,
 }
 
 impl PhonePlayer {
@@ -78,8 +81,18 @@ impl PhonePlayer {
         self.send(Message::Ended);
     }
 
+    /// Afterwards the output rests until something plays, or until
+    /// [`PhonePlayer::keep_output_open`].
     pub fn set_recording(&self, on: bool) {
         self.recording.store(on, Ordering::Relaxed);
+        self.ready.store(false, Ordering::Relaxed);
+    }
+
+    /// Opens the output while the system's sound is prepared for recording.
+    /// To be called once the song is loaded: the engine that plays it must
+    /// not be replaced while the system opens its output.
+    pub fn keep_output_open(&self) {
+        self.ready.store(self.recording.load(Ordering::Relaxed), Ordering::Relaxed);
         self.started();
     }
 
@@ -123,8 +136,9 @@ pub fn set_play_queue(state: State<'_, AppState>, songs: Vec<String>, auto_advan
 }
 
 /// The song that is open now. It is not always the one the interface opened:
-/// the list goes on while the phone is locked.
-#[tauri::command]
+/// the list goes on while the phone is locked. Not on the main thread, which
+/// must not wait for the engine.
+#[tauri::command(async)]
 pub fn current_song(state: State<'_, AppState>) -> ApiResult<Option<SongView>> {
     let Some(project) = lock(&state.current).as_ref().map(|s| s.project.clone()) else { return Ok(None) };
     let audio_ready = lock(&state.engine).is_some();
@@ -341,7 +355,7 @@ impl Output {
 /// keep the app running then.
 fn is_listening(state: &AppState) -> bool {
     let monitored = state.shared().is_ok_and(|s| s.monitor_gain.iter().any(|gain| gain.load() > 0.0));
-    (monitored || state.player.recording.load(Ordering::Relaxed)) && !native::in_background()
+    (monitored || state.player.ready.load(Ordering::Relaxed)) && !native::in_background()
 }
 
 // Neither of these holds the engine while iOS answers: iOS may need the main

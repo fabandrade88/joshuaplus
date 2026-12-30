@@ -19,9 +19,9 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
@@ -46,6 +46,8 @@ pub enum EngineError {
     UnsupportedFormat(String),
     #[error("audio thread terminated unexpectedly")]
     ThreadDied,
+    #[error("the system does not finish with the audio device")]
+    Stuck,
 }
 
 /// Description of an output device.
@@ -79,6 +81,24 @@ enum Garbage {
     Session(#[allow(dead_code)] Box<Session>),
     Click(#[allow(dead_code)] Box<ClickTrack>),
     Monitor(#[allow(dead_code)] rtrb::Consumer<f32>),
+}
+
+/// How long the system may take to open or close a device. A phone whose USB
+/// devices change may never finish, and everything that waits for it would
+/// freeze too. A computer is given all the time it wants.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(target_os = "ios") { 8 } else { 120 });
+
+/// Waits for a thread that closes its device. If the system does not let it,
+/// the thread is left behind.
+pub(crate) fn see_off(thread: JoinHandle<()>) {
+    let since = Instant::now();
+    while !thread.is_finished() {
+        if since.elapsed() > PATIENCE {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _ = thread.join();
 }
 
 const COMMAND_CAPACITY: usize = 16;
@@ -356,18 +376,18 @@ impl Engine {
             })
             .map_err(|e| EngineError::Device(e.to_string()))?;
 
-        let (info, controller) = ready_rx.recv().map_err(|_| EngineError::ThreadDied)??;
+        let (info, controller) = answer(&ready_rx)??;
         Ok(Self { controller, info, device_error, timing, resting, errands: Some(errands), thread: Some(thread) })
     }
 
     fn ask<T>(&self, errand: impl FnOnce(Sender<T>) -> Errand) -> Result<T, EngineError> {
-        let (done, answer) = mpsc::channel();
+        let (done, reply) = mpsc::channel();
         self.errands
             .as_ref()
             .ok_or(EngineError::ThreadDied)?
             .send(errand(done))
             .map_err(|_| EngineError::ThreadDied)?;
-        answer.recv().map_err(|_| EngineError::ThreadDied)
+        answer(&reply)
     }
 
     /// Closes the stream; the song and the playhead stay. Also frees what
@@ -490,9 +510,17 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.errands = None; // the thread closes the stream and ends
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            see_off(t);
         }
     }
+}
+
+/// The answer of a thread that opens or closes a device.
+pub(crate) fn answer<T>(reply: &Receiver<T>) -> Result<T, EngineError> {
+    reply.recv_timeout(PATIENCE).map_err(|e| match e {
+        RecvTimeoutError::Timeout => EngineError::Stuck,
+        RecvTimeoutError::Disconnected => EngineError::ThreadDied,
+    })
 }
 
 /// Whether the system says when each block of sound is played and was

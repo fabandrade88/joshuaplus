@@ -33,8 +33,10 @@ const MIN_SCORE: f32 = 0.2;
 const OVER_SONG: f32 = 0.08;
 /// …and better than the next stem by this much.
 const OVER_NEXT: f32 = 0.05;
-/// Loudest gain a take may get (the project's channel limit).
-const MAX_TAKE_GAIN_DB: f32 = 12.0;
+/// Loudest gain a take may be found to need. More than its fader has: whoever
+/// applies the plan may turn the song down for the rest. A take that would
+/// need still more is hardly more than noise.
+const MAX_TAKE_GAIN_DB: f32 = 30.0;
 /// An unmatched take sits this far under the whole song.
 const UNDER_SONG_DB: f32 = 6.0;
 /// Onset alignment tolerance, in frames (±40 ms).
@@ -459,13 +461,13 @@ mod tests {
     }
 
     #[test]
-    fn a_very_quiet_take_stays_within_the_channel_limit() {
+    fn a_very_quiet_take_is_not_raised_without_end() {
         let stems = song();
         let n = timeline_frames(SECS);
         let faint = Profile::analyse(&centred(drums(9, 0.01)), 0.0, n);
         let p = plan(&stems, &[faint]);
         assert_eq!(p.takes[0].stem, Some(0));
-        assert_eq!(p.takes[0].gain_db, 12.0);
+        assert_eq!(p.takes[0].gain_db, MAX_TAKE_GAIN_DB);
     }
 
     #[test]

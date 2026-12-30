@@ -2,6 +2,8 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use joshua_core::security::ALLOWED_EXTENSIONS;
 use joshua_phone::Phone;
@@ -13,10 +15,13 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::{AppHandle, Manager, Wry};
 
 use super::{
-    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES,
-    NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, known_code, max_bytes, unavailable,
+    AudioInput, CameraEvent, CameraView, Event, FilmCount, FilmRange, FolderFile, InputChange, MAX_DEPTH, MAX_ENTRIES,
+    MAX_FILES, NowPlaying, PickedFolder, QUIET, RemoteCommand, SILENT, SoundDelay, known_code, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
+
+/// Worth a line in the log.
+const SLOW_SOUND: Duration = Duration::from_millis(1_500);
 
 static IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 static CAMERA_STOPPED: AtomicBool = AtomicBool::new(false);
@@ -30,6 +35,37 @@ fn call<T: DeserializeOwned>(app: &AppHandle, command: &str, arguments: serde_js
         }
         other => ApiError::new("internal", other.to_string()),
     })
+}
+
+/// The system's sound may take this long to answer. Longer than that it does
+/// not come back at all, and waiting on would freeze the app.
+const SOUND_WITHIN: Duration = Duration::from_secs(12);
+/// The same once it has failed to answer.
+const STUCK_WITHIN: Duration = Duration::from_millis(500);
+static STUCK: AtomicBool = AtomicBool::new(false);
+
+/// Like [`call`], for what the system's sound has to do.
+fn call_sound<T: DeserializeOwned + Send + 'static>(
+    app: &AppHandle,
+    command: &'static str,
+    arguments: serde_json::Value,
+) -> ApiResult<T> {
+    let limit = if STUCK.load(Ordering::Relaxed) { STUCK_WITHIN } else { SOUND_WITHIN };
+    let (done, answer) = mpsc::channel();
+    let asked = Instant::now();
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("joshua-sound-call".into())
+        .spawn(move || {
+            let _ = done.send(call(&app, command, arguments));
+        })
+        .map_err(|e| ApiError::new("internal", e.to_string()))?;
+    let answered = answer.recv_timeout(limit);
+    STUCK.store(answered.is_err(), Ordering::Relaxed);
+    if asked.elapsed() > SLOW_SOUND {
+        log::warn!("{command} took {} ms", asked.elapsed().as_millis());
+    }
+    answered.unwrap_or_else(|_| Err(ApiError::new("sound_stuck", "the system's sound does not answer")))
 }
 
 /// Swift can only answer with an object.
@@ -67,7 +103,7 @@ pub fn on_remote_command(app: &AppHandle, handler: impl Fn(RemoteCommand) + Send
 }
 
 pub fn set_output(app: &AppHandle, open: bool) -> ApiResult<()> {
-    call(app, "setOutput", json!({ "on": open }))
+    call_sound(app, "setOutput", json!({ "on": open }))
 }
 
 pub fn in_background() -> bool {
@@ -92,12 +128,16 @@ pub fn request_microphone(app: &AppHandle) -> ApiResult<bool> {
     call::<Answer<bool>>(app, "requestMicrophone", json!({})).map(|a| a.value)
 }
 
-pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<()> {
-    call(app, "setRecordingSession", json!({ "on": recording, "input": input }))
+pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<InputChange> {
+    call_sound(app, "setRecordingSession", json!({ "on": recording, "input": input }))
+}
+
+pub fn pick_input(app: &AppHandle) -> ApiResult<()> {
+    call(app, "pickInput", json!({}))
 }
 
 pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
-    call(app, "audioInputs", json!({}))
+    call_sound(app, "audioInputs", json!({}))
 }
 
 pub fn open_camera(app: &AppHandle, front: bool) -> ApiResult<CameraView> {
@@ -122,7 +162,7 @@ pub fn camera_stopped() -> bool {
 }
 
 pub fn sound_delay(app: &AppHandle) -> Option<SoundDelay> {
-    call(app, "soundDelay", json!({})).inspect_err(|e| log::warn!("no delay of the sound devices: {e}")).ok()
+    call_sound(app, "soundDelay", json!({})).inspect_err(|e| log::warn!("no delay of the sound devices: {e}")).ok()
 }
 
 pub fn host_time(app: &AppHandle) -> ApiResult<f64> {

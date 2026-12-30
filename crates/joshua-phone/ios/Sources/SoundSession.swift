@@ -10,6 +10,9 @@ final class SoundSession {
   private var outputOpen = false
   /// An interruption stopped a song that was playing.
   private var resumeAfterwards = false
+  /// More than this only makes files and work larger. A USB interface can be
+  /// left at 192 kHz by another device whose rate it does not have.
+  private static let highestRate = 48_000.0
 
   /// Playing along is the point of the app, so it is heard with the Silent
   /// switch on. This does not start the session: opening Joshua+ does not
@@ -28,6 +31,11 @@ final class SoundSession {
     }
     // A call that only rings does not cut a take in half.
     try? session.setPrefersNoInterruptionsFromSystemAlerts(recording)
+    limitRate()
+  }
+
+  private func limitRate() {
+    if session.sampleRate > Self.highestRate { try? session.setPreferredSampleRate(44_100) }
   }
 
   func setOutput(_ open: Bool) throws {
@@ -49,13 +57,16 @@ final class SoundSession {
     let block: Double
     let from: String
     let to: String
+    /// The sound leaves through a USB interface.
+    let usb: Bool
   }
 
   func delay() -> Delay {
     let route = session.currentRoute
     return Delay(
       input: session.inputLatency, output: session.outputLatency, block: session.ioBufferDuration,
-      from: route.inputs.first?.portName ?? "", to: route.outputs.first?.portName ?? "")
+      from: route.inputs.first?.portName ?? "", to: route.outputs.first?.portName ?? "",
+      usb: route.outputs.first?.portType == .usbAudio)
   }
 
   /// What can be recorded from: iOS lists it only in a recording session.
@@ -68,30 +79,87 @@ final class SoundSession {
     }
   }
 
-  /// `input` is what the user chose. If it is not connected, iOS decides, and
-  /// takes what was connected last.
-  private func choose(_ input: String?) {
-    let wanted = session.availableInputs?.first { $0.uid == input }
-    try? session.setPreferredInput(wanted)
-    let limit = Date(timeIntervalSinceNow: 1)
-    while Date() < limit {
-      let current = session.currentRoute.inputs.first
-      if current != nil, wanted == nil || current?.uid == wanted?.uid { break }
+  /// How the change to another input went.
+  struct Change: Encodable {
+    /// The input that was asked for, if iOS stayed with another one.
+    var refused: String?
+    /// iOS has a list of its own to choose the input from.
+    var canPick = false
+    /// What was tried, for the log.
+    var steps: [String] = []
+  }
+
+  /// What is recorded from if the user chose nothing, or something that is
+  /// not connected: the interface that is also heard. A webcam on the same
+  /// hub is a USB microphone too, and iOS would take whatever was connected
+  /// last. Without an interface iOS decides.
+  private func interface(of inputs: [AVAudioSessionPortDescription]) -> AVAudioSessionPortDescription? {
+    guard let heard = session.currentRoute.outputs.first, heard.portType == .usbAudio else { return nil }
+    return inputs.first { $0.portType == .usbAudio && ($0.uid == heard.uid || $0.portName == heard.portName) }
+  }
+
+  /// Waits until `wanted` is the input, or any if it is `nil`.
+  private func arrives(_ wanted: String?, within seconds: Double) -> Bool {
+    let limit = Date(timeIntervalSinceNow: seconds)
+    while true {
+      if let current = session.currentRoute.inputs.first, wanted == nil || current.uid == wanted { return true }
+      if Date() >= limit { return false }
       Thread.sleep(forTimeInterval: 0.02)
     }
+  }
+
+  /// Asks iOS for an input, more firmly each time: with two USB devices it
+  /// tends to stay with the one that was connected last.
+  private func choose(_ input: String?) -> Change {
+    var change = Change()
+    let inputs = session.availableInputs ?? []
+    let wanted = inputs.first { $0.uid == input } ?? interface(of: inputs)
+    change.steps.append("\(inputs.map(\.portName)), now \(session.currentRoute.inputs.first?.portName ?? "none")")
+    let ask = { [session] (how: String) in
+      let port = session.availableInputs?.first { $0.uid == wanted?.uid }
+      do {
+        try session.setPreferredInput(port)
+        change.steps.append("\(how): asked for \(port?.portName ?? "any")")
+      } catch {
+        change.steps.append("\(how): error \((error as NSError).code)")
+      }
+    }
+    ask("running")
+    var there = arrives(wanted?.uid, within: 1)
+    if !there, wanted != nil {
+      try? session.setActive(false)
+      try? session.setActive(true)
+      ask("started again")
+      there = arrives(wanted?.uid, within: 1)
+    }
+    if !there, wanted != nil {
+      // Without an output the input is all iOS has to decide on.
+      try? session.setCategory(.record, mode: .measurement)
+      ask("input only")
+      there = arrives(wanted?.uid, within: 1)
+      try? configure()
+      there = arrives(wanted?.uid, within: there ? 0.5 : 0)
+    }
+    if !there { change.refused = wanted?.portName }
+    change.steps.append("then \(session.currentRoute.inputs.first?.portName ?? "none")")
     // An interface has more channels than the two iOS gives an app by itself.
     try? session.setPreferredInputNumberOfChannels(session.maximumInputNumberOfChannels)
+    return change
   }
 
   /// Comes back once the microphone is really there: an input opened before
-  /// that would deliver nothing.
-  func setRecording(_ on: Bool, from input: String?) throws {
+  /// that would deliver nothing. `input` is what the user chose.
+  func setRecording(_ on: Bool, from input: String?) throws -> Change {
     recording = on
+    var change = Change()
     do {
       try configure()
       if on {
         try session.setActive(true)
-        choose(input)
+        change = choose(input)
+        limitRate()
+        if #available(iOS 26, *) { change.canPick = true }
+        change.steps.append("\(Int(session.sampleRate)) Hz")
       }
     } catch {
       recording = false
@@ -99,6 +167,7 @@ final class SoundSession {
       throw error
     }
     try settle()
+    return change
   }
 
   /// Lets go of the sound when nothing uses it and nobody looks at the app.

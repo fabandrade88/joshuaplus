@@ -72,7 +72,28 @@ final class PhonePlugin: Plugin {
 
   @objc func setRecordingSession(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(RecordingArgs.self)
-    answer(invoke, on: soundQueue) { [sound] in try sound.setRecording(args.on, from: args.input) }
+    soundQueue.async { [sound] in
+      invoke.finish(Result { try sound.setRecording(args.on, from: args.input) })
+    }
+  }
+
+  /// Kept while its list is open.
+  private var picker: AnyObject?
+
+  /// Lets the user choose the input from the list of iOS, and answers when it
+  /// is closed.
+  @objc func pickInput(_ invoke: Invoke) {
+    DispatchQueue.main.async { [self] in
+      guard #available(iOS 26, *), picker == nil, let view = webview else {
+        return invoke.finish(Result<Nothing, Error>.failure(PhoneError(code: "unavailable", text: "no list of inputs")))
+      }
+      let list = InputPicker()
+      picker = list
+      list.present(over: view) { [weak self] in
+        self?.picker = nil
+        invoke.resolve()
+      }
+    }
   }
 
   /// How long the sound devices take: recordings are lined up with it.

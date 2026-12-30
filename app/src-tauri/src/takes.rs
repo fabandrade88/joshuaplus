@@ -46,6 +46,9 @@ pub struct PhoneTakes {
     pub microphone: Mutex<Option<Listening>>,
     /// Somebody watches over the sound check.
     pub watched: AtomicBool,
+    /// The system's own list of inputs is open: what changes now is the user's
+    /// choice, which is taken over once the list is closed.
+    pub picking: AtomicBool,
     /// Takes saved at the start, until the interface has shown them.
     recovered: Mutex<Vec<SavedTake>>,
     /// How often the song had waited for the disk when the recording began.
@@ -196,6 +199,7 @@ fn waits(state: &AppState) -> u64 {
 fn finish(app: &AppHandle, state: &AppState, capture: &str, ending: Ending) {
     let _busy = lock(&state.takes.busy);
     recorder::note_latency(app, state);
+    recorder::log_lead(state);
     let Some(ended) = recorder::stop_capture(state, capture) else { return };
     // The phone may be locked, and nothing plays any more.
     let _awake = native::stay_awake(app);

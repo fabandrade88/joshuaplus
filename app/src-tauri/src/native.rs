@@ -218,23 +218,41 @@ pub fn audio_inputs(app: &AppHandle) -> ApiResult<Vec<AudioInput>> {
 /// Prepares the system's sound for recording while playing, or puts it back
 /// to playing only, and returns once the change is in effect. Open inputs
 /// after switching it on and close them before switching it off. While it is
-/// on, the output stays open (so that a take starts at once) and the lock
-/// screen cannot leave the song. `input` is what to record from; the system
-/// chooses if it is `None` or not connected.
-pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<()> {
+/// on, the lock screen cannot leave the song. `input` is what the user chose
+/// to record from; without it, or while it is not connected, an interface
+/// that also plays the song comes first, and then the system chooses.
+pub fn set_recording_session(app: &AppHandle, recording: bool, input: Option<&str>) -> ApiResult<InputChange> {
     let state = app.state::<AppState>();
     if !state.phone {
-        return Ok(());
+        return Ok(InputChange::default());
     }
     // The output does not survive the change. The phone player opens it again
-    // afterwards, and not in the middle of it.
+    // afterwards, and not in the middle of it (see `keep_output_open`).
     state.player.set_recording(false);
     if let Some(engine) = lock(&state.engine).as_mut() {
         engine.rest()?;
     }
-    system::set_recording_session(app, recording, input)?;
+    let change = system::set_recording_session(app, recording, input)?;
     state.player.set_recording(recording);
-    Ok(())
+    Ok(change)
+}
+
+/// How the change to an input went.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct InputChange {
+    /// The input that was asked for, if the system stayed with another one.
+    pub refused: Option<String>,
+    /// The system has a list of its own to choose from ([`pick_input`]).
+    pub can_pick: bool,
+    /// What was tried, for the log.
+    pub steps: Vec<String>,
+}
+
+/// Lets the user choose the input from the system's own list, and returns
+/// once it is closed.
+pub fn pick_input(app: &AppHandle) -> ApiResult<()> {
+    system::pick_input(app)
 }
 
 // ── Filming ─────────────────────────────────────────────────────────────────
@@ -301,12 +319,28 @@ pub struct SoundDelay {
     pub block: f64,
     pub from: String,
     pub to: String,
+    /// The song is heard through a USB interface.
+    pub usb: bool,
+}
+
+impl SoundDelay {
+    /// What a recording lies behind the song that left the phone while it
+    /// came in, in seconds.
+    ///
+    /// What iOS says of a USB output already holds half a block that is in
+    /// the times of the blocks as well. Measured on an iPhone with a Yamaha
+    /// AG06MK2 (blocks of 23 ms), by the trace the song leaves in a quiet
+    /// take: without this it came 11 ms early.
+    pub fn total(&self) -> f64 {
+        let twice = if self.usb { self.block / 2.0 } else { 0.0 };
+        (self.input + self.output - twice).max(0.0)
+    }
 }
 
 /// The delay of the devices in use, where recordings are lined up by the
 /// times the system gives ([`joshua_engine::HOST_TIMES`]).
 pub fn sound_delay(app: &AppHandle) -> Option<SoundDelay> {
-    system::sound_delay(app).filter(|d| [d.input, d.output].iter().all(|secs| (0.0..2.0).contains(secs)))
+    system::sound_delay(app).filter(|d| [d.input, d.output, d.block].iter().all(|secs| (0.0..2.0).contains(secs)))
 }
 
 /// Now, in seconds, on the clock that says when a picture was taken.
@@ -404,6 +438,21 @@ mod tests {
         assert_eq!(known_code(Some("folder_offline")), "folder_offline");
         assert_eq!(known_code(Some("<b>surprise</b>")), "io");
         assert_eq!(known_code(None), "io");
+    }
+
+    #[test]
+    fn a_usb_output_does_not_count_half_a_block_twice() {
+        let delay = |usb| SoundDelay {
+            input: 0.0015,
+            output: 0.0184,
+            block: 0.023,
+            from: String::new(),
+            to: String::new(),
+            usb,
+        };
+        assert!((delay(false).total() - 0.0199).abs() < 1e-9);
+        assert!((delay(true).total() - 0.0084).abs() < 1e-9);
+        assert_eq!(SoundDelay { output: 0.0, ..delay(true) }.total(), 0.0, "never ahead of the song");
     }
 
     #[test]

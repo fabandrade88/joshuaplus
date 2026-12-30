@@ -291,7 +291,8 @@ pub async fn get_lyrics(app: AppHandle, online: bool, refresh: Option<bool>) -> 
         if !refresh.unwrap_or(false) && !needs_lookup(&dir) {
             return Ok(read_json::<Lyrics>(&dir, LYRICS_FILE).filter(|l| !l.is_miss()));
         }
-        if !online {
+        // The phone app only has what the user pasted.
+        if !online || state.phone {
             return Ok(None);
         }
         match lookup_and_store(&dir, &project) {

@@ -14,8 +14,8 @@ use joshua_engine::input::{InputDeviceInfo, list_input_devices};
 use tauri::AppHandle;
 
 use super::{
-    AudioInput, CameraView, FilmCount, FilmRange, FolderFile, MAX_DEPTH, MAX_ENTRIES, MAX_FILES, NowPlaying,
-    PickedFolder, RemoteCommand, SoundDelay, max_bytes, unavailable,
+    AudioInput, CameraView, FilmCount, FilmRange, FolderFile, InputChange, MAX_DEPTH, MAX_ENTRIES, MAX_FILES,
+    NowPlaying, PickedFolder, RemoteCommand, SoundDelay, max_bytes, unavailable,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::state::lock;
@@ -61,9 +61,13 @@ pub fn request_microphone(_app: &AppHandle) -> ApiResult<bool> {
 /// The input of the last recording session.
 static INPUT: Mutex<Option<String>> = Mutex::new(None);
 
-pub fn set_recording_session(_app: &AppHandle, _recording: bool, input: Option<&str>) -> ApiResult<()> {
+pub fn set_recording_session(_app: &AppHandle, _recording: bool, input: Option<&str>) -> ApiResult<InputChange> {
     *lock(&INPUT) = input.map(str::to_owned);
-    Ok(())
+    Ok(InputChange::default())
+}
+
+pub fn pick_input(_app: &AppHandle) -> ApiResult<()> {
+    Err(unavailable())
 }
 
 // A computer films in the desktop app.
