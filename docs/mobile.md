@@ -25,6 +25,12 @@ pnpm preview:ui   # only the interface: http://127.0.0.1:1421/?phone=1 (&engine=
 - **The engine is never downloaded without asking** (App Review Guideline 4.2.3). The app asks at the first separation; until then a separation fails with `model_missing`. Importing and playing do not need it.
 - **The library** is the app's documents folder, looked up on every start because iOS moves it. Half-finished imports are cleared at start: phones close apps without warning.
 - **Picked songs** arrive as `file://` (iPhone, already a temporary copy) or `content://` (Android, copied by `import::copy_stream`) addresses. iOS deletes its copy whenever it likes, so `import::take_copy` moves it into the library's scratch area as soon as it is picked: a queued song waits for its turn. Temporary copies are removed after the import; a file the user owns never is.
+- **Folders of the user** (`joshua_core::catalog`, `src-tauri/src/catalog.rs`): the user chooses a folder in the system's picker, and Joshua+ lists its songs without copying them. Opening or separating one copies it into the library; the folder itself is never changed.
+  - The list is `.joshua/catalog.json`: names, sizes, dates and the bookmark that opens the folder again. The bookmark never reaches the interface, the log or an error message; the interface names a folder by its id and a song by its path, and only paths that the system listed are accepted. A damaged file counts as an empty catalogue. At most 20 folders and 20,000 songs.
+  - A folder is read when it is added and when the user asks for it, not at every start. Titles come from the file names: reading tags would download files that are only in the cloud.
+  - A song has one row: in the library once it is there, in its folder before that. Every import notes the file's folder, path, name, size and date with the song's id, so a new title, a moved file, or a folder removed and added again does not matter. A file with a new size is offered as a new version and becomes a second song; the first one stays. A file nobody made a note of is compared byte by byte with library songs of the same size after the copy, before it could be imported twice.
+  - `native.rs` reports `folder_denied` (choose the folder again), `folder_offline` and `file_gone`; other codes use the general texts.
+  - The interface renders only the rows near the screen (`VirtualRows.svelte`). Try it with `&folders=small|large|denied|offline` in the preview; `large` has 5,000 songs.
 - **Sound** starts with the first song, not with the app, so opening Joshua+ does not stop other music.
 - **Memory with a song open:** the player keeps all stems decoded in memory (about 550 MB for 4 minutes). Opening a song while another one is separated peaked at 2.5 GB on the iPhone. Phones with less memory will need stems read from disk.
 - **Left out for now:** MIDI, audio inputs, recording, video, lyrics, cloud separation, update check.
@@ -66,6 +72,7 @@ From Apple's documentation as read on 2026-12-30; read it again before submittin
 |---|---|---|
 | Guideline 4.2.3 | Disclose the size and ask before downloading what the app needs | Done |
 | Guideline 5.1.1 | Privacy policy in App Store Connect and in the app | Screen done; `PRIVACY.md` must be on `main` |
+| Guideline 5.1.1 (iii) | Ask only for the data the task needs, with the system's picker | Songs and folders come from the system's picker; the app reads the chosen folder and no other |
 | Guideline 5.1.2 | Permission before sharing data with third parties, AI included | Nothing is shared |
 | Guideline 2.5.4 | Background modes only for their purpose | None used. Long separations: `BGContinuedProcessingTask` (iOS 26), never a silent audio stream |
 | Guideline 2.5.14 | Consent and a visible sign while recording | With recording |

@@ -15,6 +15,10 @@ Applies to the Joshua+ desktop and phone apps. Last updated: 2026-12-30.
 
 As with any internet request, the service you reach sees your IP address. What it does with it is described in its own privacy policy. Separating songs with the built-in engine happens entirely on your device.
 
+## Folders you choose on a phone
+
+The phone app can list the songs of a folder that you choose, for example in iCloud Drive. It reads only that folder: the names, sizes and dates of the audio files in it. The list stays on your device. A song is copied into the library only when you open or separate it, and nothing in your folder is changed or deleted. If the song is stored in a cloud service, your device's system downloads it from there; Joshua+ does not contact that service. Removing the folder in the app deletes its list.
+
 ## Camera and microphone
 
 The desktop app uses the camera and your audio inputs only when you add an input, record or film. The recordings are saved in your library and are not sent anywhere. The phone app uses neither.
