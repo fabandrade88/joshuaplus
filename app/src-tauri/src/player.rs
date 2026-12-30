@@ -7,15 +7,61 @@ use joshua_core::peaks::compute_peaks;
 use joshua_core::project::SongProject;
 use joshua_core::resample::resample;
 use joshua_core::security::resolve_within;
+use joshua_core::stream::{Stream, StreamTrack};
 use joshua_core::workspace::Workspace;
 use joshua_core::{Result, StereoBuffer};
 
 /// Waveform resolution sent to the UI.
 pub const PEAK_BUCKETS: usize = 2_000;
 
+/// The session of a song and, on a computer, the waveforms of its tracks. A
+/// phone has no memory to spare and shows no waveforms: it reads the song
+/// from disk while it plays.
+pub fn open_session(
+    ws: &Workspace,
+    project: &SongProject,
+    target_rate: u32,
+    phone: bool,
+) -> Result<(Session, Vec<Vec<u8>>)> {
+    if phone {
+        Ok((stream_session(ws, project, target_rate)?, Vec::new()))
+    } else {
+        build_session(ws, project, target_rate)
+    }
+}
+
+/// Opens the files of a song without decoding them. Sounds the same as
+/// [`build_session`].
+fn stream_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Result<Session> {
+    let song_dir = ws.song_dir(&project.id)?;
+    let limits = ws.limits();
+    // The import measured the whole song; instruments know their own length.
+    let expected = (!project.is_separated()).then_some(project.duration_secs);
+    let mut tracks = Vec::with_capacity(project.tracks.len() + project.takes.len());
+    for track in project.tracks.iter().take(MAX_TRACKS) {
+        let path = resolve_within(&song_dir, &track.file)?;
+        tracks.push(StreamTrack::open(&path, limits, target_rate, expected)?);
+    }
+    let stems = tracks.len();
+    let length = tracks.iter().map(StreamTrack::frames).max().unwrap_or(0);
+    let rate = f64::from(target_rate);
+    // As in `load_takes`: one that cannot be read is silent.
+    for take in project.takes.iter().take(MAX_TRACKS - stems) {
+        let opened = resolve_within(&song_dir, &take.file)
+            .and_then(|path| StreamTrack::open(&path, limits, target_rate, None))
+            .map(|t| t.placed((take.offset_secs * rate) as i64, (project.duration_secs * rate) as u64));
+        tracks.push(opened.unwrap_or_else(|e| {
+            log::warn!("take {} unavailable: {e}", take.id);
+            StreamTrack::silent()
+        }));
+    }
+    let click = ClickTrack::from_analysis(&project.analysis, target_rate);
+    Ok(Session::from_disk(target_rate, Stream::start(tracks, length)?, stems, click))
+}
+
 /// Decodes all stems in parallel, resamples them to `target_rate` and builds
 /// the click track. Returns the session and per-track waveform peaks.
-pub fn build_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Result<(Session, Vec<Vec<u8>>)> {
+fn build_session(ws: &Workspace, project: &SongProject, target_rate: u32) -> Result<(Session, Vec<Vec<u8>>)> {
     let song_dir = ws.song_dir(&project.id)?;
     let limits = *ws.limits();
     // Decode at most 3 stems at once: bounds peak memory on long songs and
@@ -125,4 +171,103 @@ pub fn apply_mix(shared: &SharedState, project: &SongProject) {
     shared.song_bus.set_gain_db(project.song_gain_db);
     shared.song_bus.set_mute(project.song_muted);
     shared.master_gain.store(joshua_core::audio::db_to_gain(project.master_gain_db));
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::atomic::AtomicBool;
+
+    use joshua_core::export::render_mix;
+    use joshua_core::import::{ImportOptions, import_song};
+    use joshua_core::project::TakeSettings;
+    use joshua_core::security::Limits;
+    use joshua_core::separation::spectral::SpectralSeparator;
+    use joshua_core::separation::{Separator, StemFormat};
+    use joshua_core::wav::write_stereo_wav;
+
+    use super::*;
+
+    fn noise(rate: u32, secs: u32) -> StereoBuffer {
+        let mut seed = 7u32;
+        let mut side = || {
+            let mut next = || {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 16) as f32 / 65_536.0 * 0.4 - 0.2
+            };
+            (0..rate * secs).map(|_| next()).collect()
+        };
+        let (left, right) = (side(), side());
+        StereoBuffer::new(rate, left, right).unwrap()
+    }
+
+    fn take(n: u32, offset_secs: f64) -> TakeSettings {
+        let json = format!(
+            r#"{{"id":"take-{n}","name":"Take {n}","file":"takes/{n}.wav","offsetSecs":{offset_secs},"createdUnix":1,
+                "gainDb":-3.0,"pan":0.2,"muted":false,"solo":false,"room":0.5}}"#
+        );
+        serde_json::from_str(&json).unwrap()
+    }
+
+    fn import(ws: &Workspace, file: &Path, separator: Option<&dyn Separator>) -> SongProject {
+        let opts = ImportOptions {
+            separator,
+            stem_format: StemFormat::Flac,
+            folder: None,
+            progress: &|_, _| {},
+            cancel: &AtomicBool::new(false),
+        };
+        import_song(ws, file, &opts).unwrap()
+    }
+
+    /// The whole song as it comes out of the mixer.
+    fn heard(ws: &Workspace, project: &SongProject, rate: u32, phone: bool) -> Vec<f32> {
+        let (session, peaks) = open_session(ws, project, rate, phone).unwrap();
+        assert_eq!(peaks.len(), if phone { 0 } else { project.tracks.len() });
+        let (mut out, end) = (vec![session.tracks() as f32, session.stems as f32], session.length);
+        let mut sink = |l: &[f32], r: &[f32]| {
+            out.extend(l.iter().chain(r));
+            Ok(())
+        };
+        let mix = |shared: &SharedState| apply_mix(shared, project);
+        render_mix(Box::new(session), &mix, 0, end, &mut sink, &|_| {}, &AtomicBool::new(false)).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_song_sounds_the_same_on_a_phone_and_on_a_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(&dir.path().join("ws"), Limits::default()).unwrap();
+        let wav = dir.path().join("song.wav");
+        write_stereo_wav(&wav, &noise(44_100, 4)).unwrap();
+        let mp3 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/joshua-core/tests/fixtures/tiny.mp3");
+        for mut project in
+            [import(&ws, &wav, Some(&SpectralSeparator::default())), import(&ws, &wav, None), import(&ws, &mp3, None)]
+        {
+            let takes = ws.song_dir(&project.id).unwrap().join("takes");
+            std::fs::create_dir_all(&takes).unwrap();
+            write_stereo_wav(&takes.join("1.wav"), &noise(48_000, 3)).unwrap();
+            write_stereo_wav(&takes.join("3.wav"), &noise(44_100, 1)).unwrap();
+            // The second one is missing, the first one outlasts the song.
+            project.takes = vec![take(1, 1.7), take(2, 0.0), take(3, 0.0001)];
+            for rate in [44_100, 48_000] {
+                let (computer, phone) = (heard(&ws, &project, rate, false), heard(&ws, &project, rate, true));
+                assert!(computer.iter().skip(2).any(|s| s.abs() > 0.05));
+                assert!(computer == phone, "{} at {rate} Hz", project.source_file);
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_without_its_files_is_an_error_on_a_phone_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(&dir.path().join("ws"), Limits::default()).unwrap();
+        let wav = dir.path().join("song.wav");
+        write_stereo_wav(&wav, &noise(44_100, 3)).unwrap();
+        let mut project = import(&ws, &wav, None);
+        project.tracks[0].file = "../../song.wav".into();
+        assert!(open_session(&ws, &project, 48_000, true).is_err());
+        project.tracks[0].file = "gone.wav".into();
+        assert!(open_session(&ws, &project, 48_000, true).is_err());
+    }
 }

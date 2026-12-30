@@ -2157,6 +2157,7 @@ dependencies = [
  "cpal",
  "joshua-core",
  "rtrb",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

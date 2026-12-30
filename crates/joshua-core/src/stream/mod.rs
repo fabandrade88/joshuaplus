@@ -56,8 +56,10 @@ pub struct StreamTrack {
     /// `None` is a silent track.
     source: Option<Source>,
     resampler: Option<StreamResampler>,
-    /// Where it starts on the timeline, and its length (output frames).
+    /// Where it starts on the timeline, what is left out of its beginning,
+    /// and its length (output frames).
     start: u64,
+    skip: u64,
     frames: u64,
 }
 
@@ -94,14 +96,14 @@ impl StreamTrack {
         let (rate, frames) = (source.rate(), source.frames());
         let resampler = if rate == target_rate { None } else { Some(StreamResampler::new(rate, target_rate)?) };
         let frames = resampler.as_ref().map_or(frames, |r| r.output_frames(frames));
-        Ok(Self { source: Some(source), resampler, start: 0, frames })
+        Ok(Self { source: Some(source), resampler, start: 0, skip: 0, frames })
     }
 
     /// Stands for a track that cannot be opened, so the others keep their
     /// channels.
     #[must_use]
     pub fn silent() -> Self {
-        Self { source: None, resampler: None, start: 0, frames: 0 }
+        Self { source: None, resampler: None, start: 0, skip: 0, frames: 0 }
     }
 
     /// Length in output frames.
@@ -111,10 +113,12 @@ impl StreamTrack {
     }
 
     /// Puts the track `start` frames into the song and cuts it at frame `end`.
+    /// One that starts before the song loses its beginning.
     #[must_use]
-    pub fn placed(mut self, start: u64, end: u64) -> Self {
-        self.start = start.min(end);
-        self.frames = self.frames.min(end - self.start);
+    pub fn placed(mut self, start: i64, end: u64) -> Self {
+        self.start = u64::try_from(start).unwrap_or(0).min(end);
+        self.skip = if start < 0 { start.unsigned_abs().min(self.frames) } else { 0 };
+        self.frames = (self.frames - self.skip).min(end - self.start);
         self
     }
 
@@ -128,7 +132,7 @@ impl StreamTrack {
         #[allow(clippy::cast_possible_truncation)] // both are inside a page
         let part = (from - at) as usize..(to - at) as usize;
         let (left, right) = (&mut left[part.clone()], &mut right[part]);
-        let from = from - self.start;
+        let from = from - self.start + self.skip;
         let read = match &mut self.resampler {
             None => {
                 source.read(from, left, right);

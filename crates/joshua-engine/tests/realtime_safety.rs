@@ -4,10 +4,16 @@
 //! `assert_no_alloc` and drives the processor through every feature.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::path::Path;
+use std::time::Duration;
+
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use joshua_core::StereoBuffer;
+use joshua_core::flac::StereoFlacWriter;
 use joshua_core::metronome::{ClickTrack, plan_count_in};
 use joshua_core::mixer::Session;
+use joshua_core::security::Limits;
+use joshua_core::stream::{Stream, StreamTrack};
 use joshua_core::tempo::BeatAnalysis;
 use joshua_engine::channel;
 
@@ -25,22 +31,56 @@ fn analysis() -> BeatAnalysis {
     }
 }
 
-fn session() -> Box<Session> {
-    let rate = 48_000;
-    let tracks = (0..7)
+/// Five stems and two recorded takes (room send, tone equaliser).
+const STEMS: usize = 5;
+
+fn tracks(rate: usize) -> Vec<StereoBuffer> {
+    (0..7)
         .map(|k| {
             let s: Vec<f32> = (0..rate * 20).map(|i| ((i * (k + 3)) % 200) as f32 / 400.0 - 0.25).collect();
             StereoBuffer::new(rate as u32, s.clone(), s).unwrap()
         })
-        .collect();
-    // Five stems and two recorded takes (room send, tone equaliser).
-    let mut stems: Vec<StereoBuffer> = tracks;
-    let takes = stems.split_off(5);
+        .collect()
+}
+
+fn session() -> Box<Session> {
+    let mut stems = tracks(48_000);
+    let takes = stems.split_off(STEMS);
     Box::new(Session::with_takes(48_000, stems, takes, ClickTrack::from_analysis(&analysis(), 48_000)))
+}
+
+/// The same song in files, at another rate, read while it plays.
+fn session_on_disk(dir: &Path) -> Box<Session> {
+    let open = |(k, track): (usize, StereoBuffer)| {
+        let path = dir.join(format!("{k}.flac"));
+        if !path.exists() {
+            let mut file = StereoFlacWriter::create(&path, track.sample_rate()).unwrap();
+            file.write(track.left(), track.right()).unwrap();
+            file.finish().unwrap();
+        }
+        StreamTrack::open(&path, &Limits::default(), 48_000, None).unwrap()
+    };
+    let tracks: Vec<StreamTrack> = tracks(44_100).into_iter().enumerate().map(open).collect();
+    let length = tracks[0].frames();
+    let stream = Stream::start(tracks, length).unwrap();
+    Box::new(Session::from_disk(48_000, stream, STEMS, ClickTrack::from_analysis(&analysis(), 48_000)))
 }
 
 #[test]
 fn audio_callback_never_allocates() {
+    drive(&session, false);
+}
+
+#[test]
+fn audio_callback_never_allocates_with_a_song_read_from_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    // As fast as it can: it often has to wait for the disk.
+    drive(&|| session_on_disk(dir.path()), false);
+    drive(&|| session_on_disk(dir.path()), true);
+}
+
+/// `paced` gives a reader the time to keep up.
+fn drive(session: &dyn Fn() -> Box<Session>, paced: bool) {
     let (mut ctl, mut processor) = channel(2);
     let mut monitor = ctl.attach_monitor(0, 48_000).unwrap();
     ctl.load(Some(session())).unwrap();
@@ -81,7 +121,11 @@ fn audio_callback_never_allocates() {
             processor.process_f32(&mut out_f32, 2);
             processor.process(&mut out_i16, 2); // odd block size, integer device
         });
+        if paced {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
+    assert!(!paced || shared.position() > 10 * 48_000, "it never played: {}", shared.position());
     // Commands (session swap, click swap, monitor detach) are processed
     // inside the callback too: they must hand memory back, not free it.
     ctl.load(Some(session())).unwrap();

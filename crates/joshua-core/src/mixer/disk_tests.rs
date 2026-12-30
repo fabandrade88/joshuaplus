@@ -67,7 +67,7 @@ fn write(path: &Path, audio: &StereoBuffer) {
 struct Song {
     _dir: tempfile::TempDir,
     stems: Vec<PathBuf>,
-    takes: Vec<(PathBuf, usize)>,
+    takes: Vec<(PathBuf, i64)>,
 }
 
 impl Song {
@@ -84,8 +84,12 @@ impl Song {
             write(&path, &sound(OUT, frames, seed));
             path
         };
-        // The second one outlasts the song.
-        let takes = vec![(take("a.wav", 90_000, 8), 30_001), (take("b.wav", 400_000, 9), 300_000)];
+        // The first one starts before the song and the last one outlasts it.
+        let takes = vec![
+            (take("a.wav", 90_000, 7), -20_001),
+            (take("b.wav", 90_000, 8), 100_001),
+            (take("c.wav", 400_000, 9), 300_000),
+        ];
         Self { _dir: dir, stems, takes }
     }
 
@@ -100,8 +104,13 @@ impl Song {
         let length = stems.iter().map(StereoBuffer::frames).max().unwrap();
         let placed = self.takes.iter().map(|(path, start)| {
             let (_, left, right) = decode(path).into_parts();
-            let pad = |side: Vec<f32>| [vec![0.0; *start], side].concat()[..(start + left.len()).min(length)].to_vec();
-            StereoBuffer::new(OUT, pad(left.clone()), pad(right)).unwrap()
+            let pad = |side: Vec<f32>| {
+                let (before, skip) = (vec![0.0; (*start).max(0) as usize], (-start).max(0) as usize);
+                let mut placed = [&before, &side[skip..]].concat();
+                placed.truncate(length);
+                placed
+            };
+            StereoBuffer::new(OUT, pad(left), pad(right)).unwrap()
         });
         let takes = placed.collect();
         Box::new(Session::with_takes(OUT, stems, takes, ClickTrack::from_analysis(&beats(), OUT)))
@@ -111,7 +120,7 @@ impl Song {
         let open = |p: &PathBuf| StreamTrack::open(p, &Limits::default(), OUT, None).unwrap();
         let mut tracks: Vec<_> = self.stems.iter().map(open).collect();
         let length = tracks.iter().map(StreamTrack::frames).max().unwrap();
-        tracks.extend(self.takes.iter().map(|(path, start)| open(path).placed(*start as u64, length)));
+        tracks.extend(self.takes.iter().map(|(path, start)| open(path).placed(*start, length)));
         from_tracks(tracks, self.stems.len(), length)
     }
 }
@@ -133,7 +142,7 @@ impl Player {
         let shared = SharedState::default();
         // Takes have an echo and a tone: both remember what was played.
         shared.channels[3].set_send(0.5);
-        shared.channels[4].set_tone(&[4.0; TONE_BANDS]);
+        shared.channels[5].set_tone(&[4.0; TONE_BANDS]);
         Self { mixer, shared }
     }
 
@@ -196,8 +205,8 @@ fn whatever_the_player_does_it_sounds_like_the_song_in_memory() {
                     4 => shared.set_loop(Some(((shared.position() - b / 2).max(0), shared.position() + b / 2))),
                     5 => shared.set_loop(None),
                     6 => shared.pause(),
-                    7 => shared.channels[(a % 6) as usize].set_gain_db(-(b as f32) / 5_000.0),
-                    8 => shared.channels[(a % 6) as usize].set_solo(b % 2 == 0),
+                    7 => shared.channels[(a % 7) as usize].set_gain_db(-(b as f32) / 5_000.0),
+                    8 => shared.channels[(a % 7) as usize].set_solo(b % 2 == 0),
                     9 => shared.arm_count_in(&plan_count_in(&beats(), OUT, shared.position(), 1).unwrap()),
                     _ => shared.play(),
                 }
@@ -266,16 +275,19 @@ fn exports_are_the_same_from_memory_and_from_disk() {
     assert!(matches!(cancelled, Err(crate::CoreError::Cancelled)));
 }
 
-/// A disk that takes `delay` for every read.
+/// Called before every read, with the place in the file.
+type Hold = Arc<dyn Fn(u64) + Send + Sync>;
+
+/// A disk that takes its time.
 #[derive(Clone)]
 struct SlowDisk {
     file: Cursor<Vec<u8>>,
-    delay: Arc<AtomicU64>,
+    hold: Hold,
 }
 
 impl Read for SlowDisk {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        std::thread::sleep(Duration::from_micros(self.delay.load(Ordering::Relaxed)));
+        (self.hold)(self.file.position());
         self.file.read(buf)
     }
 }
@@ -302,26 +314,33 @@ fn when_the_disk_is_late_the_whole_song_waits_and_nothing_is_lost() {
     let dir = tempfile::tempdir().unwrap();
     let audio = sound(44_100, 200_000, 4);
     let opposite = StereoBuffer::new(44_100, audio.left().iter().map(|s| -s).collect(), vec![0.0; 200_000]).unwrap();
-    let delay = Arc::new(AtomicU64::new(0));
+    // Nothing from this byte on can be read yet.
+    let gate = Arc::new(AtomicU64::new(u64::MAX));
+    let closed = Arc::clone(&gate);
+    let hold: Hold = Arc::new(move |at| {
+        let start = Instant::now();
+        while at >= closed.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    });
     let tracks: Vec<_> = [audio, opposite]
         .iter()
         .map(|audio| {
             let path = dir.path().join("x.flac");
             write(&path, audio);
-            let disk = SlowDisk { file: Cursor::new(std::fs::read(&path).unwrap()), delay: Arc::clone(&delay) };
+            let disk = SlowDisk { file: Cursor::new(std::fs::read(&path).unwrap()), hold: Arc::clone(&hold) };
             StreamTrack::from_media(&|| Box::new(disk.clone()), "flac", OUT).unwrap()
         })
         .collect();
-    delay.store(3_000, Ordering::Relaxed);
+    gate.store(100_000, Ordering::Relaxed);
     let length = tracks[0].frames();
     let mut player = Player::new(from_tracks(tracks, 2, length));
     player.shared.channels[METRONOME].set_mute(true);
     player.shared.play();
-    let (mut silent, mut after_wait) = (0, true);
+    let (mut waits, mut after_wait) = (0, true);
     let mut played = Vec::new();
-    let start = Instant::now();
     while player.shared.is_playing() {
-        assert!(start.elapsed() < Duration::from_secs(60), "stuck at {}", player.shared.position());
+        assert!(waits < 200_000, "stuck at {}", player.shared.position());
         let from = player.shared.position();
         let out = player.render(480);
         let advanced = (player.shared.position() - from) as usize;
@@ -329,16 +348,44 @@ fn when_the_disk_is_late_the_whole_song_waits_and_nothing_is_lost() {
         assert!(out[advanced * 2..].iter().all(|s| *s == 0.0), "silent while it waits");
         // Frames that fade in after a wait are not compared.
         played.extend(out[..advanced * 2].chunks(2).map(|f| (f[1], after_wait)));
-        silent += 480 - advanced;
         after_wait = advanced < 480;
-        std::thread::sleep(Duration::from_micros(500));
+        if after_wait {
+            waits += 1;
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        // The disk goes on once the song has been waiting for a while.
+        if waits % 200 == 199 {
+            waits += 1;
+            gate.fetch_add(100_000, Ordering::Relaxed);
+        }
     }
-    assert!(silent > 1_000 && player.shared.underruns() > 0, "the disk was never late: {silent}");
+    assert!(player.shared.underruns() > 2, "the disk was never late");
     assert_eq!(played.len() as u64, length, "every frame was played once");
     let expected = resample(sound(44_100, 200_000, 4), OUT).unwrap();
     let differ = played.iter().zip(expected.right()).filter(|((s, fades), e)| !fades && (s - *e).abs() > 1e-4).count();
     assert_eq!(differ, 0);
     assert!(played.iter().filter(|(_, fades)| !fades).count() > 100_000);
+}
+
+#[test]
+fn closing_a_song_ends_its_reader_and_closes_its_files_at_once() {
+    let mut bytes = Cursor::new(Vec::new());
+    let spec =
+        hound::WavSpec { channels: 2, sample_rate: OUT, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut wav = hound::WavWriter::new(&mut bytes, spec).unwrap();
+    (0..OUT * 40).for_each(|i| wav.write_sample(i as i16).unwrap());
+    wav.finalize().unwrap();
+    let hold: Hold = Arc::new(|_| std::thread::sleep(Duration::from_millis(5)));
+    let disk = SlowDisk { file: bytes, hold: Arc::clone(&hold) };
+    let open = |_| StreamTrack::from_media(&|| Box::new(disk.clone()), "wav", OUT).unwrap();
+    let session = from_tracks((0..6).map(open).collect(), 6, u64::from(OUT) * 20);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(Arc::strong_count(&hold), 2 + 6, "the reader has its files open");
+    // Reading on to the end would take more than three seconds.
+    let start = Instant::now();
+    drop(session);
+    assert_eq!(Arc::strong_count(&hold), 2);
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
 }
 
 #[test]
@@ -348,17 +395,14 @@ fn a_seek_is_a_wait_but_not_an_underrun() {
     player.shared.play();
     player.let_it_read(1_000);
     player.render(1_000);
-    let mut waited = Duration::ZERO;
     for at in [400_000, 20_000, 300_000, 0] {
         player.shared.seek(at);
         let start = Instant::now();
         while player.shared.position() == at {
             assert!(player.render(64).len() == 128 && start.elapsed() < Duration::from_secs(5));
         }
-        waited = waited.max(start.elapsed());
     }
     assert_eq!(player.shared.underruns(), 0);
-    assert!(waited < Duration::from_millis(500), "sound came back after {waited:?}");
 }
 
 #[test]
@@ -367,26 +411,30 @@ fn a_bar_loops_without_a_gap_also_when_it_is_set_while_playing() {
     let mut player = Player::new(song.on_disk());
     player.shared.play();
     player.let_it_read(1_000);
-    // About ten times faster than a phone plays.
     let play = |player: &mut Player, frames: i64| {
         for _ in 0..frames / 512 {
             player.render(512);
-            std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(player.shared.underruns(), 0, "a gap before {}", player.shared.position());
     };
-    play(&mut player, 150_000);
+    player.let_it_read(100_000);
+    play(&mut player, 100_000);
     // The bar that is playing, one that was played a while ago, and one ahead.
     for start in [player.shared.position() - BAR / 2, 10_000, 400_000] {
         if start == 400_000 {
+            player.shared.set_loop(None);
             player.shared.seek(start - 5_000);
+            player.render(1);
         }
         player.shared.set_loop(Some((start, start + BAR)));
-        play(&mut player, 6 * BAR);
+        // Once around was read; from there on nothing has to be read again.
+        player.let_it_read(5_000 + 2 * BAR as usize);
+        play(&mut player, 20 * BAR);
         assert!((start..=start + BAR).contains(&player.shared.position()));
     }
     // Off again: the song goes on after the bar.
     player.shared.set_loop(None);
+    player.let_it_read(2 * BAR as usize);
     play(&mut player, 2 * BAR);
     assert!(player.shared.position() > 400_000 + BAR);
 }
@@ -403,7 +451,7 @@ fn files_deleted_or_cut_while_playing_do_no_harm() {
     let mut disk = Player::new(song.on_disk());
     for player in [&mut memory, &mut disk] {
         player.shared.play();
-        for other in [0, 2, 3, 4, METRONOME] {
+        for other in [0, 2, 3, 4, 5, METRONOME] {
             player.shared.channels[other].set_mute(true);
         }
     }

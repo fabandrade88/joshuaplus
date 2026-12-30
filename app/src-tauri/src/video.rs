@@ -24,7 +24,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::commands::flush_and_project;
 use crate::error::{ApiError, ApiResult};
-use crate::player::{apply_mix, build_session};
+use crate::player::{apply_mix, open_session};
 use crate::state::{AppState, lock};
 
 /// Longest clip the studio renders audio for.
@@ -99,7 +99,7 @@ pub async fn render_clip_audio(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (ws, project, rate) = flush_and_project(&state)?;
-        let (session, _) = build_session(&ws, &project, rate)?;
+        let (session, _) = open_session(&ws, &project, rate, state.phone)?;
         let ClipWindow { total, lead, from, to } =
             clip_window(start_secs, duration_secs, song_from.unwrap_or(0.0), rate);
 
