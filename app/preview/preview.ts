@@ -8,6 +8,7 @@
 //   &paused=1 stops it. Its recordings: see phoneTakes.ts
 //   &folders=small|large|denied|offline adds folders of the user (large: 5,000 songs)
 //   Its playlists: see phoneLists.ts
+//   &beats=none|odd|long|upbeat changes the open song's beat (long: 20 minutes)
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { CatalogFolder, CatalogSong, Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
@@ -18,9 +19,10 @@ const params = new URLSearchParams(location.search);
 const state = params.get("state") ?? "home";
 const lang = params.get("lang") ?? "en";
 
-const DURATION = 214;
+const beat = params.get("beats");
+const DURATION = beat === "long" ? 1200 : 214;
 const BPM = 96;
-const beats = Array.from({ length: Math.floor(((DURATION - 2) * BPM) / 60) }, (_, i) => 1.2 + (i * 60) / BPM);
+const beats = Array.from({ length: beat === "none" ? 0 : Math.floor(((DURATION - 2) * BPM) / 60) }, (_, i) => 1.2 + (i * 60) / BPM);
 const stems: StemKind[] = ["vocals", "drums", "bass", "guitar", "acoustic", "piano", "other"];
 
 function peaks(seed: number): number[] {
@@ -44,7 +46,7 @@ const project: SongProject = {
   separator: "neural:htdemucs_6s",
   createdUnix: 9,
   folder: "banda",
-  analysis: { bpm: BPM, beats, beatsPerBar: 4, downbeatPhase: 0, confidence: 0.8 },
+  analysis: { bpm: BPM, beats, beatsPerBar: beat === "odd" ? 7 : 4, downbeatPhase: beat === "upbeat" ? 3 : 0, confidence: 0.8 },
   tracks: stems.map((stem, i) => ({
     stem,
     file: `stems/${stem}.wav`,
@@ -291,6 +293,8 @@ mockIPC(
       }
       case "plugin:dialog|message":
         return (args as { buttons?: { OkCancelCustom?: string[] } }).buttons?.OkCancelCustom?.[0] ?? "Ok"; // agrees
+      case "song_loudness":
+        return later(peaks(3), 300);
       case "get_wav_stems":
         return params.get("old") === "1" ? { songs: 5, bytes: 1_860_000_000 } : { songs: 0, bytes: 0 };
       case "list_folders":

@@ -154,6 +154,7 @@ export const api = {
   setRecordOffset: (ms: number) => invoke<void>("set_record_offset", { ms }),
   exportMix: (includeClick: boolean) => invoke<string>("export_mix", { includeClick }),
   shareExport: (path: string) => invoke<void>("share_export", { path }),
+  songLoudness: (id: string) => invoke<number[]>("song_loudness", { id }),
   revealExport: (path: string) => invoke<void>("reveal_export", { path }),
   listExports: () => invoke<ExportList>("list_exports"),
   openExport: (path: string) => invoke<void>("open_export", { path }),

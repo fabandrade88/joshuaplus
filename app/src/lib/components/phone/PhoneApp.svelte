@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { api } from "../../api";
   import { app } from "../../app.svelte";
+  import { bars } from "../../bars.svelte";
   import { camera } from "../../camera.svelte";
   import { catalog } from "../../catalog.svelte";
   import { lists } from "../../lists.svelte";
@@ -11,6 +12,7 @@
   import { takes } from "../../phoneTakes.svelte";
   import { keepScreenOn, watchScreen } from "../../screenLock";
   import PhoneAbout from "./PhoneAbout.svelte";
+  import PhoneBars from "./PhoneBars.svelte";
   import PhoneCamera from "./PhoneCamera.svelte";
   import PhoneInput from "./PhoneInput.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
@@ -68,6 +70,8 @@
     <PhoneCamera />
   {:else if microphone.choosing}
     <PhoneInput />
+  {:else if app.view.kind === "song" && app.song && bars.showing}
+    <PhoneBars />
   {:else if app.view.kind === "song" && app.song}
     <PhoneSong />
   {:else if app.view.kind === "about"}
