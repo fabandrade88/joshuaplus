@@ -135,7 +135,7 @@ jobs:
       - name: Clippy (warnings are errors)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests (unit, property, fuzz, attack, real-time safety)
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   # The code that only the iPhone app has: the other jobs never compile it.
   iphone:
