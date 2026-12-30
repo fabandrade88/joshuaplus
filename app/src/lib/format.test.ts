@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CLICK_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime, peakToMeter } from "./format";
+import { MAX_BOOST_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime, peakToMeter } from "./format";
 
 describe("formatTime", () => {
   it("formats minutes, hours and tenths", () => {
@@ -28,9 +28,9 @@ describe("fader law", () => {
     }
     expect(faderToDb(-1)).toBe(-96);
     // The phone's click has a longer way up.
-    expect(faderToDb(1, MAX_CLICK_DB)).toBe(12);
-    expect(dbToFader(6, MAX_CLICK_DB)).toBeLessThan(1);
-    expect(faderToDb(dbToFader(8, MAX_CLICK_DB), MAX_CLICK_DB)).toBeCloseTo(8, 6);
+    expect(faderToDb(1, MAX_BOOST_DB)).toBe(12);
+    expect(dbToFader(6, MAX_BOOST_DB)).toBeLessThan(1);
+    expect(faderToDb(dbToFader(8, MAX_BOOST_DB), MAX_BOOST_DB)).toBeCloseTo(8, 6);
     expect(faderToDb(2)).toBe(6);
     expect(dbToFader(NaN)).toBe(0);
     expect(dbToFader(100)).toBe(1);

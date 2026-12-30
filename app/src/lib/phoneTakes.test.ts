@@ -44,7 +44,7 @@ const saved = (n: number) => ({ id: `take-${n}`, name: `Take ${n}`, songId: "son
 
 const microphone = {
   inputs: [{ id: "phone", name: "iPhone", active: false }, { id: "usb", name: "AG06", active: true }],
-  channels: 4, firstChannel: 1, stereo: false, lowQuality: false,
+  channels: 4, firstChannel: 1, stereo: false, lowQuality: false, refused: null, canPick: false,
 };
 
 beforeEach(async () => {

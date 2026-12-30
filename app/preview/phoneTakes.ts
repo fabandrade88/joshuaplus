@@ -2,6 +2,7 @@
 //   &takes=1|4 opens a song with that many takes (none without it);
 //   &mic=denied|phone|none refuses the microphone, offers a telephone-quality one or
 //   finds none; &mic=usb connects an interface with four channels;
+//   &mic=refused is a phone that stays with a webcam;
 //   &film=1 gives take 4 a video; &camera=denied refuses the camera;
 //   &count=1 keeps the count-in running; &ending=interrupted|saturated|waited|full ends a
 //   recording that way; &left=1 shows recordings left by a closed app
@@ -37,6 +38,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
   let filming = false;
   const mic = params.get("mic");
   const connected = [
+    ...(mic === "refused" ? [{ id: "cam", name: "HD Pro Webcam C920", channels: 2 }, { id: "usb", name: "Scarlett 2i2 USB", channels: 2 }] : []),
     ...(mic === "usb" ? [{ id: "usb", name: "AG06MK2", channels: 4 }] : []),
     { id: "phone", name: mic === "phone" ? "AirPods de Ana" : "Microfone do iPhone", channels: 1 },
   ];
@@ -51,7 +53,7 @@ export function mockTakes(project: SongProject, params: URLSearchParams) {
     clearInterval(levels);
     levels = setInterval(() => void emit("channel-levels", Array.from({ length: input.channels }, (_, i) => (i === 1 ? 0.3 + Math.random() * 0.2 : 0.004))), 50);
     const { channels, firstChannel, stereo } = input;
-    return { inputs: connected.map(({ id, name }) => ({ id, name, active: id === input.id })), channels, firstChannel, stereo, lowQuality: mic === "phone" };
+    return { inputs: connected.map(({ id, name }) => ({ id, name, active: id === input.id })), channels, firstChannel, stereo, lowQuality: mic === "phone", refused: mic === "refused" ? "Scarlett 2i2 USB" : null, canPick: true };
   }
 
   const view = () => {

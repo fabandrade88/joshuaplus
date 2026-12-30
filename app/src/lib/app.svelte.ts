@@ -814,9 +814,14 @@ class AppStore {
     await this.guard(() => api.setLoop(a, b));
   }
 
-  async clearLoop(): Promise<void> {
+  /** The backend loaded the song again, and that ends the loop. */
+  forgetLoop(): void {
     this.loop = null;
     this.loopEnabled = false;
+  }
+
+  async clearLoop(): Promise<void> {
+    this.forgetLoop();
     await this.guard(() => api.setLoop(null, null));
   }
 
@@ -913,10 +918,10 @@ class AppStore {
     p.masterGainDb = mix.masterGainDb;
   }
 
-  /** Every volume back to the song's original balance (asks first).
-   *  Returns whether anything changed. */
-  async resetMix(): Promise<boolean> {
-    if (!this.song || !window.confirm(i18n.t("mix.resetConfirm"))) return false;
+  /** Every volume back to the song's original balance (asks first, unless
+   *  the user is `sure`). Returns whether anything changed. */
+  async resetMix(sure = false): Promise<boolean> {
+    if (!this.song || !(sure || window.confirm(i18n.t("mix.resetConfirm")))) return false;
     const mix = await this.guard(() => api.resetMix());
     if (!mix) return false;
     this.applyMix(mix);
@@ -958,7 +963,7 @@ class AppStore {
     this.lyricsOn = !this.lyricsOn;
     writeFlag("joshua.lyrics", this.lyricsOn);
     // Using lyrics once means wanting them ready for every song.
-    if (this.lyricsOn && this.info && !this.info.lyricsAuto) void this.setLyricsAuto(true);
+    if (this.lyricsOn && this.info && !this.info.lyricsAuto && !this.phone) void this.setLyricsAuto(true);
     this.syncGuides();
   }
 
@@ -990,7 +995,8 @@ class AppStore {
     this.lyrics = null;
     this.lyricsStatus = "loading";
     try {
-      const l = await api.getLyrics(true, refresh);
+      // The phone app has the lyrics the user pasted and looks up none.
+      const l = await api.getLyrics(!this.phone, refresh);
       if (this.lyricsFor !== id) return;
       this.lyrics = l;
       this.lyricsStatus = l ? "ready" : "none";

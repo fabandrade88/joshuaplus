@@ -3,17 +3,20 @@
   // volume and timing, and the list of all of them.
   import type { Snippet } from "svelte";
   import { app } from "../../app.svelte";
-  import { formatDate, formatSize, formatTime } from "../../format";
+  import { MAX_BOOST_DB, formatDate, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
   import { inputText, microphone } from "../../microphone.svelte";
+  import { takeExtras } from "../../phoneMix";
   import { MAX_SHIFT_MS, SHIFT_STEP_MS, takes } from "../../phoneTakes.svelte";
   import { takeVideo } from "../../takeVideo.svelte";
-  import type { TakeEntry, TakeSettings } from "../../types";
+  import type { TakeEntry } from "../../types";
   import Icon from "../Icon.svelte";
   import LeftRecordings from "./LeftRecordings.svelte";
+  import PhoneChannel from "./PhoneChannel.svelte";
   import PhoneVideo from "./PhoneVideo.svelte";
 
-  let { channel }: { channel: Snippet<[TakeSettings]> } = $props();
+  /** `song`: the channel of all instruments together. */
+  let { song }: { song: Snippet } = $props();
 
   let listed = $state(false);
   let timing = $state(false);
@@ -23,6 +26,7 @@
 
   const heard = $derived(app.song?.project.takes ?? []);
   const active = $derived(takes.active);
+  const separated = $derived(!!app.song && app.isSeparated(app.song.project));
   const bytes = $derived(takes.list.reduce((sum, t) => sum + t.bytes + (t.filmBytes ?? 0), 0));
   const locked = $derived(takes.changing || takes.phase !== "idle");
 
@@ -60,8 +64,29 @@
     <p class="hint">{i18n.t("phone.takes.none")}</p>
   {:else}
     <ul>
-      {#each heard as take (take.id)}{@render channel(take)}{/each}
+      {#each heard as take (take.id)}
+        <PhoneChannel
+          kind="take"
+          name={take.name}
+          color="var(--accent)"
+          gainDb={take.gainDb}
+          muted={take.muted}
+          max={MAX_BOOST_DB}
+          extras={takeExtras(take)}
+          hint={i18n.t("phone.mix.takeHint")}
+          onchange={(patch) => void app.updateTake(take.id, patch)}
+        />
+      {/each}
+      {@render song()}
     </ul>
+    {#if separated}
+      <div class="balance">
+        <button class="option" disabled={locked || app.balancing} onclick={() => app.autoBalance()}>
+          <Icon name="spark" size={18} />{i18n.t(app.balancing ? "mix.balancing" : "mix.balanceShort")}
+        </button>
+        <p class="hint">{i18n.t("phone.mix.balanceHint")}</p>
+      </div>
+    {/if}
   {/if}
 
   <button class="line" disabled={locked || !takes.canRecord} onclick={() => (microphone.choosing = true)}>
@@ -172,6 +197,20 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .balance {
+    display: grid;
+    gap: 8px;
+    padding: 12px 0 4px;
+  }
+  .balance .option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
   .left {
     display: grid;

@@ -1,22 +1,29 @@
 <script lang="ts">
   import { confirm } from "@tauri-apps/plugin-dialog";
+  import { untrack } from "svelte";
   import { app } from "../../app.svelte";
   import { camera } from "../../camera.svelte";
-  import { MAX_CLICK_DB, MAX_DB, dbToFader, faderToDb, formatBpm, formatDb, formatSize, formatTime } from "../../format";
+  import { formatBpm, formatSize, formatTime } from "../../format";
   import { i18n } from "../../i18n/index.svelte";
+  import { panExtra } from "../../phoneMix";
   import { takes } from "../../phoneTakes.svelte";
   import { STEM_COLORS, stemLabelKey } from "../../stems";
-  import type { StemKind, TakeSettings } from "../../types";
   import Icon from "../Icon.svelte";
-  import StemIcon from "../StemIcon.svelte";
   import EngineDownload from "./EngineDownload.svelte";
+  import PhoneChannel from "./PhoneChannel.svelte";
+  import PhoneClick from "./PhoneClick.svelte";
   import PhoneExport from "./PhoneExport.svelte";
+  import PhoneGuide from "./PhoneGuide.svelte";
+  import PhonePractice from "./PhonePractice.svelte";
   import PhoneRecorder from "./PhoneRecorder.svelte";
   import PhoneTakes from "./PhoneTakes.svelte";
 
   const project = $derived(app.song?.project);
   const playing = $derived(app.transport.playing || app.transport.countingIn);
   const anySolo = $derived(!!project?.tracks.some((t) => t.solo));
+
+  /** A recording plays with the song. */
+  const recorded = $derived((project?.takes?.length ?? 0) > 0);
 
   const separated = $derived(!!project && app.isSeparated(project));
   const separation = $derived(project && app.separationOf(project.id));
@@ -28,6 +35,25 @@
   let dragged = $state<number | null>(null);
   const position = $derived(dragged ?? app.transport.positionSecs);
 
+  // Chords follow the song and its tempo.
+  $effect(() => {
+    void [project?.id, project?.analysis];
+    untrack(() => app.syncGuides());
+  });
+
+  async function resetMix(): Promise<void> {
+    const sure = await confirm(i18n.t("mix.resetConfirm"), { okLabel: i18n.t("mix.reset"), cancelLabel: i18n.t("common.cancel") });
+    if (sure) await app.resetMix(true);
+  }
+
+  /** The new name of the song while it is typed. */
+  let newTitle = $state<string | null>(null);
+  async function rename(): Promise<void> {
+    const title = newTitle?.trim();
+    newTitle = null;
+    if (project && title && title !== project.title) await app.renameSong(project.id, title);
+  }
+
   async function remove(): Promise<void> {
     if (!project) return;
     const { id, title } = project;
@@ -37,44 +63,37 @@
   }
 </script>
 
-{#snippet channel(
-  kind: StemKind | "metronome" | "take",
-  name: string,
-  gainDb: number,
-  muted: boolean,
-  silenced: boolean,
-  onchange: (patch: { gainDb?: number; muted?: boolean }) => void,
-  solo?: { on: boolean; toggle: () => void },
-)}
-  {@const color = kind === "take" ? "var(--accent)" : STEM_COLORS[kind]}
-  {@const max = kind === "metronome" ? MAX_CLICK_DB : MAX_DB}
-  <li class:off={muted || silenced} style={`--c:${color}`}>
-    <span class="stem"><StemIcon {kind} size={20} /></span>
-    <div class="level">
-      <span class="name"><span class="label">{name}</span><span class="db tabular">{formatDb(gainDb)}</span></span>
-      <input
-        type="range"
-        min="0"
-        max="1"
-        step="0.005"
-        value={dbToFader(gainDb, max)}
-        aria-label={`${name} · ${i18n.t("track.volume")}`}
-        aria-valuetext={`${formatDb(gainDb)} dB`}
-        style={`--fill:${color};--pct:${dbToFader(gainDb, max) * 100}%`}
-        oninput={(e) => onchange({ gainDb: faderToDb(Number(e.currentTarget.value), max) })}
-      />
-    </div>
-    <button class="toggle" class:muted aria-pressed={muted} aria-label={`${name} · ${i18n.t("track.mute")}`} onclick={() => onchange({ muted: !muted })}>
-      M
-    </button>
-    {#if solo}
-      <button class="toggle" class:solo={solo.on} aria-pressed={solo.on} aria-label={`${name} · ${i18n.t("track.solo")}`} onclick={solo.toggle}>S</button>
-    {/if}
-  </li>
+{#snippet track(i: number)}
+  {@const t = project?.tracks[i]}
+  {#if t}
+    <PhoneChannel
+      kind={t.stem}
+      name={separated ? i18n.t(stemLabelKey(t.stem)) : i18n.t("phone.wholeSong")}
+      color={STEM_COLORS[t.stem]}
+      gainDb={t.gainDb}
+      muted={t.muted}
+      silenced={anySolo && !t.solo}
+      solo={separated ? { on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) } : undefined}
+      extras={[panExtra(t.pan, (pan) => void app.updateTrack(i, { pan }))]}
+      onchange={(patch) => void app.updateTrack(i, patch)}
+    />
+  {/if}
 {/snippet}
 
-{#snippet takeChannel(take: TakeSettings)}
-  {@render channel("take", take.name, take.gainDb, take.muted, false, (patch) => void app.updateTake(take.id, patch))}
+<!-- Without separation the only track is the song. -->
+{#snippet wholeSong()}
+  {#if project && !separated}
+    {@render track(0)}
+  {:else if project}
+    <PhoneChannel
+      kind="song"
+      name={i18n.t("console.song")}
+      color="var(--text)"
+      gainDb={project.songGainDb ?? 0}
+      muted={project.songMuted ?? false}
+      onchange={(patch) => void app.updateSongBus(patch.gainDb ?? null, patch.muted ?? null)}
+    />
+  {/if}
 {/snippet}
 
 {#if project}
@@ -117,33 +136,42 @@
         {/if}
       </section>
     {/if}
-    <PhoneTakes channel={takeChannel} />
+    <PhoneTakes song={wholeSong} />
+    {#if separated}<h2>{i18n.t("phone.mix.instruments")}</h2>{/if}
     <ul>
-      {#each project.tracks as t, i (t.file)}
-        {@render channel(
-          t.stem,
-          separated ? i18n.t(stemLabelKey(t.stem)) : i18n.t("phone.wholeSong"),
-          t.gainDb,
-          t.muted,
-          anySolo && !t.solo,
-          (patch) => void app.updateTrack(i, patch),
-          separated ? { on: t.solo, toggle: () => void app.updateTrack(i, { solo: !t.solo }) } : undefined,
-        )}
-      {/each}
-      {@render channel(
-        "metronome",
-        i18n.t("stem.metronome"),
-        project.metronome.gainDb,
-        project.metronome.muted,
-        false,
-        (patch) => void app.updateMetronome(patch),
-      )}
+      {#if !recorded}{@render wholeSong()}{/if}
+      {#if separated}
+        {#each project.tracks as t, i (t.file)}{@render track(i)}{/each}
+      {/if}
+      <PhoneChannel
+        kind="master"
+        name={i18n.t("console.master")}
+        color="var(--text)"
+        gainDb={project.masterGainDb}
+        onchange={(patch) => patch.gainDb !== undefined && void app.setMasterGain(patch.gainDb)}
+      />
     </ul>
+    <button class="free" onclick={resetMix}><Icon name="reset" size={18} />{i18n.t("mix.reset")}</button>
+    <PhoneClick />
+    <PhonePractice />
     <PhoneExport songId={project.id} />
     {#if separated && stemsBytes > 0}
       <button class="free" disabled={app.loadingId !== null || app.songHeld || app.exportProgress !== null} onclick={() => app.freeSongSpace(project.id, project.title)}>
         <Icon name="folder" size={18} />{i18n.t("phone.free", { size: formatSize(stemsBytes, i18n.locale) })}
       </button>
+    {/if}
+    {#if newTitle !== null}
+      <form
+        onsubmit={(e) => {
+          e.preventDefault();
+          void rename();
+        }}
+      >
+        <input class="text-field" type="text" maxlength="200" aria-label={i18n.t("song.rename")} bind:value={newTitle} />
+        <button class="save" type="submit">{i18n.t("guide.save")}</button>
+      </form>
+    {:else}
+      <button class="free" disabled={app.songHeld} onclick={() => (newTitle = project.title)}><Icon name="edit" size={18} />{i18n.t("song.rename")}</button>
     {/if}
     <button class="delete" disabled={app.songHeld || app.exportProgress !== null} onclick={remove}><Icon name="trash" size={18} />{i18n.t("song.delete")}</button>
   </div>
@@ -154,6 +182,7 @@
       <button class="icon" aria-label={i18n.t("common.close")} onclick={() => (takes.notice = null)}><Icon name="close" size={20} /></button>
     </div>
   {/if}
+  <PhoneGuide />
   {#if takes.phase !== "idle"}
     <PhoneRecorder />
   {:else}
@@ -237,62 +266,32 @@
     padding: 0;
     list-style: none;
   }
-  li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 72px;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .stem {
-    flex: none;
-    width: 28px;
-    color: var(--c);
-  }
-  .level {
-    flex: 1;
-    min-width: 0;
-  }
-  .name {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    font-weight: 500;
-  }
-  .label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .db {
-    flex: none;
-    color: var(--text-dim);
-    font-size: var(--fs-small);
-    font-weight: 400;
-  }
-  .off .stem,
-  .off .name {
-    opacity: 0.55;
-  }
-  .toggle {
-    flex: none;
-    width: 44px;
-    height: 44px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-dim);
+  h2 {
+    margin: 16px 0 0;
+    font-size: var(--fs-emph);
     font-weight: 600;
   }
-  .toggle.muted {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: var(--accent-ink);
+  form {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
   }
-  .toggle.solo {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-ink);
+  .text-field {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-family: inherit;
+    font-size: 16px; /* smaller text makes iOS zoom into the field */
+  }
+  .save {
+    min-height: 44px;
+    padding: 6px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
   input {
     display: block;
@@ -358,7 +357,7 @@
     display: grid;
     grid-template-columns: 1fr 44px 64px 44px 44px 1fr;
     align-items: center;
-    gap: 12px;
+    gap: clamp(4px, 3.2vw, 12px);
   }
   .end {
     text-align: right;

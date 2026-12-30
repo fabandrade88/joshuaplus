@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barBeatAt, barsOf, chordAt, chordsIn, lineAt, rulerStep, toLrc } from "./timeline";
+import { barBeatAt, barsOf, chordAt, chordsIn, lineAt, nearestBar, rulerStep, toLrc } from "./timeline";
 import type { BeatAnalysis, ChordSpan } from "./types";
 
 const analysis = (beats: number[], downbeatPhase = 0): BeatAnalysis => ({
@@ -22,6 +22,16 @@ describe("bars", () => {
   it("honours the downbeat phase", () => {
     const a = analysis([0, 0.5, 1, 1.5, 2, 2.5], 1);
     expect(barsOf(a).map((b) => b.time)).toEqual([0.5, 2.5]);
+  });
+});
+
+describe("nearestBar", () => {
+  it("snaps to the bar that is closest, before or after", () => {
+    const a = analysis([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5]);
+    expect([0, 1.9, 2.1, 9].map((secs) => nearestBar(a, secs))).toEqual([1, 1, 3, 3]);
+  });
+  it("leaves the time alone without bars", () => {
+    expect(nearestBar(analysis([]), 7.3)).toBe(7.3);
   });
 });
 

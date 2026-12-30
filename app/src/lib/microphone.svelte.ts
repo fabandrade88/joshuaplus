@@ -10,6 +10,8 @@ import type { Listening, PhoneInput } from "./types";
 const PROBLEMS: Record<string, MessageKey> = {
   microphone_denied: "phone.record.denied",
   no_input: "phone.record.noInput",
+  no_audio: "phone.record.stuck",
+  sound_stuck: "phone.record.stuck",
 };
 
 /** Why the microphone did not open, for the user to read. */
@@ -79,6 +81,7 @@ class Microphone {
   async open(): Promise<boolean> {
     this.opened = true;
     app.songHeld = true;
+    app.forgetLoop(); // the song is loaded again
     return this.change(() => api.openMicrophone());
   }
 
@@ -119,6 +122,12 @@ class Microphone {
 
   async chooseInput(id: string): Promise<void> {
     if (this.listening?.inputs.some((i) => i.id === id && !i.active)) await this.change(() => api.chooseInput(id));
+  }
+
+  /** The system shows its own list; the microphone changes if the user does. */
+  async pickInput(): Promise<void> {
+    const now = await app.guard(() => api.pickInput());
+    if (now && this.opened) this.listening = now;
   }
 
   async chooseChannels({ first, stereo }: ChannelChoice): Promise<void> {

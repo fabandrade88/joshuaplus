@@ -11,8 +11,8 @@ export function formatTime(secs: number, tenths = false): string {
 
 export const MIN_DB = -60;
 export const MAX_DB = 6;
-/** The phone's click goes further: a loud record leaves it little room. */
-export const MAX_CLICK_DB = 12;
+/** The phone's click and takes go further: a loud record leaves them little room. */
+export const MAX_BOOST_DB = 12;
 
 /**
  * Fader law: slider position `0..1` ↔ dB. The upper 75 % of travel covers

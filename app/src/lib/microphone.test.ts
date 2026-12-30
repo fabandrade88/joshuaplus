@@ -24,7 +24,7 @@ const { channelChoices, inputText, microphone } = await import("./microphone.sve
 
 const heard = (active: string, channels: number): Listening => ({
   inputs: ["phone", "usb"].map((id) => ({ id, name: id, active: id === active })),
-  channels, firstChannel: 0, stereo: channels > 1, lowQuality: false,
+  channels, firstChannel: 0, stereo: channels > 1, lowQuality: false, refused: null, canPick: false,
 });
 
 beforeEach(async () => {
@@ -63,6 +63,26 @@ describe("the sound check", () => {
     expect([microphone.level({ first: 1, stereo: false }), microphone.level({ first: 0, stereo: true })]).toEqual([0.8, 0.8]);
     await microphone.close();
     expect([app.songHeld, microphone.listening]).toEqual([false, null]);
+  });
+
+  it("takes what the user picks from the system's own list", async () => {
+    backend.api.pickInput = vi.fn(async () => heard("usb", 2));
+    await microphone.open();
+    await microphone.pickInput();
+    expect(microphone.listening?.channels).toBe(2);
+  });
+
+  it("says when the phone's sound does not answer", async () => {
+    backend.api.openMicrophone = vi.fn(async () => Promise.reject({ code: "sound_stuck", message: "" }));
+    expect(await microphone.open()).toBe(false);
+    expect([app.songHeld, microphone.problem]).toEqual([false, i18n.t("phone.record.stuck")]);
+  });
+
+  it("ends the loop, which the backend forgets with the song", async () => {
+    app.loop = { start: 1, end: 3 };
+    app.loopEnabled = true;
+    await microphone.open();
+    expect([app.loop, app.loopEnabled]).toEqual([null, false]);
   });
 
   it("follows an interface that comes or goes, and says when the microphone closed", async () => {

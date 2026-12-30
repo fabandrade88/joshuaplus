@@ -32,6 +32,11 @@ export function barBeatAt(a: BeatAnalysis, secs: number): { bar: number; beat: n
   return { bar: Math.max(bar, 0), beat };
 }
 
+/** Start of the bar closest to `secs`; `secs` itself without bars. */
+export function nearestBar(a: BeatAnalysis, secs: number): number {
+  return barsOf(a).reduce((best, { time }) => (Math.abs(time - secs) < Math.abs(best - secs) ? time : best), barsOf(a)[0]?.time ?? secs);
+}
+
 /** Picks a ruler label step so labels are at least `minPx` apart. */
 export function rulerStep(barCount: number, widthPx: number, minPx = 48): number {
   if (barCount <= 0 || widthPx <= 0) return 1;

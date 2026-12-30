@@ -79,6 +79,7 @@ class PhoneTakes {
     this.notice = null;
     this.phase = "starting";
     app.songHeld = true;
+    app.forgetLoop(); // a take is one straight pass through the song
     try {
       const started = await api.startTake(film);
       this.from = started.fromSecs;
@@ -138,6 +139,7 @@ class PhoneTakes {
   private showSong(view: SongView): void {
     if (app.song?.project.id !== view.project.id) return;
     app.instrumentsReady = false;
+    app.forgetLoop();
     app.applySongView(view);
   }
 
