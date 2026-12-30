@@ -7,6 +7,7 @@ import { app } from "./app.svelte";
 import { folderRows, importedNames, matches, searchText, type FolderRow, type FolderRows } from "./catalogRows";
 import { en, type MessageKey } from "./i18n/en";
 import { i18n } from "./i18n/index.svelte";
+import { lists } from "./lists.svelte";
 import type { CatalogFolder, CatalogScan, SongSummary } from "./types";
 
 /** From this many songs on, a search field helps. */
@@ -128,7 +129,7 @@ class CatalogStore {
     this.opening = song.key;
     const id = await this.copy(song);
     // The user may have moved on to another song while this one was copied.
-    if (id && this.opening === song.key && app.loadingId === null) await app.openSong(id);
+    if (id && this.opening === song.key && app.loadingId === null) await lists.open(id);
   }
 
   /** Copies a song into the library and separates its instruments. */

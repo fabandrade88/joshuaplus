@@ -7,6 +7,7 @@ import { api, events, isApiError } from "./api";
 import { app } from "./app.svelte";
 import { camera } from "./camera.svelte";
 import { i18n } from "./i18n/index.svelte";
+import { lists } from "./lists.svelte";
 import { inputText, microphone, microphoneProblem } from "./microphone.svelte";
 import type { LeftRecording, Listening, PhoneInput, SavedTake, SongView, TakeEntry, TakeFinished } from "./types";
 
@@ -222,7 +223,7 @@ class PhoneTakes {
 
   async openRecovered(take: SavedTake): Promise<void> {
     this.dismissRecovered(take);
-    await app.openSong(take.songId);
+    await lists.open(take.songId);
   }
 
   dismissRecovered(take: SavedTake): void {

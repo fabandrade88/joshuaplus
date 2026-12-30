@@ -343,7 +343,7 @@ class AppStore {
   }
 
   backFromSong(): void {
-    if (this.phone) return this.goHome();
+    if (this.phone && !this.folderById(this.browsing)) return this.goHome();
     this.openFolder(this.browsing);
   }
 
@@ -366,13 +366,22 @@ class AppStore {
     await this.refreshLibrary();
   }
 
+  private reorders = 0;
+  private reordering: Promise<void> = Promise.resolve();
+
   /** Saves a new playlist order for a folder (optimistic). */
   async reorderFolder(id: string, order: string[]): Promise<void> {
     const folder = this.folderById(id);
     if (!folder) return;
     folder.order = order;
-    const saved = await this.guard(() => api.reorderFolder(id, order));
-    if (saved) folder.order = saved;
+    const turn = ++this.reorders;
+    // One after the other: the order made last is the one that stays.
+    this.reordering = this.reordering.then(async () => {
+      const saved = await this.guard(() => api.reorderFolder(id, order));
+      const now = this.folderById(id);
+      if (saved && now && turn === this.reorders) now.order = saved;
+    });
+    await this.reordering;
   }
 
   async renameSong(id: string, title: string): Promise<void> {
@@ -384,10 +393,12 @@ class AppStore {
     if (this.song?.project.id === id) this.song.project.title = saved;
   }
 
-  async moveSong(id: string, folder: string | null): Promise<void> {
-    if ((await this.guard(() => api.moveSong(id, folder))) === undefined) return;
+  /** Returns whether the song was moved. */
+  async moveSong(id: string, folder: string | null): Promise<boolean> {
+    if ((await this.guard(() => api.moveSong(id, folder))) === undefined) return false;
     this.songs = this.songs.map((s) => (s.id === id ? { ...s, folder } : s));
     if (this.song?.project.id === id) this.song.project.folder = folder;
+    return true;
   }
 
   openSettings(): void {

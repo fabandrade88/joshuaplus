@@ -7,9 +7,11 @@
 //   &whole=1 opens a song that is not separated, &separating=1 while that runs;
 //   &paused=1 stops it. Its recordings: see phoneTakes.ts
 //   &folders=small|large|denied|offline adds folders of the user (large: 5,000 songs)
+//   Its playlists: see phoneLists.ts
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { CatalogFolder, CatalogSong, Folder, SongProject, SongSummary, StemKind } from "../src/lib/types";
+import { mockLists } from "./phoneLists";
 import { mockTakes } from "./phoneTakes";
 
 const params = new URLSearchParams(location.search);
@@ -136,6 +138,11 @@ const catalogFolders: CatalogFolder[] = !userFolders || userFolders === "none" ?
   },
   ...(userFolders === "small" ? [{ id: "f2", name: "Garota", songs: [listed("Garota de Ipanema.mp3", 11, "garota-de-ipanema-55aa11bb")] }] : []),
 ];
+/** Every song has the same music; only what the library says of it differs. */
+function openSong(id: string): void {
+  const summary = songs.find((s) => s.id === id);
+  if (summary) Object.assign(project, { id, title: summary.title, folder: summary.folder });
+}
 /** Fails like the backend. */
 const fail = (code: string) => Promise.reject({ code, message: code });
 const later = <T>(value: T, ms: number) => new Promise<T>((r) => setTimeout(() => r(value), ms));
@@ -164,10 +171,11 @@ function sineWav(secs: number): ArrayBuffer {
 const renders = { n: 0 };
 
 const phoneTakes = params.get("phone") === "1" ? mockTakes(project, params) : null;
+const lists = mockLists(folders, songs, params);
 
 mockIPC(
   (cmd, args) => {
-    const answer = phoneTakes?.answer(cmd, args as Parameters<typeof phoneTakes.answer>[1]);
+    const answer = phoneTakes?.answer(cmd, args as Parameters<typeof phoneTakes.answer>[1]) ?? (state === "welcome" ? undefined : lists(cmd, args as Parameters<typeof lists>[1]));
     if (answer !== undefined) return answer;
     switch (cmd) {
       case "check_for_update":
@@ -253,8 +261,8 @@ mockIPC(
           suggestedWorkspace: "/Users/musician/Music/Joshua+",
           musicDir: "/Users/musician/Music",
         };
-      case "list_songs":
-        return state === "welcome" ? [] : songs;
+      case "list_songs": // an empty library
+        return [];
       case "list_catalog":
         return catalogFolders.map((f) => ({ ...f, songs: [...f.songs] }));
       case "add_catalog_folder": {
@@ -288,6 +296,7 @@ mockIPC(
       case "list_folders":
         return folders;
       case "load_song":
+        openSong((args as { id: string }).id);
         return { project, peaks: stems.map((_, i) => peaks(i)), audioReady: true, cover: art("#e07a8f", "#2b2533") };
       case "list_audio_inputs":
         return [
@@ -363,9 +372,11 @@ mockIPC(
 
 await import("../src/main");
 const { app } = await import("../src/lib/app.svelte");
+Object.assign(window, { app }); // to look at from the console
 await new Promise((r) => setTimeout(r, 150));
 
 const phone = params.get("phone") === "1";
+if (state === "list") app.openFolder(folders[0]?.id ?? null);
 if (phone && state !== "welcome") {
   const separation = (id: number, song: SongSummary | undefined, status: string, progress: number) =>
     emit("job-update", { id, kind: "separation", fileName: song?.title ?? "", status, stage: status === "queued" ? null : "separating", progress, error: null, songId: song?.id ?? null, folder: null, report: null });
