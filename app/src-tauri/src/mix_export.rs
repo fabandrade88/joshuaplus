@@ -47,6 +47,13 @@ pub enum MixFormat {
     M4a,
 }
 
+/// A WAV has the rate the song plays at, but never less than music needs: a
+/// headset for calls plays at 8 to 24 kHz, and the file must not lose its
+/// highs because of what somebody listens with.
+fn wav_rate(playing: u32) -> u32 {
+    if playing < 44_100 { sound_rate(playing) } else { playing }
+}
+
 /// What is exported.
 struct Mix {
     ws: Workspace,
@@ -82,8 +89,9 @@ impl Mix {
 
     fn wav(&self, exports: &Path, progress: &dyn Fn(f32)) -> ApiResult<PathBuf> {
         let path = new_export_path_in(exports, &self.project.title, TAG, "wav")?;
-        let mut writer = StereoWavWriter::create(&path, self.rate)?;
-        self.render(self.rate, &mut |l, r| writer.write(l, r), progress)?;
+        let rate = wav_rate(self.rate);
+        let mut writer = StereoWavWriter::create(&path, rate)?;
+        self.render(rate, &mut |l, r| writer.write(l, r), progress)?;
         Ok(writer.finish()?)
     }
 
@@ -231,5 +239,10 @@ mod tests {
         let (a, b) = (loudest(&wav, 8_388_607.0), loudest(&sound, 32_767.0));
         assert!((a - b).abs() < 0.01 && a > 0.1, "{a} against {b}");
         assert!(mix.for_encoder(&sound, &|_| {}).is_err(), "it never writes over a file");
+
+        // Heard through a headset for calls.
+        let wav = Mix { rate: 8_000, ..mix }.wav(dir.path(), &|_| {}).unwrap();
+        assert_eq!(spec(&wav), (48_000, 24, 48_000 * SECS));
+        assert_eq!([16_000, 24_000, 44_100, 48_000, 96_000].map(wav_rate), [48_000, 48_000, 44_100, 48_000, 96_000]);
     }
 }
