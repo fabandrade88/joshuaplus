@@ -108,8 +108,7 @@ export async function composeOffline(job: ComposeJob): Promise<number> {
     const frames = Math.max(1, Math.round((duration - from) * COMPOSE_FPS));
     const length = frames / COMPOSE_FPS;
 
-    const delay = (await aacPrimingSamples()) / job.audio.sampleRate;
-    const outputs = await Promise.all(job.formats.map((f) => openOutput(job, f, delay)));
+    const outputs = await Promise.all(job.formats.map((f) => openOutput(job, f)));
     job.onCanvas?.(outputs[0]!.canvas);
     try {
       for (const o of outputs) await o.output.start();
@@ -164,7 +163,7 @@ export async function composeOffline(job: ComposeJob): Promise<number> {
   }
 }
 
-async function openOutput(job: ComposeJob, f: VideoFormat, aacDelay: number) {
+async function openOutput(job: ComposeJob, f: VideoFormat) {
   const file = await job.open(f);
   const canvas = document.createElement("canvas");
   canvas.width = f.width;
@@ -193,73 +192,13 @@ async function openOutput(job: ComposeJob, f: VideoFormat, aacDelay: number) {
     // backpressure, so none are dropped (checked frame by frame in tests).
     latencyMode: "realtime",
   });
-  // The AAC encoder starts with silence of its own (priming): placing the
-  // sound that much earlier makes the muxer write an edit list that tells
-  // players to skip it, so the sound lands in sync.
-  const audio = new AudioBufferSource(
-    { codec: "aac", quality: new Quality({ bitrate: AUDIO_BITRATE, bitrateMode: "constant" }) },
-    { startTimestamp: -aacDelay },
-  );
+  // The AAC encoder starts with silence of its own (priming). Mediabunny
+  // measures it and has players skip it, so the sound lands in sync: shifting
+  // it here as well put it 44 ms before the picture.
+  const audio = new AudioBufferSource({ codec: "aac", quality: new Quality({ bitrate: AUDIO_BITRATE, bitrateMode: "constant" }) });
   output.addVideoTrack(video, { frameRate: COMPOSE_FPS });
   output.addAudioTrack(audio);
   return { f, canvas, g, output, video, audio, flushed: () => pending };
-}
-
-/** Samples of silence the AAC encoder puts before the sound (its priming),
- *  measured once by encoding and decoding a click, since engines differ.
- *  WebKit cannot decode AAC with WebCodecs: its encoder is Apple's, whose
- *  priming is a fixed 2112 samples. */
-let aacDelay: Promise<number> | null = null;
-export function aacPrimingSamples(): Promise<number> {
-  aacDelay ??= measureAacPriming().catch(() => (isAppleWebKit() ? APPLE_AAC_PRIMING : 0));
-  return aacDelay;
-}
-
-const APPLE_AAC_PRIMING = 2112;
-
-function isAppleWebKit(): boolean {
-  const ua = navigator.userAgent;
-  return /AppleWebKit/.test(ua) && /Mac OS X/.test(ua) && !/Chrome|Edg\//.test(ua);
-}
-
-async function measureAacPriming(): Promise<number> {
-  const rate = 48_000;
-  const at = 9_600; // the click, 0.2 s in
-  const frames = 24_000;
-  const data = new Float32Array(frames * 2);
-  for (let i = 0; i < 480; i++) data[at + i] = data[frames + at + i] = Math.sin(i * 0.3) * 0.8;
-  const chunks: EncodedAudioChunk[] = [];
-  let config: AudioDecoderConfig | undefined;
-  const encoder = new AudioEncoder({
-    output: (chunk, meta) => {
-      chunks.push(chunk);
-      if (meta?.decoderConfig) config = meta.decoderConfig;
-    },
-    error: () => undefined,
-  });
-  encoder.configure({ codec: "mp4a.40.2", sampleRate: rate, numberOfChannels: 2, bitrate: AUDIO_BITRATE });
-  encoder.encode(new AudioData({ format: "f32-planar", sampleRate: rate, numberOfFrames: frames, numberOfChannels: 2, timestamp: 0, data }));
-  await encoder.flush();
-  encoder.close();
-  if (!config) return 0;
-  const decoded: number[] = [];
-  const decoder = new AudioDecoder({
-    output: (d) => {
-      const plane = new Float32Array(d.numberOfFrames);
-      d.copyTo(plane, { planeIndex: 0, format: "f32-planar" });
-      d.close();
-      decoded.push(...plane);
-    },
-    error: () => undefined,
-  });
-  decoder.configure(config);
-  for (const c of chunks) decoder.decode(c);
-  await decoder.flush();
-  decoder.close();
-  const heard = decoded.findIndex((x) => Math.abs(x) > 0.4);
-  if (heard < 0) return 0;
-  const priming = heard - at - 2; // the click passes 0.4 two samples in
-  return priming > 0 && priming < rate / 5 ? priming : 0;
 }
 
 /** Camera times of the composed frames, from `from` on. */
