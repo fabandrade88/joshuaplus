@@ -446,6 +446,17 @@ pub fn cancel_video(app: &AppHandle) -> ApiResult<()> {
     system::cancel_video(app)
 }
 
+/// Writes the sound of a 16-bit WAV file to an M4A file (AAC, 320 kbit/s).
+/// After an error there is none. `progress` goes from 0 to 1.
+pub fn encode_sound(
+    app: &AppHandle,
+    sound: &Path,
+    to: &Path,
+    progress: impl Fn(f32) + Send + Sync + 'static,
+) -> ApiResult<()> {
+    system::encode_sound(app, sound, to, progress)
+}
+
 // ── Folders of other apps ───────────────────────────────────────────────────
 
 /// Lets the user choose a folder. `None` if they gave up.

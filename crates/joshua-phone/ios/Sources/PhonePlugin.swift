@@ -184,6 +184,21 @@ final class PhonePlugin: Plugin {
     }
   }
 
+  private struct SoundArgs: Decodable {
+    let sound: String
+    let to: String
+    let progress: Channel
+  }
+
+  @objc func encodeSound(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SoundArgs.self)
+    answer(invoke) {
+      let (sound, file) = (URL(fileURLWithPath: args.sound), URL(fileURLWithPath: args.to))
+      try await Sound.encode(sound, file) { try? args.progress.send(["value": $0]) }
+      return Nothing()
+    }
+  }
+
   @objc func cancelVideo(_ invoke: Invoke) {
     videoLock.withLock { making?.stop.now(PhoneError(code: "cancelled", text: "cancelled")) }
     invoke.resolve()

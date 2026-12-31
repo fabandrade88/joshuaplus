@@ -89,6 +89,13 @@ internal class VideoArgs {
     var to = ""
 }
 
+@InvokeArg
+internal class SoundArgs {
+    var sound = ""
+    var to = ""
+    lateinit var progress: Channel
+}
+
 @TauriPlugin(
     permissions = [
         Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
@@ -284,14 +291,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun makeVideo(invoke: Invoke) {
         val args = invoke.parseArgs(VideoArgs::class.java)
         val stop = Stop().also { making = it }
+        invoke.finishOn(files) { Video.make(args.parts, File(args.to), stop, telling(args.progress)) }
+    }
+
+    @Command
+    fun encodeSound(invoke: Invoke) {
+        val args = invoke.parseArgs(SoundArgs::class.java)
+        invoke.finishOn(files) { SoundFile.encode(File(args.sound), File(args.to), telling(args.progress)) }
+    }
+
+    /** Tells Rust how far something is, at most a hundred times. */
+    private fun telling(progress: Channel): (Double) -> Unit {
         var told = 0.0
-        invoke.finishOn(files) {
-            Video.make(args.parts, File(args.to), stop) { done ->
-                // At most a hundred times.
-                if (done >= told + 0.01) {
-                    told = done
-                    args.progress.sendObject(value(done))
-                }
+        return { done ->
+            if (done >= told + 0.01) {
+                told = done
+                progress.sendObject(value(done))
             }
         }
     }

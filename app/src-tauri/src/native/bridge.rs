@@ -204,13 +204,25 @@ pub fn make_video(
     to: &Path,
     progress: impl Fn(f32) + Send + Sync + 'static,
 ) -> ApiResult<()> {
-    let told = Channel::<serde_json::Value>::new(move |body| {
+    call(app, "makeVideo", json!({ "parts": parts, "to": to, "progress": told(progress) }))
+}
+
+pub fn encode_sound(
+    app: &AppHandle,
+    sound: &Path,
+    to: &Path,
+    progress: impl Fn(f32) + Send + Sync + 'static,
+) -> ApiResult<()> {
+    call(app, "encodeSound", json!({ "sound": sound, "to": to, "progress": told(progress) }))
+}
+
+fn told(progress: impl Fn(f32) + Send + Sync + 'static) -> Channel<serde_json::Value> {
+    Channel::new(move |body| {
         if let Ok(done) = body.deserialize::<Answer<f32>>() {
             progress(done.value);
         }
         Ok(())
-    });
-    call(app, "makeVideo", json!({ "parts": parts, "to": to, "progress": told }))
+    })
 }
 
 pub fn cancel_video(app: &AppHandle) -> ApiResult<()> {

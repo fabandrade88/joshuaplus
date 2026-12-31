@@ -407,6 +407,9 @@ export interface CatalogScan {
 /** 16-bit FLAC or 24-bit WAV. */
 export type StemFormat = "flac" | "wav";
 
+/** The file of "Export audio": everything, or small (AAC). */
+export type MixFormat = "wav" | "m4a";
+
 /** Instruments stored as WAV, which can be converted to FLAC. */
 export interface WavStems {
   songs: number;

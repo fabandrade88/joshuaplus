@@ -178,6 +178,7 @@ function sineWav(secs: number): ArrayBuffer {
 (window as unknown as { savedBytes: Record<number, number> }).savedBytes = savedBytes;
 /** How many times the clip sound was rendered (remix test). */
 const renders = { n: 0 };
+let mixSound = new ArrayBuffer(0);
 
 const phoneTakes = params.get("phone") === "1" ? mockTakes(project, params) : null;
 const lists = mockLists(folders, songs, params);
@@ -199,6 +200,20 @@ mockIPC(
           }
           return "/Users/musician/Music/Joshua+/Exports/Sunday Groove mix.wav";
         })();
+      case "mix_sound_begin":
+        return (async () => {
+          for (let p = 0.02; p <= 0.5; p += 0.02) {
+            void emit("export-progress", p);
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          mixSound = sineWav(60);
+          savedBytes[nextHandle] = 0;
+          return { handle: nextHandle++, size: mixSound.byteLength };
+        })();
+      case "mix_sound_read": {
+        const { offset, len } = args as { offset: number; len: number };
+        return mixSound.slice(offset, offset + len);
+      }
       case "share_export":
         return null;
       case "list_exports": {
@@ -217,6 +232,7 @@ mockIPC(
             f("Mercy mix (2).wav", "audio", 63, 600),
             f("Left For Good youtube.mp4", "video", 18, 3600),
             f("Left For Good vertical.mp4", "video", 19, 3600),
+            f("Mercy mix.m4a", "audio", 9, 1200),
             f("Mercy mix.wav", "audio", 63, 86400),
           ],
         };

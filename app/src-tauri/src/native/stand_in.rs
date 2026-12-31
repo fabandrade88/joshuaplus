@@ -165,6 +165,15 @@ pub fn cancel_video(_app: &AppHandle) -> ApiResult<()> {
     Ok(())
 }
 
+pub fn encode_sound(
+    _app: &AppHandle,
+    _sound: &Path,
+    _to: &Path,
+    _progress: impl Fn(f32) + Send + Sync + 'static,
+) -> ApiResult<()> {
+    Err(unavailable())
+}
+
 pub fn play_video(_app: &AppHandle, _path: &Path) -> ApiResult<()> {
     Err(unavailable())
 }

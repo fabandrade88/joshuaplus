@@ -25,6 +25,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::commands::flush_and_project;
 use crate::error::{ApiError, ApiResult};
+use crate::film_video::Scratch;
 use crate::player::{apply_mix, open_session};
 use crate::state::{AppState, lock};
 
@@ -55,6 +56,21 @@ struct OpenSave {
     path: PathBuf,
     /// Size of the file so far (writes never leave a hole past it).
     len: u64,
+    /// What the file is made from, if that lies on the disk too.
+    sound: Option<Sound>,
+}
+
+/// A WAV file in a folder that goes with it.
+pub type Sound = (Scratch, PathBuf);
+
+impl VideoSaves {
+    /// Opens the sound that a file is made from.
+    pub fn sound(&self, handle: u32) -> ApiResult<File> {
+        let open = lock(&self.open);
+        let sound = open.get(&handle).and_then(|s| s.sound.as_ref());
+        let (_, path) = sound.ok_or_else(|| ApiError::invalid("unknown handle"))?;
+        Ok(open_regular(path)?)
+    }
 }
 
 impl OpenSave {
@@ -336,7 +352,7 @@ fn finish_clip(save: OpenSave, timing: ClipTiming) -> ApiResult<()> {
 }
 
 /// Bytes `offset..offset+len` of `file` (fewer at its end).
-fn read_range(mut file: File, offset: u64, len: u64) -> ApiResult<Vec<u8>> {
+pub fn read_range(mut file: File, offset: u64, len: u64) -> ApiResult<Vec<u8>> {
     file.seek(SeekFrom::Start(offset)).map_err(io_err)?;
     let mut bytes = Vec::new();
     file.take(len.min(MAX_CLIP_READ)).read_to_end(&mut bytes).map_err(io_err)?;
@@ -356,7 +372,7 @@ pub fn clip_save_begin(state: State<'_, AppState>, ext: String) -> ApiResult<u32
     let name = format!("clip-{}.{ext}", random_suffix());
     let part = dir.join(format!(".{name}.part"));
     let file = create_exclusive(&part, false)?;
-    add_save(&state, OpenSave { file, part, path: dir.join(name), len: 0 })
+    add_save(&state, OpenSave { file, part, path: dir.join(name), len: 0, sound: None })
 }
 
 /// The camera recording is complete: it becomes the song's clip, replacing
@@ -404,7 +420,7 @@ fn check_clip_name(tag: &str, ext: &str) -> ApiResult<()> {
     Ok(())
 }
 
-fn to_i16(x: f32) -> i16 {
+pub fn to_i16(x: f32) -> i16 {
     (x.clamp(-1.0, 1.0) * 32_767.0).round() as i16
 }
 
@@ -414,11 +430,17 @@ fn to_i16(x: f32) -> i16 {
 pub fn video_save_begin(state: State<'_, AppState>, tag: String, ext: String) -> ApiResult<u32> {
     check_clip_name(&tag, &ext)?;
     let title = lock(&state.current).as_ref().map(|s| s.project.title.clone()).ok_or_else(ApiError::no_song)?;
-    let path = joshua_core::workspace::new_export_path_in(&state.export_dir()?, &title, &tag, &ext)?;
+    begin_save(&state, &title, &tag, &ext, None)
+}
+
+/// A new file among the exports, written with `video_save_chunk`. It is there
+/// once `video_save_end` was told to keep it.
+pub fn begin_save(state: &AppState, title: &str, tag: &str, ext: &str, sound: Option<Sound>) -> ApiResult<u32> {
+    let path = joshua_core::workspace::new_export_path_in(&state.export_dir()?, title, tag, ext)?;
     let part = PathBuf::from(format!("{}.part", path.display()));
     let _ = std::fs::remove_file(&part);
     let file = create_exclusive(&part, false)?;
-    add_save(&state, OpenSave { file, part, path, len: 0 })
+    add_save(state, OpenSave { file, part, path, len: 0, sound })
 }
 
 /// Writes one encoded chunk (raw request body; handle in `x-handle`, and
@@ -501,7 +523,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("clip.mp4.part");
         let file = File::create(&part).unwrap();
-        let mut save = OpenSave { file, part: part.clone(), path: dir.path().join("clip.mp4"), len: 0 };
+        let mut save = OpenSave { file, part: part.clone(), path: dir.path().join("clip.mp4"), len: 0, sound: None };
         save.write_at(None, b"headerXXXXmedia").unwrap();
         save.write_at(Some(6), b"1234").unwrap(); // the muxer fills in a size
         save.write_at(None, b"!").unwrap();
@@ -511,6 +533,21 @@ mod tests {
         save.write_at(Some(16), b"?").unwrap(); // exactly at the end: appends
         assert_eq!(save.len, 17);
         assert_eq!(std::fs::read(&part).unwrap(), b"header1234media!?");
+    }
+
+    #[test]
+    fn the_sound_a_file_is_made_from_goes_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new(dir.path()).unwrap();
+        let (folder, sound) = (scratch.0.clone(), scratch.0.join("mix.wav"));
+        std::fs::write(&sound, b"RIFF1234").unwrap();
+        let saves = VideoSaves::default();
+        let with = |sound| OpenSave { sound, ..recording(dir.path(), "mp4", b"") };
+        lock(&saves.open).extend([(1, with(Some((scratch, sound)))), (2, with(None))]);
+        assert_eq!(read_range(saves.sound(1).unwrap(), 4, 100).unwrap(), b"1234");
+        assert_eq!([2, 3].map(|n| saves.sound(n).unwrap_err().code), ["invalid_argument", "invalid_argument"]);
+        lock(&saves.open).remove(&1);
+        assert!(!folder.exists());
     }
 
     #[test]
@@ -583,7 +620,7 @@ mod tests {
         let part = dir.join(format!(".{name}.part"));
         let mut file = create_exclusive(&part, false).unwrap();
         file.write_all(bytes).unwrap();
-        OpenSave { file, part, path: dir.join(name), len: bytes.len() as u64 }
+        OpenSave { file, part, path: dir.join(name), len: bytes.len() as u64, sound: None }
     }
 
     #[test]

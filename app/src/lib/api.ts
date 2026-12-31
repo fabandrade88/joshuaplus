@@ -27,6 +27,7 @@ import type {
   TakeFinished,
   TakeList,
   TakeStarted,
+  MixFormat,
   MixView,
   BalanceResult,
   SeparatorChoice,
@@ -158,7 +159,12 @@ export const api = {
   setLyricsOffset: (offsetSecs: number) => invoke<Lyrics | null>("set_lyrics_offset", { offsetSecs }),
   getChords: () => invoke<ChordChart>("get_chords"),
   setRecordOffset: (ms: number) => invoke<void>("set_record_offset", { ms }),
-  exportMix: (includeClick: boolean) => invoke<string>("export_mix", { includeClick }),
+  /** An M4A only on a phone; `mixEncoder.ts` makes it on a computer. */
+  exportMix: (includeClick: boolean, format: MixFormat) => invoke<string>("export_mix", { includeClick, format }),
+  /** The mix as a WAV of `size` bytes, to be encoded. The file goes back with
+   *  `videoSaveChunk` and `videoSaveEnd`, under the same handle. */
+  mixSoundBegin: (includeClick: boolean) => invoke<{ handle: number; size: number }>("mix_sound_begin", { includeClick }),
+  mixSoundRead: (handle: number, offset: number, len: number) => invoke<ArrayBuffer>("mix_sound_read", { handle, offset, len }),
   shareExport: (path: string) => invoke<void>("share_export", { path }),
   songLoudness: (id: string) => invoke<number[]>("song_loudness", { id }),
   revealExport: (path: string) => invoke<void>("reveal_export", { path }),

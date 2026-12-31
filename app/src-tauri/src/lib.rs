@@ -22,6 +22,7 @@ mod limits;
 mod lyrics_lookup;
 mod microphone;
 mod mix;
+mod mix_export;
 mod mp4_priming;
 mod native;
 mod phone;
@@ -204,7 +205,9 @@ pub fn run() {
             guide::set_lyrics_offset,
             guide::get_chords,
             commands::set_record_offset,
-            commands::export_mix,
+            mix_export::export_mix,
+            mix_export::mix_sound_begin,
+            mix_export::mix_sound_read,
             commands::reveal_export,
             commands::list_exports,
             commands::open_export,

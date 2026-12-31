@@ -172,12 +172,7 @@ enum Video {
       mediaType: .video, outputSettings: parts.look.map(encoded), sourceFormatHint: painter == nil ? format : nil)
     video.mediaTimeScale = 90_000
     let rate = try await soundTrack.load(.naturalTimeScale)
-    let audio = AVAssetWriterInput(
-      mediaType: .audio,
-      outputSettings: [
-        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Double(rate), AVNumberOfChannelsKey: 2,
-        AVEncoderBitRateKey: 320_000,
-      ])
+    let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: Sound.aac(rate))
     filmReader.add(pictures)
     soundReader.add(samples)
     writer.add(video)
@@ -245,7 +240,7 @@ extension PhoneError {
   }
 }
 
-/// Ends the making of a video from another thread.
+/// Ends the making of a file from another thread.
 final class Stop {
   private let lock = NSLock()
   private var reason: Error?
@@ -258,7 +253,7 @@ final class Stop {
 }
 
 /// Tells how far something is, at most a hundred times.
-private final class Percent {
+final class Percent {
   private let tell: (Double) -> Void
   private var told = 0.0
 
@@ -272,7 +267,7 @@ private final class Percent {
 }
 
 /// Moves pictures and sound to a file side by side, each on its own thread.
-private struct Copying {
+struct Copying {
   let writer: AVAssetWriter
   let stop: Stop
 
@@ -307,7 +302,7 @@ private struct Copying {
       try stop.check()
       usleep(1_000)
     }
-    guard input.append(changed) else { throw writer.error ?? PhoneError(code: "io", text: "the video cannot be written") }
+    guard input.append(changed) else { throw writer.error ?? PhoneError(code: "io", text: "the file cannot be written") }
     return true
   }
 }

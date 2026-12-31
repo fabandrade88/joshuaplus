@@ -25,6 +25,7 @@ import type {
   JobReport,
   JobUpdate,
   MetronomePatch,
+  MixFormat,
   MixView,
   RecordMode,
   SeparatorChoice,
@@ -1156,11 +1157,16 @@ class AppStore {
   }
 
   /** Returns the path of the exported file. */
-  async exportMix(includeClick: boolean): Promise<string | undefined> {
+  async exportMix(includeClick: boolean, format: MixFormat): Promise<string | undefined> {
     if (!this.song || this.exportProgress !== null) return undefined;
     this.exportDialogOpen = false;
     this.exportProgress = 0;
-    const path = await this.guard(() => api.exportMix(includeClick));
+    const path = await this.guard(async () => {
+      if (this.phone || format !== "m4a") return api.exportMix(includeClick, format);
+      // Loaded on first use: the media library is large.
+      const { exportM4a } = await import("./mixEncoder");
+      return exportM4a(includeClick, (done) => (this.exportProgress = done));
+    });
     this.exportProgress = null;
     if (!path) return undefined;
     this.lastExport = path;

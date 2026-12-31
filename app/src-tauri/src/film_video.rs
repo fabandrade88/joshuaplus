@@ -57,7 +57,7 @@ const VIDEO: &str = "video.mp4";
 /// The sound of a video has one of these rates, whatever the song plays at
 /// now: a headset for calls has less, and AAC as good as ours does not exist
 /// there; an audio interface may have more than the other apps take.
-fn sound_rate(playing: u32) -> u32 {
+pub fn sound_rate(playing: u32) -> u32 {
     if playing == 44_100 { playing } else { 48_000 }
 }
 
@@ -133,11 +133,12 @@ fn film(app: &AppHandle, ws: &Workspace, song: &str, id: &str) -> ApiResult<(Fil
 // ── Making it ───────────────────────────────────────────────────────────────
 
 /// A folder that is gone when it is not needed any more.
-struct Scratch(PathBuf);
+#[derive(Debug)]
+pub struct Scratch(pub PathBuf);
 
 impl Scratch {
-    fn new(parent: &Path) -> ApiResult<Self> {
-        let dir = parent.join(format!("video-{}", random_suffix()));
+    pub fn new(parent: &Path) -> ApiResult<Self> {
+        let dir = parent.join(format!("export-{}", random_suffix()));
         std::fs::create_dir(&dir).map_err(io)?;
         Ok(Self(dir))
     }
@@ -154,7 +155,7 @@ fn io(e: std::io::Error) -> ApiError {
 }
 
 /// Tells the interface how far it is, about fifty times.
-fn reporter(app: &AppHandle, from: f32, to: f32) -> impl Fn(f32) + Send + Sync + 'static {
+pub fn reporter(app: &AppHandle, from: f32, to: f32) -> impl Fn(f32) + Send + Sync + 'static {
     let (app, last) = (app.clone(), Mutex::new(-1.0f32));
     move |done| {
         let mut last = lock(&last);
@@ -193,7 +194,7 @@ fn make(app: &AppHandle, state: &AppState, id: &str, edit: &VideoEdit) -> ApiRes
     let parts = VideoParts { film: &film.path, from: range.from, to: film_to, sound: &sound, look: look.as_ref() };
     let video = join(app, &parts, &scratch, share, cancel)?;
     let name = format!("{} {}", take.name, edit.choices.format.tag());
-    publish(&video.0.join(VIDEO), &state.export_dir()?, &project.title, &name)
+    publish(&video.0.join(VIDEO), &state.export_dir()?, &project.title, &name, "mp4")
 }
 
 /// Puts pictures and sound together. iOS only lets an app draw while it is
@@ -235,11 +236,11 @@ fn join(
     Err(ApiError::new("interrupted", "the app left the screen too often"))
 }
 
-/// Moves a finished video to the exports, under a name that is not taken.
-fn publish(video: &Path, exports: &Path, title: &str, name: &str) -> ApiResult<PathBuf> {
-    flush_to_disk(video).map_err(io)?;
-    let path = new_export_path_in(exports, title, name, "mp4")?;
-    std::fs::rename(video, &path).map_err(io)?;
+/// Moves a finished file to the exports, under a name that is not taken.
+pub fn publish(file: &Path, exports: &Path, title: &str, name: &str, ext: &str) -> ApiResult<PathBuf> {
+    flush_to_disk(file).map_err(io)?;
+    let path = new_export_path_in(exports, title, name, ext)?;
+    std::fs::rename(file, &path).map_err(io)?;
     Ok(path)
 }
 
@@ -426,7 +427,7 @@ mod tests {
             let scratch = Scratch::new(&ws.tmp_dir()).unwrap();
             let video = scratch.0.join(VIDEO);
             std::fs::write(&video, format!("video {n}")).unwrap();
-            let path = publish(&video, &exports, "Asa Branca", "Take 1 vertical").unwrap();
+            let path = publish(&video, &exports, "Asa Branca", "Take 1 vertical", "mp4").unwrap();
             assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("video {n}"));
             names.push(path);
         }

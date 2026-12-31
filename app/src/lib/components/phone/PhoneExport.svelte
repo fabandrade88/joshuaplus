@@ -11,6 +11,7 @@
   // the library's Exports folder.
   import { onDestroy } from "svelte";
   import { app } from "../../app.svelte";
+  import { MIX_FORMATS, exportFormat } from "../../exportFormat.svelte";
   import { i18n } from "../../i18n/index.svelte";
   import { takes } from "../../phoneTakes.svelte";
   import { practice } from "../../practice.svelte";
@@ -26,7 +27,7 @@
   const mix = $derived.by(() => {
     const p = app.song?.project;
     const click = withClick && [p?.metronome, p?.analysis];
-    return JSON.stringify([songId, p?.tracks, p?.takes, takes.active?.shiftMs, p?.songGainDb, p?.songMuted, p?.masterGainDb, click]);
+    return JSON.stringify([songId, exportFormat.chosen, p?.tracks, p?.takes, takes.active?.shiftMs, p?.songGainDb, p?.songMuted, p?.masterGainDb, click]);
   });
   const ready = $derived(exported?.mix === mix ? exported.path : null);
   const done = $derived(i18n.t(app.info?.privateLibrary ? "phone.export.temporary" : "phone.export.done"));
@@ -37,7 +38,7 @@
   async function start(): Promise<void> {
     const id = songId;
     const now = mix;
-    const path = await app.exportMix(withClick);
+    const path = await app.exportMix(withClick, exportFormat.chosen);
     if (!path) return;
     exported = { mix: now, path };
     // The user may have moved on to something else.
@@ -63,6 +64,14 @@
     {/if}
     <p>{i18n.t("phone.export.what")}</p>
     {#if practice.on}<p>{i18n.t("phone.speed.recordings")}</p>{/if}
+    <div class="formats" role="radiogroup" aria-label={i18n.t("export.format")}>
+      {#each MIX_FORMATS as f (f)}
+        <button role="radio" aria-checked={exportFormat.chosen === f} onclick={() => exportFormat.choose(f)}>
+          <strong>{i18n.t(`export.format.${f}`)}</strong>
+          <span class="sub">{i18n.t(`export.format.${f}Note`)}</span>
+        </button>
+      {/each}
+    </div>
     <label>
       <span>{i18n.t("phone.export.click")}</span>
       <input class="switch" type="checkbox" bind:checked={withClick} />
@@ -93,6 +102,28 @@
   .sub {
     color: var(--text-dim);
     font-size: var(--fs-small);
+  }
+  .formats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+  }
+  .formats button {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-height: 52px;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    text-align: left;
+    line-height: 1.35;
+  }
+  .formats [aria-checked="true"] {
+    border-color: var(--accent);
+  }
+  .formats [aria-checked="true"] strong {
+    color: var(--accent-strong);
   }
   label {
     display: flex;

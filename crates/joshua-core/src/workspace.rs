@@ -80,7 +80,7 @@ pub(crate) fn real_dir(path: &Path) -> bool {
 /// # Errors
 /// [`RejectReason::InvalidName`] for other extensions or a full directory.
 pub fn new_export_path_in(dir: &Path, title: &str, tag: &str, ext: &str) -> Result<PathBuf> {
-    if !matches!(ext, "wav" | "mp4" | "webm") {
+    if !matches!(ext, "wav" | "m4a" | "mp4" | "webm") {
         return Err(RejectReason::InvalidName.into());
     }
     let base = format!("{} {}", sanitize_title(title), slugify(tag));

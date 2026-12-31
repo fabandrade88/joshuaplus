@@ -1,7 +1,9 @@
 <script lang="ts">
   // "Export audio": says what goes into the file, lets the musician decide
-  // about the click (whatever the mixer has it set to) and where it goes.
+  // about its format, the click (whatever the mixer has it set to) and where
+  // it goes.
   import { app } from "../app.svelte";
+  import { MIX_FORMATS, exportFormat } from "../exportFormat.svelte";
   import { i18n } from "../i18n/index.svelte";
   import Icon from "./Icon.svelte";
 
@@ -9,6 +11,9 @@
 
   let dialog: HTMLDialogElement | undefined = $state();
   let withClick = $state(readClick());
+  /** Whether this computer can make an M4A; asked when it matters. */
+  let encodes = $state(true);
+  const format = $derived(encodes ? exportFormat.chosen : "wav");
 
   function readClick(): boolean {
     try {
@@ -23,6 +28,7 @@
     if (app.exportDialogOpen && !dialog.open) {
       dialog.showModal();
       void app.refreshInfo();
+      void import("../mixEncoder").then(async (m) => (encodes = (await m.m4aBitrate()) !== null));
     } else if (!app.exportDialogOpen && dialog.open) dialog.close();
   });
 
@@ -32,7 +38,7 @@
     } catch {
       // Remembering the choice is a convenience only.
     }
-    void app.exportMix(withClick);
+    void app.exportMix(withClick, format);
   }
 </script>
 
@@ -45,6 +51,19 @@
   </header>
 
   <p class="what">{i18n.t("export.what")}</p>
+
+  <div class="formats" role="radiogroup" aria-label={i18n.t("export.format")}>
+    {#each MIX_FORMATS as f (f)}
+      {@const able = f === "wav" || encodes}
+      <label class:on={format === f} class:off={!able}>
+        <input type="radio" name="mix-format" value={f} checked={format === f} disabled={!able} onchange={() => exportFormat.choose(f)} />
+        <span class="text">
+          <strong>{i18n.t(`export.format.${f}`)}</strong>
+          <span>{i18n.t(able ? `export.format.${f}Note` : "export.format.noM4a")}</span>
+        </span>
+      </label>
+    {/each}
+  </div>
 
   <label class="click" class:on={withClick}>
     <input type="checkbox" bind:checked={withClick} />
@@ -98,6 +117,35 @@
     font-size: var(--fs-body);
     line-height: 1.45;
     color: var(--text-dim);
+  }
+  .formats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .formats label {
+    display: flex;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
+    cursor: pointer;
+  }
+  .formats label.on {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+    background: var(--bg-active);
+  }
+  .formats label.off {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .formats input {
+    width: 16px;
+    height: 16px;
+    margin: 1px 0 0;
+    flex: none;
+    accent-color: var(--accent);
   }
   .click {
     display: flex;

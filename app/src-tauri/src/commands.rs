@@ -861,50 +861,6 @@ pub(crate) fn flush_and_project(state: &AppState) -> ApiResult<(Workspace, SongP
     Ok((ws, project, rate))
 }
 
-/// Renders the current song's mix (stems, takes, click unless muted) to a
-/// 24-bit WAV in `<workspace>/Exports`. Progress: `export-progress` (0..1).
-#[tauri::command]
-pub async fn export_mix(app: AppHandle, include_click: Option<bool>) -> ApiResult<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let (ws, project, rate) = flush_and_project(&state)?;
-        let (session, _) = open_session(&ws, &project, rate, state.phone)?;
-        let end = session.length;
-        let path = joshua_core::workspace::new_export_path_in(&state.export_dir()?, &project.title, "mix", "wav")?;
-        let mut writer = joshua_core::wav::StereoWavWriter::create(&path, rate)?;
-        // ~50 updates per export, not one per rendered block.
-        let last = std::cell::Cell::new(-1.0f32);
-        let report = |p: f32| {
-            if p - last.get() >= 0.02 || p >= 1.0 {
-                last.set(p);
-                let _ = app.emit("export-progress", p);
-            }
-        };
-        // Mastered for sharing: streaming loudness, no clipped hits.
-        let mastered = joshua_core::export::render_mastered(
-            Box::new(session),
-            &|shared| {
-                apply_mix(shared, &project);
-                // The export dialog decides about the click, whatever the
-                // mixer has it set to while playing.
-                if let Some(on) = include_click {
-                    shared.channels[METRONOME].set_mute(!on);
-                }
-            },
-            0,
-            end,
-            &mut |l, r| writer.write(l, r),
-            &report,
-            &AtomicBool::new(false),
-        )?;
-        log::info!("export mastered: {mastered:?}");
-        let path = writer.finish()?;
-        Ok(path.to_string_lossy().into_owned())
-    })
-    .await
-    .map_err(|_| ApiError::new("internal", "export crashed"))?
-}
-
 /// An exported mix or video, for the Exports view.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -930,7 +886,7 @@ const MAX_LISTED_EXPORTS: usize = 500;
 fn export_kind(path: &std::path::Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
-        "wav" => Some("audio"),
+        "wav" | "m4a" => Some("audio"),
         "mp4" | "webm" => Some("video"),
         _ => None,
     }
@@ -1008,6 +964,7 @@ mod tests {
     #[test]
     fn only_finished_mixes_and_videos_are_listed() {
         assert_eq!(export_kind(Path::new("/x/Song mix.wav")), Some("audio"));
+        assert_eq!(export_kind(Path::new("/x/Song mix.m4a")), Some("audio"));
         assert_eq!(export_kind(Path::new("/x/Song youtube.MP4")), Some("video"));
         assert_eq!(export_kind(Path::new("/x/Song vertical.webm")), Some("video"));
         assert_eq!(export_kind(Path::new("/x/Song mix.wav.part")), None);

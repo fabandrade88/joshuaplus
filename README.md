@@ -66,7 +66,7 @@ Every installer is also installed and started on clean Windows, macOS and Linux 
 | 🏠 | **Room, Tone and Body** on every take: a shared room, a **tone match** that gives your take the sound of the instrument it replaces (measured on the record), and extra low end for kick and toms | A drum module or DI guitar sounds like part of the record, not pasted on top |
 | ⚖️ | **Balance with the original**: each take is matched to the instrument it plays, set to its level (through that instrument's fader) and place in the stereo field, its tone matched and the original muted. Your mutes and other levels are never touched; optional after every recording. **Reset levels** puts the whole mix back | Your part sounds like it belongs on the record, in one click |
 | 🎬 | **Video studio**: film yourself with any webcam, adjust the sound before exporting, and export **YouTube 16:9, Shorts/Reels/TikTok 9:16 and Instagram 1:1 / 4:5** at once with optional cover, title and artist, encoded frame by frame (H.264 High, steady 30 fps, the camera at 1080p with its real resolution shown) with mastered sound (AAC 320 kbit/s, in sync). Never the click | Post a play-along without a video editor |
-| 💾 | **Export the mix** as a 24-bit WAV, with or without the click, **mastered for sharing**: streaming loudness (−14 LUFS, like YouTube and Spotify) through a look-ahead peak limiter instead of clipping, so drum hits keep their punch. Everything you export is listed under **Exports** | Send it to your band or teacher, or post it |
+| 💾 | **Export the mix** as a 24-bit WAV or a small M4A (AAC), with or without the click, **mastered for sharing**: streaming loudness (−14 LUFS, like YouTube and Spotify) through a look-ahead peak limiter instead of clipping, so drum hits keep their punch. Everything you export is listed under **Exports** | Send it to your band or teacher, or post it |
 | 🎛️ | **Up to 8 audio inputs** with meters and monitoring, **MIDI and e-drums** (Alesis, Roland, Yamaha, EFNOTE, Simmons, Pearl, GEWA, ATV, Millenium, General MIDI) | Use the gear you already have |
 | 🔌 | **Plug and play**: unplug an interface or a camera and Joshua+ moves to what is connected, and back when it returns | No restart in the middle of practice |
 
@@ -82,7 +82,7 @@ Every installer is also installed and started on clean Windows, macOS and Linux 
 2. **Drop a song** (MP3, WAV, FLAC, OGG, M4A/AAC, AIFF) onto the window or a folder. It is separated in the background.
 3. **Open it**: mute your instrument, turn the click on, press play.
 4. **Record**: arm an input with ● and press the red REC button, or switch REC to the camera to film yourself.
-5. **Share**: *Export audio* for a WAV, or export the video formats you need. Find the files under **Exports** in the sidebar.
+5. **Share**: *Export audio* for a WAV or an M4A, or export the video formats you need. Find the files under **Exports** in the sidebar.
 
 The built-in **How to use** page explains every control in your language.
 
@@ -94,7 +94,7 @@ The built-in **How to use** page explains every control in your language.
 | **Quick (DSP)** | Your computer, nothing to download | Instant drums-vs-rest and band separation | Free |
 | **Cloud (LALAL.AI)**, optional | LALAL.AI, with your own key | Extra stems such as acoustic vs. electric guitar | Paid by you to LALAL.AI |
 
-The separated instruments are stored as 16-bit FLAC, about 24 MB per minute of music. *Settings* can switch new separations to 24-bit WAV, which takes four times the space, and convert the songs you already have to FLAC. Recordings and exports are always 24-bit WAV.
+The separated instruments are stored as 16-bit FLAC, about 24 MB per minute of music. *Settings* can switch new separations to 24-bit WAV, which takes four times the space, and convert the songs you already have to FLAC. Recordings are always 24-bit WAV. An exported mix is a 24-bit WAV, about 16 MB per minute, or an M4A with AAC at 320 kbit/s, about 2.5 MB per minute (the encoder is the system's: less on Windows, and some Linux systems have none).
 
 ## Quality and security
 
