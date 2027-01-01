@@ -1,10 +1,12 @@
 <script lang="ts">
   // A console strip that only shows activity: a level meter, a tag and an
-  // optional note button. Used where a fader would do nothing (a MIDI kit, or
-  // an input the interface already monitors directly).
+  // optional note button. Used for a MIDI kit, and for an input the interface
+  // plays by itself: the fader of that one says how far the song makes way.
+  import { MAX_TAKE_DB, formatDb } from "../format";
   import type { StemKind } from "../types";
   import LedMeter from "./LedMeter.svelte";
   import StemIcon from "./StemIcon.svelte";
+  import VFader from "./VFader.svelte";
 
   let {
     kind,
@@ -13,6 +15,9 @@
     tag,
     level = 0,
     caption = "",
+    captionTitle = "",
+    aboveDb = undefined,
+    onabove = undefined,
     note = undefined,
     noteTitle = "",
     onnote = undefined,
@@ -27,6 +32,10 @@
     level?: number;
     /** Small text under the meter (e.g. the last pad played). */
     caption?: string;
+    captionTitle?: string;
+    /** How far above the song it is heard, in dB; shows a fader. */
+    aboveDb?: number | undefined;
+    onabove?: ((db: number) => void) | undefined;
     note?: string | undefined;
     noteTitle?: string;
     onnote?: (() => void) | undefined;
@@ -44,10 +53,14 @@
     <span class="name" title={name}>{name}</span>
     <span class="tag" title={tag}>{tag}</span>
   </div>
-  <div class="meter-zone">
+  <div class="meter-zone" title={captionTitle || undefined}>
+    {#if aboveDb !== undefined}
+      <VFader db={aboveDb} {color} min={0} max={MAX_TAKE_DB} label={`${name} · ${caption}`} onchange={(db) => onabove?.(Math.round(db * 10) / 10)} />
+    {/if}
     <LedMeter {level} />
   </div>
-  {#if caption}<span class="caption">{caption}</span>{/if}
+  {#if aboveDb !== undefined}<span class="db tabular">{formatDb(aboveDb)}</span>{/if}
+  {#if caption}<span class="caption" title={captionTitle || undefined}>{caption}</span>{/if}
   {#if note}
     <button class="note" title={noteTitle} onclick={() => onnote?.()}>{note}</button>
   {/if}
@@ -116,6 +129,12 @@
     min-height: 120px;
     display: flex;
     justify-content: center;
+    gap: 4px;
+  }
+  .db {
+    font-family: var(--mono);
+    font-size: var(--fs-small);
+    color: var(--text-dim);
   }
   .caption {
     max-width: 100%;

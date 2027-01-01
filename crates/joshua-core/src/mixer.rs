@@ -202,6 +202,10 @@ pub struct SharedState {
     underruns: AtomicU64,
     /// Monitoring level of each live input (0 = not heard).
     pub monitor_gain: [AtomicF32; MAX_MONITORS],
+    /// What the song and its click are turned down by on their way to the
+    /// device (1 = not at all), for an instrument that the interface itself
+    /// plays beside them. No render, export or meter knows of it.
+    pub cue_gain: AtomicF32,
 }
 
 /// Live inputs that can be monitored at once.
@@ -234,6 +238,7 @@ impl Default for SharedState {
             ended: AtomicBool::new(false),
             underruns: AtomicU64::new(0),
             monitor_gain: std::array::from_fn(|_| AtomicF32::new(0.0)),
+            cue_gain: AtomicF32::new(1.0),
         }
     }
 }

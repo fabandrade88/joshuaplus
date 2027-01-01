@@ -8,18 +8,23 @@
     label,
     dim = false,
     reset = 0,
+    min = -96,
     max = MAX_DB,
     onchange,
-  }: { db: number; color: string; label: string; dim?: boolean; reset?: number; max?: number; onchange: (db: number) => void } = $props();
+  }: { db: number; color: string; label: string; dim?: boolean; reset?: number; min?: number; max?: number; onchange: (db: number) => void } = $props();
 
-  const pos = $derived(dbToFader(db, max));
-  const ticks = $derived(max >= MAX_TAKE_DB ? [30, 20, 10, 0, -12, -48] : [6, 0, -6, -12, -24, -48]);
+  // One that starts at 0 dB has the same distance for every dB.
+  const even = $derived(min >= 0);
+  const at = (v: number): number => (even ? Math.min(1, Math.max(0, (v - min) / (max - min))) : dbToFader(v, max));
+  const pos = $derived(at(db));
+  const ticks = $derived((max >= MAX_TAKE_DB ? [30, 20, 10, 0, -12, -48] : [6, 0, -6, -12, -24, -48]).filter((t) => t >= min));
   let track: HTMLDivElement | undefined = $state();
 
   function fromPointer(e: PointerEvent): void {
     if (!track) return;
     const r = track.getBoundingClientRect();
-    onchange(faderToDb(1 - (e.clientY - r.top) / r.height, max));
+    const up = 1 - (e.clientY - r.top) / r.height;
+    onchange(even ? min + Math.min(1, Math.max(0, up)) * (max - min) : faderToDb(up, max));
   }
   function down(e: PointerEvent): void {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -31,7 +36,7 @@
   function key(e: KeyboardEvent): void {
     const step = e.shiftKey ? 0.1 : 1;
     if (e.key === "ArrowUp") onchange(Math.min(max, db + step));
-    else if (e.key === "ArrowDown") onchange(Math.max(-96, db - step));
+    else if (e.key === "ArrowDown") onchange(Math.max(min, db - step));
     else return;
     e.preventDefault();
   }
@@ -40,7 +45,7 @@
 <div class="fader" class:dim>
   <div class="scale" aria-hidden="true">
     {#each ticks as t (t)}
-      <span style={`bottom:${dbToFader(t, max) * 100}%`}>{t > 0 ? `+${t}` : t}</span>
+      <span style={`bottom:${at(t) * 100}%`}>{t > 0 ? `+${t}` : t}</span>
     {/each}
   </div>
   <div
@@ -49,7 +54,7 @@
     role="slider"
     tabindex="0"
     aria-label={label}
-    aria-valuemin={-96}
+    aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={db}
     aria-valuetext={`${formatDb(db)} dB`}

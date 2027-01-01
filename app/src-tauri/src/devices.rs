@@ -12,6 +12,9 @@ use crate::error::{ApiError, ApiResult};
 use crate::settings::InputConfig;
 use crate::state::{AppState, lock};
 
+/// Most an input can be turned up against the song, as far as a take.
+const MAX_INPUT_DB: f32 = joshua_core::project::MAX_TAKE_DB;
+
 /// A configured input and its running stream.
 #[derive(Debug)]
 pub struct LiveInput {
@@ -111,6 +114,21 @@ fn apply_live_params(state: &AppState, slot: usize, input: &LiveInput) {
     }
 }
 
+/// How far the song makes way for the instruments that the output interface
+/// plays by itself. The app cannot turn those up, and playing them a second
+/// time would double them: so the song goes down by what was asked for.
+fn cue_gain(inputs: &[LiveInput]) -> f32 {
+    let direct = inputs.iter().filter(|i| i.direct_monitor && i.error.is_none());
+    let up = direct.map(|i| i.config.gain_db).fold(0.0, f32::max);
+    joshua_core::audio::db_to_gain(-up.min(MAX_INPUT_DB))
+}
+
+fn apply_cue(state: &AppState, inputs: &[LiveInput]) {
+    if let Ok(shared) = state.shared() {
+        shared.cue_gain.store(cue_gain(inputs));
+    }
+}
+
 /// (Re)opens every configured input. Called at start-up, after changes and
 /// when the output device changes (monitor rings belong to the output).
 pub fn restart_inputs(state: &AppState) {
@@ -155,6 +173,8 @@ pub fn restart_inputs(state: &AppState) {
         engine = lock(&state.engine);
         inputs.push(live);
     }
+    drop(engine);
+    apply_cue(state, &inputs);
 }
 
 /// Opens the only input a phone has, the one the system is using, armed and
@@ -334,13 +354,14 @@ pub fn update_audio_input(state: State<'_, AppState>, index: usize, patch: Input
             c.monitor = m;
         }
         if let Some(g) = patch.gain_db {
-            c.gain_db = g.clamp(-60.0, 12.0);
+            c.gain_db = g.clamp(-60.0, MAX_INPUT_DB);
         }
         if let Some(a) = patch.armed {
             c.armed = a;
         }
         let config = c.clone();
         apply_live_params(&state, index, live);
+        apply_cue(&state, &inputs);
         if let Some(saved) = lock(&state.settings).inputs.get_mut(index) {
             *saved = config;
         }
@@ -450,4 +471,34 @@ pub fn set_drum_brand(state: State<'_, AppState>, brand_id: String) -> ApiResult
 pub fn drum_learn(state: State<'_, AppState>, pad: Option<DrumPad>) -> DrumStateView {
     *lock(&state.devices.learn) = pad;
     drum_view(&state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(gain_db: f32, direct_monitor: bool) -> LiveInput {
+        let config = InputConfig {
+            device_id: "in".into(),
+            name: "In".into(),
+            first_channel: 0,
+            stereo: true,
+            monitor: true,
+            gain_db,
+            armed: true,
+        };
+        LiveInput { config, stream: None, error: None, monitor_ok: !direct_monitor, direct_monitor }
+    }
+
+    #[test]
+    fn only_a_directly_heard_input_turns_the_song_down() {
+        let db = |inputs: &[LiveInput]| 20.0 * cue_gain(inputs).log10();
+        assert_eq!(db(&[]), 0.0);
+        assert_eq!(db(&[input(12.0, false)]), 0.0, "the app itself turns this one up");
+        assert!((db(&[input(12.0, true)]) + 12.0).abs() < 1e-3);
+        assert!((db(&[input(6.0, true), input(20.0, true), input(30.0, false)]) + 20.0).abs() < 1e-3);
+        assert_eq!(db(&[input(-20.0, true)]), 0.0, "the song never gets louder");
+        let gone = LiveInput { error: Some("device not connected".into()), ..input(12.0, true) };
+        assert_eq!(db(&[gone]), 0.0, "no quiet song without a control for it");
+    }
 }

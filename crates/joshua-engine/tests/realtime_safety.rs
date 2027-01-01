@@ -111,6 +111,9 @@ fn drive(session: &dyn Fn() -> Box<Session>, paced: bool, limited: bool) {
             let _ = monitor.push(0.3);
             let _ = monitor.push(-0.3);
         }
+        if block % 50 == 0 {
+            shared.cue_gain.store([1.0, 0.1, 0.4][(block / 50) % 3]);
+        }
         if block == 500 {
             shared.seek(10 * 48_000);
         }

@@ -119,6 +119,8 @@ pub struct Processor {
     garbage: rtrb::Producer<Garbage>,
     scratch: Vec<f32>,
     monitors: [Option<MonitorReader>; MAX_MONITORS],
+    /// Where the last block left [`SharedState::cue_gain`].
+    cue: f32,
     /// In place of the soft clipper, see [`Processor::with_limiter`].
     limiter: Option<PeakLimiter>,
 }
@@ -156,6 +158,7 @@ pub fn channel(channels: usize) -> (Controller, Processor) {
         garbage: gc_tx,
         scratch: vec![0.0; SCRATCH_FRAMES * channels.max(1)],
         monitors: std::array::from_fn(|_| None),
+        cue: 1.0,
         limiter: None,
     };
     (controller, processor)
@@ -267,6 +270,24 @@ impl Processor {
         self.limiter.as_ref().map_or(0, PeakLimiter::latency)
     }
 
+    /// Turns the song down for a musician who hears the instrument straight
+    /// from the interface. A new level is reached within the block: no click.
+    fn apply_cue(&mut self, out: &mut [f32], channels: usize) {
+        let to = self.shared.cue_gain.load().clamp(0.0, 1.0);
+        let from = std::mem::replace(&mut self.cue, to);
+        if from == 1.0 && to == 1.0 {
+            return;
+        }
+        let channels = channels.max(1);
+        let step = (to - from) / (out.len() / channels).max(1) as f32;
+        for (i, frame) in out.chunks_exact_mut(channels).enumerate() {
+            let gain = from + step * (i + 1) as f32;
+            for s in frame {
+                *s *= gain;
+            }
+        }
+    }
+
     /// Adds the monitored live inputs to a rendered block, then keeps it
     /// within what the device can play.
     fn mix_monitors(&mut self, out: &mut [f32], channels: usize) {
@@ -295,6 +316,7 @@ impl Processor {
     pub fn process_f32(&mut self, out: &mut [f32], channels: usize) {
         self.drain_commands();
         self.mixer.render(&self.shared, out, channels);
+        self.apply_cue(out, channels);
         self.mix_monitors(out, channels);
     }
 
@@ -307,6 +329,7 @@ impl Processor {
             let len = block.len().min(chunk);
             let mut scratch = std::mem::take(&mut self.scratch);
             self.mixer.render(&self.shared, &mut scratch[..len], channels);
+            self.apply_cue(&mut scratch[..len], channels);
             self.mix_monitors(&mut scratch[..len], channels);
             for (o, s) in block.iter_mut().zip(scratch[..len].iter()) {
                 *o = T::from_sample(*s);
@@ -839,6 +862,45 @@ mod tests {
         ctl.shared().monitor_gain[0].store(4.0);
         proc.process_f32(&mut out, 2);
         assert!(out.iter().all(|s| s.abs() <= 1.0) && out[0] > 0.95);
+    }
+
+    #[test]
+    fn the_song_makes_way_for_an_instrument_the_interface_plays() {
+        let (mut ctl, mut proc) = channel(2);
+        let mut ring = ctl.attach_monitor(0, 48_000).unwrap();
+        ctl.shared().monitor_gain[0].store(1.0);
+        ctl.load(Some(session(0.5))).unwrap();
+        ctl.shared().play();
+        let mut out = vec![0.0f32; 1_024];
+        proc.process_f32(&mut out, 2);
+        proc.process_f32(&mut out, 2);
+        assert!(out.iter().all(|s| (s - 0.5).abs() < 1e-6), "untouched unless asked");
+
+        ctl.shared().cue_gain.store(0.25);
+        proc.process_f32(&mut out, 2);
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        assert!(left.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < 0.002), "a slope, not a step");
+        assert!(ctl.shared().master_meter[0].load() > 0.49, "the mix itself is as it was");
+        proc.process_f32(&mut out, 2);
+        assert!(out.iter().all(|s| (s - 0.125).abs() < 1e-6), "{:?}", &out[..4]);
+
+        // Another instrument, that the app plays, keeps its own level.
+        ctl.shared().pause();
+        for _ in 0..8_000 {
+            ring.push(0.4).unwrap();
+        }
+        for _ in 0..3 {
+            proc.process_f32(&mut out, 2);
+        }
+        assert!(out.iter().all(|s| (s - 0.4).abs() < 1e-3), "{:?}", &out[..4]);
+
+        // Whatever is asked for, it never gets louder than the mix.
+        ctl.shared().cue_gain.store(f32::INFINITY);
+        ctl.shared().play();
+        for _ in 0..40 {
+            proc.process_f32(&mut out, 2);
+        }
+        assert!(out.iter().all(|s| (s - 0.5).abs() < 1e-6), "{:?}", &out[..4]);
     }
 
     #[test]

@@ -130,7 +130,10 @@
                   color="var(--ok)"
                   tag={i18n.t("console.direct")}
                   level={app.inputLevels[input.index] ?? 0}
-                  caption={i18n.t("gear.directMonitorVolume")}
+                  caption={i18n.t("gear.hearMe")}
+                  captionTitle={i18n.t("gear.hearMeHint")}
+                  aboveDb={Math.max(0, input.gainDb)}
+                  onabove={(gainDb) => app.updateInput(input.index, { gainDb })}
                   note={i18n.t("gear.directMonitor")}
                   noteTitle={i18n.t("gear.directMonitorHint")}
                   onnote={() => app.openGear()}
@@ -144,6 +147,7 @@
                 name={input.name}
                 color="var(--ok)"
                 gainDb={input.gainDb}
+                maxDb={MAX_TAKE_DB}
                 muted={!input.monitor || !input.monitorOk}
                 level={app.inputLevels[input.index] ?? 0}
                 armed={input.canRecord ? input.armed : undefined}

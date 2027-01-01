@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { api } from "../api";
   import { app } from "../app.svelte";
-  import { formatDb } from "../format";
+  import { MAX_TAKE_DB, formatDb } from "../format";
   import { i18n } from "../i18n/index.svelte";
   import type { MessageKey } from "../i18n/en";
   import type { DrumPad, InputDeviceView, InputView } from "../types";
@@ -159,19 +159,20 @@
                   {/if}
                   <span class="knob">
                     <Knob
-                      value={input.gainDb}
-                      min={-40}
-                      max={12}
+                      value={input.directMonitor ? Math.max(0, input.gainDb) : input.gainDb}
+                      min={input.directMonitor ? 0 : -40}
+                      max={MAX_TAKE_DB}
                       reset={0}
                       size={26}
-                      label={i18n.t("track.volume")}
-                      display={`${formatDb(input.gainDb)} dB`}
+                      label={`${input.name} · ${i18n.t(input.directMonitor ? "gear.hearMe" : "track.volume")}`}
+                      display={`${formatDb(input.directMonitor ? Math.max(0, input.gainDb) : input.gainDb)} dB`}
                       onchange={(db) => app.updateInput(input.index, { gainDb: Math.round(db * 10) / 10 })}
                     />
                   </span>
                 </div>
                 {#if input.directMonitor}
                   <span class="note-text">{i18n.t("gear.directMonitorHint")}</span>
+                  <span class="note-text"><b>{i18n.t("gear.hearMe")}:</b> {i18n.t("gear.hearMeHint")}</span>
                 {:else if !input.monitorOk}
                   <span class="note-text">{i18n.t("gear.monitorUnavailable", { out: outRate })}</span>
                 {/if}
