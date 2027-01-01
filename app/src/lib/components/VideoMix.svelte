@@ -4,7 +4,7 @@
   // console changes with it); every change re-renders the preview sound and
   // the export uses exactly what was heard.
   import { app } from "../app.svelte";
-  import { formatDb } from "../format";
+  import { MAX_DB, MAX_TAKE_DB, formatDb } from "../format";
   import { i18n } from "../i18n/index.svelte";
   import { STEM_COLORS, stemLabelKey } from "../stems";
   import type { StemKind } from "../types";
@@ -15,7 +15,6 @@
   let { disabled = false }: { disabled?: boolean } = $props();
 
   const MIN_DB = -40;
-  const MAX_DB = 6;
 
   const project = $derived(app.song?.project);
   const takes = $derived(project?.takes ?? []);
@@ -98,6 +97,9 @@
       <p>{i18n.t("video.mixHint")}</p>
       <div class="actions">
         {#if takes.length > 0}
+          <button class="btn" title={i18n.t("mix.levelHint")} disabled={disabled || app.balancing} onclick={async () => (await app.levelTakes()) && studio.mixChanged()}>
+            <Icon name="level" size={14} />{i18n.t("mix.level")}
+          </button>
           <button class="btn" title={i18n.t("mix.balanceHint")} disabled={disabled || app.balancing} onclick={async () => (await app.autoBalance()) && studio.mixChanged()}>
             <Icon name="spark" size={14} />{app.balancing ? i18n.t("mix.balancing") : i18n.t("mix.balance")}
           </button>
@@ -133,7 +135,7 @@
           <input
             type="range"
             min={MIN_DB}
-            max={MAX_DB}
+            max={row.kind === "take" ? MAX_TAKE_DB : MAX_DB}
             step="0.5"
             value={Math.max(MIN_DB, row.gainDb)}
             aria-label={`${row.name} · ${i18n.t("track.volume")}`}

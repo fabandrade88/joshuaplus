@@ -27,6 +27,7 @@
     muteable = true,
     meter = true,
     resetDb = 0,
+    maxDb = undefined,
     top = undefined,
     armed = undefined,
     onarm = undefined,
@@ -55,6 +56,8 @@
     meter?: boolean;
     /** Where a double-click on the fader leads. */
     resetDb?: number;
+    /** Where the fader ends, if it goes further than the others. */
+    maxDb?: number | undefined;
     /** Stands where the other strips have their pan. */
     top?: Snippet | undefined;
     /** Record-arm state (inputs only); shows an R button. */
@@ -146,7 +149,7 @@
     </div>
   {/if}
   <div class="fader-zone">
-    <VFader db={gainDb} {color} dim={muted || silenced} label={`${name} · ${i18n.t("track.volume")}`} reset={resetDb} onchange={(db) => onchange({ gainDb: db })} />
+    <VFader db={gainDb} {color} dim={muted || silenced} label={`${name} · ${i18n.t("track.volume")}`} reset={resetDb} max={maxDb} onchange={(db) => onchange({ gainDb: db })} />
     {#if meter}<LedMeter {level} />{/if}
   </div>
   <span class="readout db tabular">{formatDb(gainDb)}</span>

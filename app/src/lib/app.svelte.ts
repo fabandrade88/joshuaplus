@@ -40,6 +40,8 @@ import type {
 } from "./types";
 
 const DONE_JOB_TTL_MS = 6000;
+/** How much longer an input is recorded than the song plays. */
+const RECORD_TAIL_MS = 300;
 /** Not "joshua.songCollapsed": up to 0.5.8 the app folded the instruments on
  *  every song, so what is stored there says nothing about now. */
 const SONG_FOLD = "joshua.songFold";
@@ -822,7 +824,8 @@ class AppStore {
     this.transport = t;
     this.lastTickAt = performance.now();
     // On a phone the backend goes on by itself, also with the screen locked.
-    if (t.ended && !this.phone && this.autoAdvance && this.nextSong && this.loadingId === null) void this.playNext();
+    if (t.ended && !t.recording && !this.phone && this.autoAdvance && this.nextSong && this.loadingId === null) void this.playNext();
+    this.endRecordingWithSong(t);
     this.useNewInstruments();
     this.meters = t.meters.map((m, i) => Math.max(m, (this.meters[i] ?? 0) * METER_DECAY));
     this.songMeter = Math.max(t.songMeter, this.songMeter * METER_DECAY);
@@ -934,11 +937,30 @@ class AppStore {
       await this.guard(() => api.setLoop(null, null));
     }
     if (this.transport.playing || this.transport.countingIn) await this.guard(() => api.pause());
+    this.filming = video;
     const from = await this.guard(() => api.startRecording(video));
     if (from === undefined) return false;
     this.transport.recording = true;
     this.recordedFrom = typeof from === "number" && Number.isFinite(from) ? from : 0;
     return true;
+  }
+
+  /** The video studio is filming: it ends the recording with its film. */
+  private filming = false;
+  /** The song was heard since the recording began. */
+  private songRan = false;
+
+  /** A recording is over when its song is, as in the video studio. */
+  private endRecordingWithSong(t: TransportTick): void {
+    if (!t.recording || this.filming || this.phone) {
+      this.songRan = false;
+    } else if (t.playing || t.countingIn) {
+      this.songRan = true;
+    } else if (this.songRan) {
+      this.songRan = false;
+      // What was played to the last notes is still on its way.
+      setTimeout(() => void this.stopRecording(), RECORD_TAIL_MS);
+    }
   }
 
   /** Song time the last recording's music started from (after the count-in). */
@@ -954,9 +976,15 @@ class AppStore {
     if (!result) return;
     this.applySongView(result.song);
     if (result.overflowed) this.notify(i18n.t("record.overflow"));
-    // Long enough to read: the fix is at the module or interface, not in the app.
-    else if (typeof result.saturatedDb === "number") this.notify(i18n.t("record.saturated", { db: Math.round(result.saturatedDb) }), 20000);
-    else this.notify(result.added > 0 ? i18n.t("record.saved", { n: result.added }) : i18n.t("record.nothing"));
+    else if (result.added === 0) this.notify(i18n.t("record.nothing"));
+    else {
+      const says = [i18n.t("record.saved", { n: result.added })];
+      if (typeof result.songDownDb === "number") says.push(this.levelText(result.songDownDb));
+      const saturated = typeof result.saturatedDb === "number";
+      if (saturated) says.push(i18n.t("record.saturated"));
+      // Long enough to read: that fix is at the mixer or module, not in the app.
+      this.notify(says.join(" "), saturated ? 20000 : 8000);
+    }
     // Only the takes just recorded are balanced: everything else the user
     // set (levels, mutes, earlier takes) stays as it is.
     const fresh = (result.song.project.takes ?? []).filter((t) => !before.has(t.id)).map((t) => t.id);
@@ -1000,6 +1028,25 @@ class AppStore {
       .map((t) => i18n.t("mix.replaces", { take: names.get(t.id) ?? "", stem: i18n.t(stemLabelKey(t.stem!)) }));
     this.notify(replaced.length > 0 ? i18n.t("mix.balanced", { list: replaced.join(" · ") }) : i18n.t("mix.balancedNone"));
     return true;
+  }
+
+  /** What was done to the levels, when the song went down by `down` dB. */
+  private levelText(down: number): string {
+    const db = Math.round(down);
+    return db > 0 ? i18n.t("mix.levelledDown", { db }) : i18n.t("mix.levelled");
+  }
+
+  /** Sets the takes as loud as the song, as after recording. Returns whether
+   *  the mix changed. */
+  async levelTakes(): Promise<boolean> {
+    if (!this.song?.project.takes?.length || this.balancing) return false;
+    this.balancing = true;
+    const result = await this.guard(() => api.levelTakes());
+    this.balancing = false;
+    if (!result) return false;
+    this.applyMix(result.mix);
+    this.notify(result.songDownDb === null ? i18n.t("mix.levelNone") : this.levelText(result.songDownDb), 8000);
+    return result.songDownDb !== null;
   }
 
   // ── Play-along guides ────────────────────────────────────────────────────

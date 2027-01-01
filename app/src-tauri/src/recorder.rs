@@ -397,7 +397,8 @@ impl ActiveInput {
 pub struct Stopped {
     pub song_id: String,
     pub start_pos: i64,
-    pub added: usize,
+    /// The takes that were added to the song.
+    pub takes: Vec<String>,
     /// Some input's writer fell behind and audio was lost.
     pub overflowed: bool,
     /// Some input arrived overdriven: the lowest level (dBFS) its hits were
@@ -484,7 +485,7 @@ pub fn stop(state: &AppState) -> ApiResult<Stopped> {
         }
     }
 
-    outcome.added = new_takes.len();
+    outcome.takes = new_takes.iter().map(|t| t.id.clone()).collect();
     if !new_takes.is_empty() {
         crate::takes::edit(state, &rec.song_id, |takes| takes.record_over(new_takes))?;
     }

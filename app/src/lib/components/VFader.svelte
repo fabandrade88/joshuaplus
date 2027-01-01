@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { dbToFader, faderToDb, formatDb } from "../format";
+  import { MAX_DB, MAX_TAKE_DB, dbToFader, faderToDb, formatDb } from "../format";
 
   // Vertical console fader with a coloured cap and dB scale.
   let {
@@ -8,17 +8,18 @@
     label,
     dim = false,
     reset = 0,
+    max = MAX_DB,
     onchange,
-  }: { db: number; color: string; label: string; dim?: boolean; reset?: number; onchange: (db: number) => void } = $props();
+  }: { db: number; color: string; label: string; dim?: boolean; reset?: number; max?: number; onchange: (db: number) => void } = $props();
 
-  const pos = $derived(dbToFader(db));
-  const TICKS = [6, 0, -6, -12, -24, -48];
+  const pos = $derived(dbToFader(db, max));
+  const ticks = $derived(max >= MAX_TAKE_DB ? [30, 20, 10, 0, -12, -48] : [6, 0, -6, -12, -24, -48]);
   let track: HTMLDivElement | undefined = $state();
 
   function fromPointer(e: PointerEvent): void {
     if (!track) return;
     const r = track.getBoundingClientRect();
-    onchange(faderToDb(1 - (e.clientY - r.top) / r.height));
+    onchange(faderToDb(1 - (e.clientY - r.top) / r.height, max));
   }
   function down(e: PointerEvent): void {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -29,7 +30,7 @@
   }
   function key(e: KeyboardEvent): void {
     const step = e.shiftKey ? 0.1 : 1;
-    if (e.key === "ArrowUp") onchange(Math.min(6, db + step));
+    if (e.key === "ArrowUp") onchange(Math.min(max, db + step));
     else if (e.key === "ArrowDown") onchange(Math.max(-96, db - step));
     else return;
     e.preventDefault();
@@ -38,8 +39,8 @@
 
 <div class="fader" class:dim>
   <div class="scale" aria-hidden="true">
-    {#each TICKS as t (t)}
-      <span style={`bottom:${dbToFader(t) * 100}%`}>{t > 0 ? `+${t}` : t}</span>
+    {#each ticks as t (t)}
+      <span style={`bottom:${dbToFader(t, max) * 100}%`}>{t > 0 ? `+${t}` : t}</span>
     {/each}
   </div>
   <div
@@ -49,7 +50,7 @@
     tabindex="0"
     aria-label={label}
     aria-valuemin={-96}
-    aria-valuemax={6}
+    aria-valuemax={max}
     aria-valuenow={db}
     aria-valuetext={`${formatDb(db)} dB`}
     onpointerdown={down}

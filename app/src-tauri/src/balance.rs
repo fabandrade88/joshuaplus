@@ -12,8 +12,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands::{flush_and_project, with_song};
 use crate::error::{ApiError, ApiResult};
+use crate::level::{make_room, turn_down};
 use crate::mix::MixView;
-use crate::player::apply_mix;
+use crate::player::{apply_mix, build_session};
 use crate::state::AppState;
 
 /// What the automatic balance did with one take.
@@ -36,14 +37,14 @@ pub struct BalanceResult {
 /// Balances takes against the original instruments: each take matched to
 /// the stem it plays gets that stem's level (with the gain the user gave the
 /// stem and the song) and place in the stereo field, and that stem is muted.
-/// Nothing else changes: other stems, mutes the user chose and takes left out
-/// keep their settings. `takes`: the takes to balance (after recording, the
+/// Other stems, mutes the user chose and takes left out keep their settings;
+/// if the peaks need room, the song and all takes go down by the same amount. `takes`: the takes to balance (after recording, the
 /// new ones), all when `None`. Analyses the song's files (a few seconds).
 #[tauri::command]
 pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResult<BalanceResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (ws, project, _) = flush_and_project(&state)?;
+        let (ws, project, rate) = flush_and_project(&state)?;
         if project.takes.is_empty() {
             return Err(ApiError::invalid("no takes to balance"));
         }
@@ -58,9 +59,7 @@ pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResu
         let duration = project.duration_secs;
         let (stems, stem_tones) = stem_profiles(&song_dir, &limits, &project)?;
         let profiles = project.takes.iter().map(|t| profile(&t.file, t.offset_secs)).collect::<ApiResult<Vec<_>>>()?;
-        let mut plan = plan(&stems, &profiles);
-        // As far as the soft clipper of a computer's output goes well.
-        plan.takes.iter_mut().for_each(|t| t.gain_db = t.gain_db.min(12.0));
+        let plan = plan(&stems, &profiles);
         // Tone match of each balanced take against the stem it replaces.
         let chosen = |id: &str| takes.as_ref().is_none_or(|ids| ids.iter().any(|t| t == id));
         let curves = project
@@ -76,6 +75,12 @@ pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResu
             })
             .collect::<ApiResult<Vec<_>>>()?;
 
+        // A take that much louder needs room in the mix.
+        let mut balanced = project.clone();
+        apply_plan(&mut balanced, &plan, &curves, takes.as_deref());
+        let (session, _) = build_session(&ws, &balanced, rate)?;
+        let (_, down) = make_room(Box::new(session), &mut balanced, (0.0, duration))?;
+
         let shared = state.shared().ok();
         with_song(&state, |song| {
             let p = &mut song.project;
@@ -86,6 +91,7 @@ pub async fn auto_balance(app: AppHandle, takes: Option<Vec<String>>) -> ApiResu
                 return Err(ApiError::invalid("the song changed while it was analysed"));
             }
             let report = apply_plan(p, &plan, &curves, takes.as_deref());
+            turn_down(p, down);
             song.dirty = true;
             if let Some(s) = &shared {
                 apply_mix(s, p);

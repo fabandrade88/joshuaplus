@@ -10,7 +10,7 @@ use joshua_ai::HTDEMUCS_6S;
 use joshua_ai::cloud::LalalSeparator;
 use joshua_core::folders::Folder;
 use joshua_core::metronome::{ClickSound, ClickTrack, plan_count_in};
-use joshua_core::mixer::{MAX_TRACKS, METRONOME};
+use joshua_core::mixer::{MAX_TRACKS, METRONOME, Session};
 use joshua_core::project::{MAX_TAKE_DB, SongProject};
 use joshua_core::separation::StemFormat;
 use joshua_core::tempo::{BeatAnalysis, TempoEdit, TempoMode};
@@ -435,6 +435,15 @@ pub async fn load_song(app: AppHandle, id: String) -> ApiResult<SongView> {
 }
 
 pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongView> {
+    load_song_with(app, id, |_, session, _| Ok(session))
+}
+
+/// Opens a song. `prepare` may still change its faders before it plays.
+pub(crate) fn load_song_with(
+    app: &AppHandle,
+    id: &str,
+    prepare: impl FnOnce(&Workspace, Box<Session>, &mut SongProject) -> joshua_core::Result<Box<Session>>,
+) -> ApiResult<SongView> {
     let state = app.state::<AppState>();
     if crate::recorder::is_recording(&state) {
         return Err(ApiError::new("recording", "stop the recording first"));
@@ -450,6 +459,9 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     }
     let rate = lock(&state.engine).as_ref().map_or(project.sample_rate, |e| e.info().sample_rate);
     let (session, peaks) = open_session(&ws, &project, rate, state.phone)?;
+    let saved = project.clone();
+    let session = prepare(&ws, Box::new(session), &mut project)?;
+    let dirty = project != saved;
 
     let mut audio_ready = false;
     let another = lock(&state.current).as_ref().is_none_or(|open| open.project.id != id);
@@ -460,7 +472,7 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
         apply_mix(engine.shared(), &project);
         engine.shared().set_loop(None);
         engine.shared().seek(0);
-        engine.load(Some(Box::new(session)))?;
+        engine.load(Some(session))?;
         let _ = engine.shared().take_ended(); // stale "ended" of the previous song
         audio_ready = true;
     }
@@ -475,7 +487,7 @@ pub(crate) fn load_song_blocking(app: &AppHandle, id: &str) -> ApiResult<SongVie
     if let Ok(saved) = ws.load_project(id) {
         (project.title, project.title_edited, project.folder) = (saved.title, saved.title_edited, saved.folder);
     }
-    *current = Some(LoadedSong { project: project.clone(), dirty: false, superseded: false, session_rate: rate });
+    *current = Some(LoadedSong { project: project.clone(), dirty, superseded: false, session_rate: rate });
     Ok(song_view(&ws, project, peaks, audio_ready))
 }
 
@@ -757,6 +769,9 @@ pub struct RecordingResult {
     /// An input arrived overdriven: the level (dBFS) its loudest hits were
     /// squashed at before reaching the computer. Its take is saved as it arrived.
     pub saturated_db: Option<f32>,
+    /// The takes start as loud as the song, which went down this far (dB) to
+    /// make room for them. `None` if their level was left alone.
+    pub song_down_db: Option<f32>,
 }
 
 /// Starts recording every armed input and plays the song (with count-in).
@@ -776,15 +791,19 @@ pub async fn stop_recording(app: AppHandle) -> ApiResult<RecordingResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let stopped = crate::recorder::stop(&state)?;
-        let song = load_song_blocking(&app, &stopped.song_id)?;
+        #[cfg(desktop)]
+        let (song, song_down_db) = crate::level::load_recorded(&app, &state, &stopped)?;
+        #[cfg(not(desktop))]
+        let (song, song_down_db) = (load_song_blocking(&app, &stopped.song_id)?, None);
         if let Ok(shared) = state.shared() {
             shared.seek(stopped.start_pos);
         }
         Ok(RecordingResult {
             song,
-            added: stopped.added,
+            added: stopped.takes.len(),
             overflowed: stopped.overflowed,
             saturated_db: stopped.saturated_db,
+            song_down_db,
         })
     })
     .await

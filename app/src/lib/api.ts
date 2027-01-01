@@ -30,6 +30,7 @@ import type {
   MixFormat,
   MixView,
   BalanceResult,
+  LevelResult,
   SeparatorChoice,
   SongSummary,
   SongView,
@@ -148,6 +149,7 @@ export const api = {
   resetMix: () => invoke<MixView>("reset_mix"),
   /** `takes`: the takes to balance (all when omitted). */
   autoBalance: (takes?: string[]) => invoke<BalanceResult>("auto_balance", { takes: takes ?? null }),
+  levelTakes: () => invoke<LevelResult>("level_takes"),
   setStemFormat: (format: StemFormat) => invoke<void>("set_stem_format", { format }),
   getWavStems: () => invoke<WavStems>("get_wav_stems"),
   convertWavStems: () => invoke<void>("convert_wav_stems"),

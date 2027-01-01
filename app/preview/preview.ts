@@ -394,6 +394,12 @@ mockIPC(
         const result = { mix, takes: mix.takes.map((t, i) => ({ id: t.id, stem: i === 0 ? "drums" : null, gainDb: t.gainDb })) };
         return new Promise((r) => setTimeout(() => r(result), 1200));
       }
+      case "level_takes": {
+        const { tracks, songMuted, masterGainDb } = project;
+        const takes = (project.takes ?? []).map((t, i) => ({ ...t, gainDb: [10, 14.4][i % 2] ?? 0 }));
+        const mix = { tracks, takes, songGainDb: -8.8, songMuted, masterGainDb };
+        return new Promise((r) => setTimeout(() => r({ mix, songDownDb: 8.8 }), 600));
+      }
       case "list_takes": {
         // Two inputs, recorded together three times.
         const takes = [3, 2, 1].flatMap((n) =>

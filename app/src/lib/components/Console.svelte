@@ -4,6 +4,7 @@
   // into a single "Song" strip, leaving room for inputs and recordings.
   import { app } from "../app.svelte";
   import { desk } from "../desk.svelte";
+  import { MAX_TAKE_DB } from "../format";
   import { i18n } from "../i18n/index.svelte";
   import { keptTakes } from "../keptTakes.svelte";
   import { STEM_COLORS, stemLabelKey } from "../stems";
@@ -170,6 +171,16 @@
               <span class="tabular">{i18n.t("record.takes")} ({keptTakes.recordings})</span>
             </button>
             <button
+              class="toggle last"
+              class:busy={app.balancing}
+              title={`${i18n.t("mix.level")} — ${i18n.t("mix.levelHint")}`}
+              aria-label={i18n.t("mix.level")}
+              disabled={app.balancing}
+              onclick={() => app.levelTakes()}
+            >
+              <Icon name="level" size={15} />
+            </button>
+            <button
               class="toggle"
               class:busy={app.balancing}
               title={`${i18n.t("mix.balance")} — ${i18n.t("mix.balanceHint")}`}
@@ -188,6 +199,7 @@
                 name={take.name}
                 color="var(--danger)"
                 gainDb={take.gainDb}
+                maxDb={MAX_TAKE_DB}
                 muted={take.muted}
                 solo={take.solo}
                 pan={take.pan}

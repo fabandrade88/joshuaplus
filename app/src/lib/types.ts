@@ -463,6 +463,13 @@ export interface BalanceResult {
   takes: BalancedTake[];
 }
 
+/** Takes set as loud as the song. */
+export interface LevelResult {
+  mix: MixView;
+  /** How far the song went down to make room (dB); `null` if no take has anything to hear. */
+  songDownDb: number | null;
+}
+
 /** When a camera recording and the song meet (video studio). */
 export interface ClipTiming {
   durationSecs: number;
@@ -486,6 +493,9 @@ export interface RecordingResult {
   overflowed: boolean;
   /** An input arrived overdriven: the level (dBFS) its hits were squashed at. */
   saturatedDb: number | null;
+  /** The takes start as loud as the song, which went down this far (dB) to
+   *  make room. `null` if their level was left alone. */
+  songDownDb: number | null;
 }
 
 export type RecordMode = "audio" | "video";

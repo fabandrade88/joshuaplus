@@ -16,6 +16,8 @@ mod film_video;
 mod guide;
 mod inbox;
 mod jobs;
+#[cfg(desktop)]
+mod level;
 mod library;
 mod limits;
 #[cfg(desktop)]
@@ -198,6 +200,8 @@ pub fn run() {
             mix::reset_mix,
             #[cfg(desktop)]
             balance::auto_balance,
+            #[cfg(desktop)]
+            level::level_takes,
             #[cfg(desktop)]
             balance::match_tone,
             guide::get_lyrics,
